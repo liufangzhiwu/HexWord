@@ -49,6 +49,12 @@ namespace Middleware
         // ================== 基础字段 ==================
         public bool isLoadReady;
         public bool IsPlaying { get; set; }
+
+        /// <summary>
+        /// 本次暂停是否由广告展示触发。用于和 ResumeGame 精确配对，
+        /// 避免「广告中途切后台丢掉 close 信号」时 timeScale 永久停在 0。
+        /// </summary>
+        private bool _pausedByAd;
         private string _uniqueId;
         Define.AdKey _currentAdKey;
 
@@ -780,15 +786,20 @@ namespace Middleware
             OHSDKKitManager.Instance.ShowAds(ad, adDisplayOptions);
 
             // 启动展示超时兜底
+            // ★ 必须用不受 timeScale 影响的时钟：OnShowAdsTrigger 已经把 Time.timeScale 设成 0，
+            //   用默认的 GameTime（Time.time）会让这段兜底自己停在原地，永远等不到。
+            // ★ 只在「广告从未打开过」（没收到 onAdOpen）时才判超时：
+            //   换成不受 timeScale 影响的时钟后，12s 会真正走动，
+            //   若不加这个前提，正在播的长插屏（>12s）会被中途强制结束，出现"广告被掐断 + 提前恢复游戏"。
             UnityTimer.Delay(SHOW_TIMEOUT_SECONDS, () =>
             {
-                if (IsPlaying && !_adShowTimeoutTriggered)
+                if (IsPlaying && !_adShowTimeoutTriggered && !_adOpenReceived)
                 {
                     _adShowTimeoutTriggered = true;
-                    Debug.LogError($"[AD] 展示超时 {SHOW_TIMEOUT_SECONDS}s，强制回调 false");
+                    Debug.LogError($"[AD] 展示超时 {SHOW_TIMEOUT_SECONDS}s 仍未收到 onAdOpen，强制回调 false");
                     CallbackAd(false);
                 }
-            });
+            }, UnityTimer.TimerTimeSource.UnscaledTime);
 
             if ((AdType)ad.adType == AdType.Reward)
             {
@@ -818,6 +829,17 @@ namespace Middleware
             IsPlaying = false;
             _isNeedShow_Field = false;
             _adShowTimeoutTriggered = false;
+
+            // ★ 兜底恢复：原路径只有 OnAdsStatusTrigger 收到 close/fail 才会 ResumeGame，
+            //   一旦那条信号丢失（最典型：广告展示瞬间切后台，SDK 不再补发），
+            //   timeScale 会永久停在 0 —— 结算页金币飞行冻结、所有 WaitForSeconds 停摆。
+            //   这里在收口处无条件对齐一次，保证暂停/恢复成对。
+            if (_pausedByAd && Time.timeScale == 0f)
+            {
+                Debug.LogWarning("[AD] 收口时发现 timeScale=0（可能丢失 close 信号），兜底 ResumeGame");
+                Game.self.ResumeGame();
+            }
+            _pausedByAd = false;
 
             if (_completeCallback != null)
             {
@@ -931,12 +953,21 @@ namespace Middleware
 
         private void OnShowAdsTrigger(SignalBase signal)
         {
-            if (!signal.hasError())
+            // ★ 只有「真的要展示」才暂停游戏。
+            //   原来 hasError 只包住了日志，错误信号同样会执行 PauseGame()，
+            //   把 Time.timeScale 设成 0；而广告压根没起来就不会有 close 信号来恢复，
+            //   于是 timeScale 永久卡 0（表现为结算页金币飞行定在屏幕上、所有 WaitForSeconds 冻结）。
+            if (signal.hasError())
             {
-                var targetSignal = (AdsShowSignal)signal;
-                Debug.Log($"[OnShowAdsTrigger] type={(AdType)targetSignal.adType}, uniqueId={targetSignal.uniqueId}");
+                Debug.LogWarning("[AD] show 信号携带错误，忽略，不暂停游戏（避免 timeScale 卡 0）");
+                return;
             }
+
+            var targetSignal = (AdsShowSignal)signal;
+            Debug.Log($"[OnShowAdsTrigger] type={(AdType)targetSignal.adType}, uniqueId={targetSignal.uniqueId}");
+
             Game.self.PauseGame();
+            _pausedByAd = true;
         }
 
         private void OnAdsStatusTrigger(SignalBase signal)

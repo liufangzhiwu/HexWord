@@ -92,7 +92,7 @@ namespace Middleware
 
         public void OnEnterHomeScene()
         {
-            throw new NotImplementedException();
+            //throw new NotImplementedException();
         }
 
         public void OnEnterGameScene()

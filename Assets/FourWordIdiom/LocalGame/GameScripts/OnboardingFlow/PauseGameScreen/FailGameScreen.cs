@@ -251,6 +251,15 @@ public class FailGameScreen : UIWindow, IPointerDownHandler, IPointerUpHandler
         AnalyticMgr.VideoAdShow("复活广告");
 
         ChessStageController.Instance.CurrStageData.IsPausedOrFailed = true;
+
+        // ★ 前期难度分层：窗口内（第 1-5 关）每弹一次失败页计 1 次失败，
+        //   复活也走这里，因此复活同样计一次（需求口径见说明文档 Q5）。
+        if (GameDataManager.Instance.UserData.levelMode == 2 &&
+            ChessStageController.Instance.CurrStageInfo != null)
+        {
+            AbilityTierManager.OnLevelFailed(ChessStageController.Instance.CurrStageInfo.StageNumber);
+        }
+
         GameDataManager.Instance.CommitGameData();
 
         EventDispatcher.instance.TriggerUpdateLayerCoin(true, true,false,true);

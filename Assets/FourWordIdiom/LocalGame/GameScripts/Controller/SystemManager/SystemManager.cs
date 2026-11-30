@@ -123,10 +123,16 @@ public class SystemManager : MonoBehaviour
     /// </summary>
     public void HidePanel(string panelName, bool useAnimation = true, UnityAction onComplete = null)
     {
-        if (!_loadedPanels.ContainsKey(panelName)) return;
+        // ★ 找不到面板时不能静默 return：调用方常把「转场到下一步」挂在 onComplete 上，
+        //   一旦面板没登记（懒加载未触发 / 已被销毁），转场就会被永久吞掉，
+        //   表现为「界面关了但下一步没发生」。这里记警告并照样执行回调。
+        if (!_loadedPanels.TryGetValue(panelName, out UIWindow panel) || panel == null)
+        {
+            Debug.LogWarning($"[UI] HidePanel 未找到面板 {panelName}，改为直接执行 onComplete");
+            onComplete?.Invoke();
+            return;
+        }
 
-        UIWindow panel = _loadedPanels[panelName];
-        
         if (onComplete != null)
             panel.AddCloseListener(onComplete);
 

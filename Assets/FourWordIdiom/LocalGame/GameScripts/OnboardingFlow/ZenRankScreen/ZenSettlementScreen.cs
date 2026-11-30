@@ -34,6 +34,9 @@ public class ZenSettlementScreen : UIWindow
     [Header("交互控件")]
     [SerializeField] private Button nextBtn;
     
+    // 步骤1那个盖满全屏的「继续」按钮（挂在 step1CanvasGroup 上），缓存起来避免每帧 GetComponent
+    private Button _step1Btn;
+
     // 缓存当前需要发放的奖励
     private Dictionary<int, int> currentRewards;
     private int currentRank;
@@ -46,11 +49,17 @@ public class ZenSettlementScreen : UIWindow
     // 👇 新增一个变量缓存旧段位
     private string cachedOldLevelCode;
     
+    protected override void Awake()
+    {
+        base.Awake();
+        _step1Btn = step1CanvasGroup != null ? step1CanvasGroup.GetComponent<Button>() : null;
+    }
+
     // Start is called before the first frame update
     void Start()
     {
         nextBtn.AddVibraClickAction(OnNextButtonClicked);
-        step1CanvasGroup.GetComponent<Button>().AddVibraClickAction(OnNextButtonClicked);
+        if (_step1Btn != null) _step1Btn.AddVibraClickAction(OnNextButtonClicked);
         // 初始隐藏模板
         if (rewardTemplate != null) rewardTemplate.SetActive(false);
         
@@ -64,6 +73,20 @@ public class ZenSettlementScreen : UIWindow
         step2CanvasGroup.gameObject.SetActive(false);
         isAnimating = false;
         hasGrantedRewards = false;
+        // ★ 面板可能是复用的实例，上一次失败留下的 interactable=false 必须复位，
+        //   否则下一次打开整块界面点不动。
+        SetButtonsInteractable(true);
+    }
+
+    /// <summary>
+    /// 统一开关「继续 / 领取」的点击能力。
+    /// ★ 动画期间只把按钮设为不可交互，而不是靠 isAnimating 在回调里 return——
+    ///   后者玩家能看到按钮、能听到点击音效、按钮还会缩一下，但业务被拦掉，主观上就是「点了没反应」。
+    /// </summary>
+    private void SetButtonsInteractable(bool value)
+    {
+        if (nextBtn != null) nextBtn.interactable = value;
+        if (_step1Btn != null) _step1Btn.interactable = value;
     }
 
     /// <summary>
@@ -86,6 +109,7 @@ public class ZenSettlementScreen : UIWindow
     private IEnumerator PlayStep1Anim()
     {
         isAnimating = true; // 上锁
+        SetButtonsInteractable(false);
         step1CanvasGroup.gameObject.SetActive(true);
         step1CanvasGroup.alpha = 0;
         step1CanvasGroup.DOFade(1, 0.3f); 
@@ -132,7 +156,8 @@ public class ZenSettlementScreen : UIWindow
         //   砸出真实的新段位徽章/文本
         seq.Append(step1LevelTagText.transform.parent.DOScale(1f, 0.5f).SetEase(Ease.OutBack));
         seq.AppendInterval(0.8f);
-        yield return seq.WaitForCompletion();
+        yield return WaitSequence(seq, 5f, "PlayStep1Anim");
+        SetButtonsInteractable(true);
         isAnimating = false; // 解锁，允许玩家点继续以关闭界面
     }
 
@@ -142,13 +167,17 @@ public class ZenSettlementScreen : UIWindow
     private IEnumerator PlayStep2Anim()
     {
         isAnimating = true; // 上锁防点击
+        // ★ 「领取」按钮只要一显示就不可点，等动画播完再放开。
+        //   以前是按钮 t≈0.3s 就可见、但要到 t≈1.25s 才解除 isAnimating，
+        //   中间近 1 秒「看得见、点得着、但被 return 掉」，玩家必踩。
+        SetButtonsInteractable(false);
         bool hasRewards = currentRewards != null && currentRewards.Count > 0;
         if (!hasRewards)
         {
+            SetButtonsInteractable(true);
             OnClose();
             yield break;
         }
-        hasGrantedRewards = true;
         step1CanvasGroup.DOFade(0, 0.3f); // 淡出步骤1
         yield return new WaitForSeconds(0.3f);
         step1CanvasGroup.gameObject.SetActive(false);
@@ -197,7 +226,9 @@ public class ZenSettlementScreen : UIWindow
         // 3. 奖励列表整体弹出来
         seq.Append(rewardsContainer.DOScale(1f, 0.4f).SetEase(Ease.OutBack));
         // 等待整个序列播完
-        yield return seq.WaitForCompletion();
+        yield return WaitSequence(seq, 5f, "PlayStep2Anim");
+        // ★ 动画真正播完（或超时兜底）之后才让按钮可点，与「可见」同步
+        SetButtonsInteractable(true);
         isAnimating = false; // 解锁，允许玩家点继续
     }
    
@@ -247,7 +278,18 @@ public class ZenSettlementScreen : UIWindow
     // 🌟 专用于不展示第二阶段时，等待金币飞完直接关闭界面
     private IEnumerator GrantAndCloseRoutine()
     {
+        // ★ 幂等：同一笔奖励只允许发起一次请求。
+        //   以前 hasGrantedRewards 只写不读（写在 PlayStep2Anim 里），等于没有防重。
+        if (hasGrantedRewards)
+        {
+            Debug.LogWarning("[ZenSettle] 领奖请求已发起过，忽略重复点击");
+            yield break;
+        }
+        hasGrantedRewards = true;
+
         isAnimating = true; // 锁定点击
+        SetButtonsInteractable(false);
+
         bool isRequestDone = false;
         bool isSuccess = false;
         yield return APIGateway.Instance.LeaderboardApi.ClaimZenReward((res) =>
@@ -271,8 +313,9 @@ public class ZenSettlementScreen : UIWindow
             }
             isRequestDone = true;
         });
-        // 死等网络请求返回
-        yield return new WaitUntil(() => isRequestDone);
+        // 等网络请求返回（★ 带真实时间超时：请求回调彻底丢失时不会把整块界面锁死）
+        yield return WaitUntilOrTimeout(() => isRequestDone, 10f, "ClaimZenReward");
+        if (!isRequestDone) isSuccess = false; // 超时按失败处理
 
         if (isSuccess)
         {
@@ -287,9 +330,13 @@ public class ZenSettlementScreen : UIWindow
             // 如果请求失败（比如断网），解锁界面让玩家重试
             if (nextBtn != null) 
                 nextBtn.GetComponentInChildren<Text>().text = "网络异常，点击重试";
-            
-            yield return new WaitForSeconds(2.5f);
-            OnClose();
+
+            // ★ 以前这里只改文案，isAnimating 仍然为 true，而且 2.5s 后还会自动 OnClose——
+            //   玩家既点不动重试，奖励也没到账。现在真正解锁，等玩家自己再点一次。
+            hasGrantedRewards = false;
+            isAnimating = false;
+            SetButtonsInteractable(true);
+            yield break;
         }
        
     }
@@ -324,16 +371,23 @@ public class ZenSettlementScreen : UIWindow
             {
                 yield return ShowHeaderSection();
                 bool flyFinished = false; // 标记动画是否结束
+                bool goldGranted = false; // ★ 加币只能发生一次（回调正常 / 超时兜底 二选一）
 
-                CustomFlyInManager.Instance.FlyInGold(rewardChestIcon, () =>
+                Action grantGold = () =>
                 {
+                    if (goldGranted) return;
+                    goldGranted = true;
                     GameDataManager.Instance.UserData.UpdateGold(gold, true, true, "排行榜赛季结算");
                     GameDataManager.Instance.CommitGameData();
                     flyFinished = true; // 动画播完，标记完成！
-                });
+                };
 
-                // 🌟 死等！直到 flyFinished 变成 true 才会往下走
-                yield return new WaitUntil(() => flyFinished);
+                CustomFlyInManager.Instance.FlyInGold(rewardChestIcon, grantGold);
+
+                // 🌟 等飞金币动画结束。★ 带超时兜底：tween 被 Kill / 协程被打断时回调不会来，
+                //   以前会永久挂起，结算面板再也关不掉，而且金币实际没加。
+                yield return WaitUntilOrTimeout(() => flyFinished, 6f, "FlyInGold");
+                if (!flyFinished) grantGold(); // 超时：直接补发，保证资产一定到账
             }
         }
     }
@@ -381,6 +435,57 @@ public class ZenSettlementScreen : UIWindow
         }
 
         return sprite;
+    }
+
+    /// <summary>
+    /// 等待 DOTween 序列播完，带真实时间超时兜底。
+    /// ★ 不能用 seq.WaitForCompletion()：tween 被 Kill 时 OnComplete 不会触发（只有 OnKill），
+    ///   一旦被外部打断就会永久挂起，isAnimating 永远为 true，整个界面彻底点不动。
+    /// </summary>
+    private IEnumerator WaitSequence(Sequence seq, float timeoutSeconds, string tag)
+    {
+        if (seq == null) yield break;
+
+        bool completed = false;
+        seq.OnComplete(() => completed = true);
+        seq.OnKill(() => completed = true);
+
+        bool seenActive = seq.IsActive() || seq.IsPlaying();
+        float start = Time.realtimeSinceStartup;
+
+        while (!completed)
+        {
+            bool active = seq.IsActive() || seq.IsPlaying();
+            if (active) seenActive = true;
+            else if (seenActive) break; // 自然结束
+
+            if (Time.realtimeSinceStartup - start >= timeoutSeconds)
+            {
+                Debug.LogError($"[ZenSettle] 动画等待超时 {timeoutSeconds}s: {tag}");
+                break;
+            }
+            yield return null;
+        }
+    }
+
+    /// <summary>
+    /// 等待条件成立，带真实时间超时。
+    /// 用 Time.realtimeSinceStartup 计时，不受 Time.timeScale 影响（广告暂停时 timeScale=0 也能正常超时）。
+    /// </summary>
+    private IEnumerator WaitUntilOrTimeout(Func<bool> condition, float timeoutSeconds, string tag)
+    {
+        if (condition == null) yield break;
+
+        float start = Time.realtimeSinceStartup;
+        while (!condition())
+        {
+            if (Time.realtimeSinceStartup - start >= timeoutSeconds)
+            {
+                Debug.LogError($"[ZenSettle] 等待超时 {timeoutSeconds}s: {tag}");
+                yield break;
+            }
+            yield return null;
+        }
     }
 
     private void OnClose()

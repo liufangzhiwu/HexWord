@@ -97,11 +97,24 @@ public partial class ShopManager : MonoBehaviour
     private bool IsHolidayOrWeekend()
     {
         string today = DateTime.Now.ToString("yyyy-MM-dd");
-        if (_holidayWeekendTable.ContainsKey(today))
-            return true;
-        // 自然周末（周六/周日）
-        return DateTime.Now.DayOfWeek == DayOfWeek.Saturday || DateTime.Now.DayOfWeek == DayOfWeek.Sunday;
+
+        // ★ 特惠礼包限购判定会高频调用本方法（每个候选礼包 / 每张卡片 / 每次权重计算），
+        //   按天缓存一次，避免反复做日期字符串格式化 + 字典查找。
+        if (_holidayOrWeekendCachedDate == today)
+            return _holidayOrWeekendCached;
+
+        bool result = _holidayWeekendTable.ContainsKey(today)
+                      || DateTime.Now.DayOfWeek == DayOfWeek.Saturday
+                      || DateTime.Now.DayOfWeek == DayOfWeek.Sunday;
+
+        _holidayOrWeekendCachedDate = today;
+        _holidayOrWeekendCached = result;
+        return result;
     }
+
+    /// <summary>IsHolidayOrWeekend 的按天缓存。</summary>
+    private string _holidayOrWeekendCachedDate;
+    private bool _holidayOrWeekendCached;
 
     /// <summary>
     /// 二十四节气名。表里会把节气也写进「活动标签」（如 2026-11-07 立冬），
@@ -292,6 +305,67 @@ public partial class ShopManager : MonoBehaviour
             return string.Format(raw, label);
 
         return raw;
+    }
+
+    // ======================= 特惠礼包：活动期内限购一次 =======================
+
+    /// <summary>
+    /// 特惠礼包（SpecialPackageA / SpecialPackageB）的活动期限购初始化。
+    ///
+    /// 需求：只有周末 / 节日的「限时特惠礼包」限购 1 次，购买后入口消失；
+    ///       周一到周五也会推这两个礼包，但不带限时、**不限购**，所以限购次数不能写死在表里
+    ///       （见 ShopManager.GetEffectiveLimited）。
+    ///
+    /// 本方法负责「每个活动期开始时把购买次数清零」：
+    ///   - `ShopLimitData.limitEndTime` 记录的是「本期活动结束时间」；
+    ///   - 进入活动期后第一次调用时它是上一期的值（或空）→ 与当前算出的结束时间不同 → 清零；
+    ///   - 同一活动期内反复调用，算出的结束时间一致 → 不做任何事，买过就保持售罄；
+    ///   - 工作日直接 return，避免把活动期内的购买状态误清。
+    /// </summary>
+    private void EnsureSpecialOfferLimitResetIfHolidayEnded()
+    {
+        if (AuditConfig.IsAuditOpen) return;
+        if (!IsHolidayOrWeekend()) return;
+
+        DateTime currentEnd = GetCurrentHolidayEndTime();
+        if (currentEnd == DateTime.MinValue) return;
+
+        bool resetDone = false;
+        ResetSpecialOfferLimitIfNewPeriod(ProductSpecialPackageA, currentEnd, ref resetDone);
+        ResetSpecialOfferLimitIfNewPeriod(ProductSpecialPackageB, currentEnd, ref resetDone);
+
+        if (resetDone && GameDataManager.Instance != null)
+        {
+            // 进店/推推荐位的高频路径，用延迟合并提交，避免主线程 IO 尖峰
+            GameDataManager.Instance.CommitGameDataDelayed();
+        }
+    }
+
+    private void ResetSpecialOfferLimitIfNewPeriod(string nameId, DateTime currentEnd, ref bool resetDone)
+    {
+        ShopDataItem item = GetProduct(nameId);
+        if (item == null) return;
+
+        ShopLimitData limit = GetOrCreateLimitData(item);
+        if (limit == null) return;
+
+        DateTime recordedEnd = limit.GetLimitEndTime();
+        // 记录的是本期结束时间 → 说明本期已初始化过，不能重复清零
+        bool isNewPeriod = recordedEnd == DateTime.MinValue || recordedEnd != currentEnd;
+        if (!isNewPeriod) return;
+
+        if (limit.buyCount != 0)
+        {
+            Debug.Log($"[Shop] 特惠礼包 {nameId} 进入新活动期，限购次数 {limit.buyCount} → 0");
+            limit.buyCount = 0;
+            resetDone = true;
+        }
+
+        // 打上本次活动标记并记录本期结束时间：
+        //   1) 本期再次调用不会重复重置；
+        //   2) 结算页复购候选会把「活动礼包」排除掉（BuildRepurchaseCandidates 里的 IsActivityPack）。
+        limit.isActivityPack = true;
+        limit.SetLimitEndTime(currentEnd);
     }
 }
 //（注：内容由AI生成）

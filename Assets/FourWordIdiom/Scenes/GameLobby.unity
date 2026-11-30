@@ -1713,7 +1713,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 3307044880314720257}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 5f2cac20e95a28e4db1550b8fc2b9541, type: 3}
   m_Name: 
@@ -1801,7 +1801,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7c09ae03e6f90cf48ad036ad462c28eb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  StartLevel: 11
+  StartLevel: 90
   dayEValue: 0
   dayDecrLevel: 0
   LevelBounds: 

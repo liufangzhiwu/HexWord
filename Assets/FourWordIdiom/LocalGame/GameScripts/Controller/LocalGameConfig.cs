@@ -97,6 +97,15 @@ public static class LocalGameConfig
     /// </summary>
     public static int PayProtectDays => GetIntPart(KeyPayProtect, 1, 3);
 
+    /// <summary>前期难度分层开关参数名（A：1=开启打标与变体关卡，0=全部走标准版）</summary>
+    public const string KeyAbilityTierSwitch = "cypz_abilityTierSwitch";
+
+    /// <summary>
+    /// 前期难度分层开关，默认开。
+    /// 关掉后：不再打标、所有玩家统一使用标准版关卡（已打标签保留，不清档）。
+    /// </summary>
+    public static bool AbilityTierSwitch => GetIntPart(KeyAbilityTierSwitch, 0, 1) == 1;
+
     // ======================= 解析 =======================
 
     private static void EnsureLoaded()

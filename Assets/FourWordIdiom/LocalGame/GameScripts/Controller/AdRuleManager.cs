@@ -283,7 +283,42 @@ public class AdRuleManager : MonoBehaviour
         if (hasFocus)
         {
             _lastAppResumeTime = DateTime.Now;
+            TryRecoverLostAdResume();
         }
+    }
+
+    /// <summary>
+    /// 鸿蒙部分机型只触发 OnApplicationPause、不触发 OnApplicationFocus，
+    /// 这里补一个入口，保证「回前台自愈」一定能跑到。
+    /// </summary>
+    private void OnApplicationPause(bool paused)
+    {
+        if (!paused) TryRecoverLostAdResume();
+    }
+
+    /// <summary>
+    /// 回前台自愈：广告展示期间切后台，SDK 的 close/fail 状态信号可能永远不补发，
+    /// 而 OnShowAdsTrigger 已经把 Time.timeScale 设成 0。恢复信号一丢，
+    /// timeScale 就永久停在 0 —— 结算页的金币飞行动效会定在屏幕上不落地、不消失，
+    /// 所有 WaitForSeconds 也一起冻结。
+    ///
+    /// 触发条件：`timeScale == 0`。全工程只有 `Game.PauseGame()`（唯一调用点是广告展示信号）
+    /// 会写 0，所以这里恢复不会踩到别的暂停流程；
+    /// `Ads.IsPlaying` 若同时为 true，说明 close 信号彻底丢了，一并复位。
+    /// </summary>
+    private void TryRecoverLostAdResume()
+    {
+        if (Time.timeScale != 0f) return;
+        if (Game.self == null || Game.self.Ads == null) return;
+
+        if (Game.self.Ads.IsPlaying)
+        {
+            Debug.LogWarning("[AdRule] 回前台发现 timeScale=0 且 IsPlaying 仍为 true（close 信号丢失），强制收口");
+            Game.self.Ads.IsPlaying = false;
+        }
+
+        Debug.LogWarning("[AdRule] 回前台强制 ResumeGame（补丢失的广告 close 信号）");
+        Game.self.ResumeGame();
     }
 
     // ==========================================

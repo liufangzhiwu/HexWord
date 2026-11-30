@@ -357,7 +357,9 @@ public partial class AnalyticMgr
             { "total_ad_times", GameDataManager.Instance.UserData.totalSeeAds},
             { "total_item_cost", GameDataManager.Instance.UserData.GetTotalToolCost()},
             { "active_day", userData.activeDayCnt},
-            { "life_day", lifeDays},
+            { "role_name", GameDataManager.Instance.UserData.UserId},
+            { "openId", GameDataManager.Instance.UserData.UserId},
+            //{ "ws_discountpanel_open_ab", lifeDays},
             // 去广告状态：1 有 0 无（规范 #用户数据）
             // ★ 以前只在 UserPropertie() 里上报，而那个入口只有「分层变化 / 切后台」才走，
             //   登录（新装、每天首次进入）这条必然上报的路径里是没有这两个字段的，
@@ -379,17 +381,6 @@ public partial class AnalyticMgr
 
         // 榜单类用户属性（规范 #用户数据 current_weekly_rank / current_total_rank 为 user_set）
         RefreshRankUserProperties();
-
-        // 建立 #account_id，避免全量按设备ID统计
-        var uid = userData.UserId;
-        if (!string.IsNullOrEmpty(uid))
-        {
-            Game.self?.Analytics.Login(uid);
-        }
-        else
-        {
-            Debug.LogWarning("[Analytics] 登录时 UserId 为空，#account_id 未设置");
-        }
 
         SetCommonProperties();
 
@@ -526,6 +517,8 @@ public partial class AnalyticMgr
             { "LimitedTime_AdFree", limitedAdFree ? 1 : 0 },
             //用户分层
             { "UserLayer", layer },
+            // 前期难度分层标签：5=普通 7=高手 9=大师（分群看通关数据用）
+            { "AbilityLayer", userData.abilityLayer },
         };
        
         Game.self?.Analytics?.SetUserProperty(properties, Define.DataTarget.Think);
@@ -588,6 +581,95 @@ public partial class AnalyticMgr
     {
         _lastReportedUserLayer = string.Empty;
         _pendingUserLayerReport = false;
+    }
+
+    // ================= 前期难度分层（AbilityLayer）埋点 =================
+
+    /// <summary>
+    /// 能力分层标签变化时上报整套用户属性（含 AbilityLayer）。
+    /// SDK 未就绪时挂起，由 OnAnalyticsSdkInit 末尾的 FlushPendingUserLayerReport 补报。
+    /// </summary>
+    public static void NotifyAbilityLayerChanged(int previousLayer, int currentLayer)
+    {
+        if (previousLayer == currentLayer) return;
+
+        if (!IsSdkReady)
+        {
+            _pendingUserLayerReport = true;
+            Debug.Log($"[Analytics] 能力分层变化 {previousLayer} → {currentLayer}，SDK 未就绪，挂起等 Init 后补报");
+            return;
+        }
+
+        Debug.Log($"[Analytics] 能力分层变化 {previousLayer} → {currentLayer}，立即上报用户属性(AbilityLayer)");
+        UserPropertie();
+    }
+
+    /// <summary>
+    /// 打标事件：ability_tier_tag
+    /// 用于回答"谁在第几关、以什么成绩被打上了什么标签"。
+    /// </summary>
+    public static void AbilityTierTagged(AbilityLevelStats stats, int fromLayer, int toLayer)
+    {
+        var properties = new Dictionary<string, object>
+        {
+            { "level_id", stats.LevelId },
+            { "duration", Math.Round((double)stats.DurationSeconds, 2) },
+            { "error_count", stats.ErrorCount },
+            { "fail_count", stats.FailCount },
+            { "item_count", stats.ItemCount },
+            { "from_layer", fromLayer },
+            { "to_layer", toLayer },
+            { "pack_variant", toLayer },
+        };
+        //Game.self.Analytics.LogEvent("ability_tier_tag", properties, Define.DataTarget.Think);
+
+        // ★ 暂不上报，先走本地日志（tag=能力分层），方便内测/线上抓日志核对分层结果
+        LogAbilityTierEvent("ability_tier_tag", properties);
+    }
+
+    /// <summary>
+    /// 门槛结果事件：ability_gate_result
+    /// 门槛是 6 秒 + 零失误，通过率需要重点观察（太低说明门槛过严，会损失可分层人群）。
+    /// </summary>
+    public static void AbilityGateResult(AbilityLevelStats stats, bool passed)
+    {
+        var properties = new Dictionary<string, object>
+        {
+            { "level_id", stats.LevelId },
+            { "passed", passed ? 1 : 0 },
+            { "duration", Math.Round((double)stats.DurationSeconds, 2) },
+            { "error_count", stats.ErrorCount },
+            { "fail_count", stats.FailCount },
+            { "item_count", stats.ItemCount },
+        };
+        //Game.self.Analytics.LogEvent("ability_gate_result", properties, Define.DataTarget.Think);
+
+        // ★ 暂不上报，先走本地日志（tag=能力分层）
+        LogAbilityTierEvent("ability_gate_result", properties);
+    }
+
+    /// <summary>
+    /// 能力分层相关埋点的本地日志输出（这两个事件暂不上报）。
+    /// 输出格式：`[能力分层] 事件名 key=value key=value ...`
+    /// tag 与 AbilityTierManager 里已有的打标日志保持同一套高亮色，方便在控制台按「能力分层」过滤。
+    /// 恢复上报后保留本方法即可同时拿到日志与上报，便于比对。
+    /// </summary>
+    private static void LogAbilityTierEvent(string eventName, Dictionary<string, object> properties)
+    {
+        string body;
+        if (properties == null || properties.Count == 0)
+        {
+            body = eventName;
+        }
+        else
+        {
+            var parts = new List<string>(properties.Count);
+            foreach (var kv in properties)
+                parts.Add($"{kv.Key}={kv.Value}");
+            body = $"{eventName} {string.Join(" ", parts)}";
+        }
+
+        Debug.Log($"<color=#FFB300>[能力分层]</color> {body}");
     }
 
     /// <summary>
@@ -793,7 +875,7 @@ public partial class AnalyticMgr
 
             if (!string.IsNullOrEmpty(GameDataManager.Instance.UserData.UserId))
             {
-                Game.self?.Analytics?.Login(GameDataManager.Instance.UserData.UserId);
+                //Game.self?.Analytics?.Login(GameDataManager.Instance.UserData.UserId);
             }
         }
 
@@ -938,7 +1020,8 @@ public partial class AnalyticMgr
     /// 关卡完成。duration 单位为秒，已排除暂停页 / 商店 / 广告等暂停时段。
     /// 当计时异常（duration 约等于 0）时，用本局词耗时之和兜底并打标，避免把 0 当正常值上报。
     /// </summary>
-    public static void LevelCompleted(float duration, float energy, float zenScore = 0f, int maxCombo = 0)
+    public static void LevelCompleted(float duration, float energy, float zenScore = 0f, int maxCombo = 0,
+        int packVariant = 0)
     {
         bool durationFallback = false;
         if (duration <= 0.01f)
@@ -957,7 +1040,9 @@ public partial class AnalyticMgr
             { "duration_fallback", durationFallback ? 1 : 0 },
             { "level_difficulty_e", Math.Round((double)energy, 2) },
             { "zen_score", zenScore },
-            { "max_combo", maxCombo}
+            { "max_combo", maxCombo},
+            // 关卡包版本：0=标准 7=高手 9=大师（前期难度分层分群用）
+            { "pack_variant", packVariant }
         };
         Game.self.Analytics.LogEvent("level_completed", thinkProps, Define.DataTarget.Think);
     }

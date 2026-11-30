@@ -94,6 +94,11 @@ public class ChessStageInfo
     
     public List<PhraseGroup> PhraseGroups => _phraseGroups;
     public Chesspiece _pupaData=null;       // 蚕蛹数据
+
+    /// <summary>
+    /// 本关使用的关卡包版本：0=标准版 7=高手版 9=大师版（埋点分群用，见 AbilityPackRouter）
+    /// </summary>
+    public int PackVariant { get; set; }
     #endregion
 
     #region 构造函数

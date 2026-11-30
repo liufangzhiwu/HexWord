@@ -1171,26 +1171,40 @@ public class PrimaryInterface : UIWindow
 
         // ★ 审核开（AuditStatusSwitch=1 且 RemoveAdsWeeklyUnlockHome）：
         //   破冰礼包（RemoveAdsWeek）入口在主页直接解锁，不依赖结算页登记 / 周末 / 冷却。
+        //   ★ 注意：它只置 ShopManager.AuditHomeBreakIceEntryActive 这个主页专属标记，
+        //     **不再写结算礼包登记**，所以结算页不会跟着冒出一个破冰礼包按钮（2026-11-30 修复）。
+        bool auditHomeEntry = false;
         if (ShopManager.shopManager != null)
-            ShopManager.shopManager.TryUnlockAuditRemoveAdsWeeklyHomeEntry();
+            auditHomeEntry = ShopManager.shopManager.TryUnlockAuditRemoveAdsWeeklyHomeEntry();
 
         ShopManager.SettlementGiftKind kind = ShopManager.shopManager != null
                                                  && ShopManager.shopManager.SettlementGiftEntryVisible
             ? ShopManager.shopManager.CurrentSettlementGift
             : ShopManager.SettlementGiftKind.None;
 
-        bool showBreakIce = kind == ShopManager.SettlementGiftKind.BreakIce;
+        // ★ 主页破冰入口只由「审核开关」决定（策划口径，2026-11-30 确认）：
+        //   审核开（AuditStatusSwitch=1 且 RemoveAdsWeeklyUnlockHome）→ 显示；
+        //   审核关 → 主页<b>永远不显示</b>破冰礼包按钮，哪怕结算页那条礼包登记还在。
+        //   「结算礼包入口（破冰 / 限时折扣）」的保留只发生在结算页（ChessFinishView 自己读登记），
+        //   主页不参与，避免主页与结算页互相污染。
+        bool showBreakIce = auditHomeEntry
+                            && ShopManager.shopManager != null
+                            && ShopManager.shopManager.AuditHomeBreakIceEntryActive;
         bool showDiscount = kind == ShopManager.SettlementGiftKind.Repurchase;
 
-        // 登记还在但限时已经过了（比如玩家挂后台很久） → 收起入口并清掉登记，避免展示过期礼包
-        if ((showBreakIce || showDiscount) && ShopManager.shopManager != null)
+        // 登记还在但限时已经过了（比如玩家挂后台很久） → 清掉登记，避免结算页展示过期礼包。
+        // ★ 不再要求「主页正在显示某个入口」才清理：主页破冰入口已改为审核态专属，
+        //   审核关闭时主页不显示它，但过期的结算登记仍然要清掉。
+        if (kind != ShopManager.SettlementGiftKind.None && ShopManager.shopManager != null)
         {
             DateTime endTime = ShopManager.shopManager.GetSettlementGiftEndTime();
             if (endTime != DateTime.MinValue && DateTime.Now >= endTime)
             {
                 ShopManager.shopManager.ClearSettlementGift("主页礼包入口已过期");
-                showBreakIce = false;
                 showDiscount = false;
+                // 结算登记过期只收结算入口；审核态主页入口是独立的，不能被一起收掉
+                showBreakIce = auditHomeEntry
+                               && ShopManager.shopManager.AuditHomeBreakIceEntryActive;
             }
         }
 
@@ -1244,7 +1258,8 @@ public class PrimaryInterface : UIWindow
         CacheGiftEntryTimeNodes();
         StopSettlementGiftCountdown();
 
-        if (!IsGiftEntryVisible()) return;
+        // ★ 只有「限时折扣」入口带倒计时；主页破冰入口是审核态无期限入口，不需要跑协程。
+        if (discountGiftBtn == null || !discountGiftBtn.gameObject.activeSelf) return;
 
         DateTime endTime = ShopManager.shopManager != null
             ? ShopManager.shopManager.GetSettlementGiftEndTime()
@@ -1257,7 +1272,11 @@ public class PrimaryInterface : UIWindow
             return;
         }
 
-        ApplyGiftEntryTime(true, remain);
+        // ★ 主页破冰入口现在只由审核开关驱动、且是无期限入口，
+        //   不能再把「结算礼包登记」的截止时间套到它头上，否则审核入口会挂一个无意义的倒计时。
+        //   倒计时只作用于限时折扣入口。
+        SetOneGiftEntryTime(breakIceGiftBtn, _breakIceTimeObj, _breakIceTimeText, false, 0);
+        SetOneGiftEntryTime(discountGiftBtn, _discountTimeObj, _discountTimeText, true, remain);
         if (isActiveAndEnabled)
             _settlementGiftCoroutine = StartCoroutine(GiftEntryCountdownCoroutine());
     }
@@ -1282,15 +1301,18 @@ public class PrimaryInterface : UIWindow
             if (remain <= 0)
             {
                 ApplyGiftEntryTime(false, 0);
-                SetGiftEntryVisible(breakIceGiftBtn, false);
-                SetGiftEntryVisible(discountGiftBtn, false);
                 if (ShopManager.shopManager != null)
                     ShopManager.shopManager.ClearSettlementGift("主页礼包入口限时结束");
-                Debug.Log("[PrimaryInterface] 礼包入口限时结束，按钮收起");
-                break;
+                Debug.Log("[PrimaryInterface] 礼包入口限时结束，按最新状态重新刷新（审核态主页入口不受影响）");
+                _settlementGiftCoroutine = null;
+                // ★ 不能直接无脑把两个按钮都关掉：审核态主页入口和结算登记是两回事
+                RefreshSettlementGiftEntry();
+                yield break;
             }
 
-            ApplyGiftEntryTime(true, remain);
+            // ★ 主页破冰入口是审核态无期限入口，不参与倒计时；只刷限时折扣入口。
+            SetOneGiftEntryTime(breakIceGiftBtn, _breakIceTimeObj, _breakIceTimeText, false, 0);
+            SetOneGiftEntryTime(discountGiftBtn, _discountTimeObj, _discountTimeText, true, remain);
             yield return wait;
         }
 
@@ -1359,6 +1381,19 @@ public class PrimaryInterface : UIWindow
 
         if (ShopManager.shopManager == null)
         {
+            RefreshSettlementGiftEntry();
+            return;
+        }
+
+        // ★ 审核态主页入口：它没有结算礼包登记（故意的，见 ShopManager.AuditHomeBreakIceEntryActive），
+        //   必须走专属打开方法，否则会掉进下面"没有可售礼包 → 只刷新按钮"的分支，表现为点了没反应。
+        //   优先用结算登记（带真实限时/加赠），没有才用审核入口。
+        if (!ShopManager.shopManager.HasSettlementGift(ShopManager.SettlementGiftKind.BreakIce)
+            && ShopManager.shopManager.AuditHomeBreakIceEntryActive)
+        {
+            if (ShopManager.shopManager.OpenAuditRemoveAdsWeeklyPopup()) return;
+
+            Debug.LogWarning("[PrimaryInterface] 审核态破冰入口打开失败，回退刷新入口");
             RefreshSettlementGiftEntry();
             return;
         }

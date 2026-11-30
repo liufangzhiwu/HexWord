@@ -155,6 +155,7 @@ public class ChessPackInfo : ScriptableObject
             }
 
             // 3. 将聚合后的列表转换为 "A#B#C" 格式，合入 temp 字典
+            int orphanEmojiLevels = 0;
             foreach (var kvp in levelEmojis)
             {
                 string key = kvp.Key;
@@ -164,14 +165,22 @@ public class ChessPackInfo : ScriptableObject
                 {
                     // 如果 JSON 已经提供了 emoji 字段，可以选择覆盖或追加
                     // 此处选择直接覆盖
-                    conf.emoji = joinedEmojiStr; 
+                    conf.emoji = joinedEmojiStr;
                 }
                 else
                 {
-                    // 若 JSON 中完全没有该关卡，则创建新配置（容错）
-                    temp[key] = new ChessLevelConf { levelDiff = key, emoji = joinedEmojiStr };
+                    // ★ 不再为"JSON 里不存在的关卡"创建空配置。
+                    // 原因：变体包（GS/DS）只烘 2-100 共 99 关，而 emoji 表覆盖到 7000+ 关。
+                    // 若这里建 conf，会造出 3700+ 个 pass 为空的坏关卡：
+                    //   ① 污染 PackInfos.Count —— CalculateActualStageId 用它算 180 关后的循环取模，关卡序列会整体错位；
+                    //   ② 这些空 conf 被 Get() 命中后 pass 为 null，ParseStageContent 直接空引用。
+                    // 标准包 A/B 不受影响：它们的 json 已含全部关卡，走不到这个分支。
+                    orphanEmojiLevels++;
                 }
             }
+            if (orphanEmojiLevels > 0)
+                Debug.LogWarning($"[ChessPackInfo] emoji 表中有 {orphanEmojiLevels} 个关卡在 JSON 里不存在，已忽略" +
+                                 "（变体包请使用 Emoji关卡配置_2-100.csv，避免无关关卡干扰）");
         }
         // 4. JSON / CSV 都没提供 emoji 的关卡，回填烘培前的配置，避免烘培把 emoji 关卡洗掉
         int restored = 0;

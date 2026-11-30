@@ -26,7 +26,10 @@ using UnityEngine;
 public static class FeatureUnlockMigration
 {
     /// <summary>当前迁移版本。以后再加新功能解锁，递增并补一段迁移即可。</summary>
-    private const int CurrentSchema = 2;
+    /// <remarks>
+    /// 3（2026-11-27，成语消 2611 改进二）：老账号越过第 5 关后关闭能力分层判定窗口。
+    /// </remarks>
+    private const int CurrentSchema = 3;
 
     // 老版本的"展示/解锁"门槛（迁移判据，不要跟着 AppGameSettings 走：
     // AppGameSettings 里的数值会随版本调整，这里要的是"老版本玩家当时能看到什么"）。
@@ -126,6 +129,29 @@ public static class FeatureUnlockMigration
         else
         {
             Debug.Log($"[Unlock] 新账号，跳过老用户迁移 schema={CurrentSchema} stage=hex{user.CurrentHexStage}/chess{user.CurrentChessStage}");
+        }
+
+        // ===== 前期难度分层（成语消 2611 改进二）=====
+        // 需求："阈值改动只对新用户生效，老标签不回溯"。
+        // 已越过第 5 关的账号不参与打标 → 直接把窗口关掉。
+        // 新账号 CurrentChessStage = 1，不受影响。
+        //
+        // ★ 这里必须"只归一化、不回写"：abilityLayer 一旦打上 7/9 就是不可逆的，
+        //   若无条件赋 5，下次 CurrentSchema 从 3 涨到 4 时会把所有已打标玩家抹回普通档，
+        //   直接违反"老标签不回溯"，且不可恢复。
+        //   所以只在"当前仍是普通档或更小（含老存档反序列化出的 0）"时才写 5；
+        //   7/9 保持原值。
+        if (user.CurrentChessStage > AbilityTierManager.WindowEndLevel
+            && user.abilityGateState != AbilityTierManager.GateStateClosed)
+        {
+            bool layerWasTagged = user.abilityLayer > AbilityTierManager.LayerNormal;
+            if (!layerWasTagged)
+            {
+                user.abilityLayer = AbilityTierManager.LayerNormal;
+            }
+            user.abilityGateState = AbilityTierManager.GateStateClosed;
+            Debug.Log($"[Ability] 老账号迁移：chess={user.CurrentChessStage} 已越过打标窗口，窗口关闭，" +
+                      $"标签{(layerWasTagged ? $"保留 {user.abilityLayer}（已打标不回写）" : "保持普通 5")}");
         }
 
         user.unlockSchemaVersion = CurrentSchema;

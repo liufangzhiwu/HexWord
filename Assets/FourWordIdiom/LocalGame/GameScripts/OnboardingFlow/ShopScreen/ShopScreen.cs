@@ -1158,8 +1158,11 @@ public class ShopScreen : UIWindow, IBackGestureClosePanel
     /// </summary>
     private bool SkipSoldOutLimitedItem(ShopDataItem data)
     {
-        if (data == null || data.limited <= 0) return false;
+        if (data == null) return false;
         if (ShopManager.shopManager == null) return false;
+        // ★ 用「有效限购次数」而不是表里的 limited：特惠礼包 A/B 表里不限购，
+        //   只有周末/节日活动期才限购 1 次，这里必须跟着动态判定走。
+        if (ShopManager.shopManager.GetEffectiveLimited(data) <= 0) return false;
         if (!ShopManager.shopManager.IsLimitedOut(data)) return false;
 
         // ★ 审核态：限购礼包买满后仍要展示（按钮置灰、不可重复购买），

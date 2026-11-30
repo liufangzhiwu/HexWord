@@ -758,7 +758,9 @@ public class ChessFinishView : UIWindow
             int wordCount = 5; // 默认兜底
             try
             {
-                var conf = ChessStageController.Instance.PackInfos.Get(nextStage);
+                // ★ 按玩家能力标签取对应版本的关卡（只读查询；变体包缺关会自动回落标准版）
+                var conf = AbilityPackRouter.PeekConf(nextStage, out _)
+                           ?? ChessStageController.Instance.PackInfos.Get(nextStage);
                 if (conf != null && !string.IsNullOrEmpty(conf.pass))
                 {
                     wordCount = conf.pass.Split('#').Length;
@@ -1462,7 +1464,15 @@ public class ChessFinishView : UIWindow
         // ★ 离开结算页不清礼包登记：礼包按「限时截止时间」有效，
         //   主页（PrimaryInterface）要用同一份登记显示入口按钮，玩家回大厅后仍可购买。
         //   失效时机：礼包购买成功 / 限时结束 / 下一次结算重新判定（TryShowSettlementGiftPopup 内 Clear）。
-        SystemManager.Instance.HidePanel(PanelType.HeaderSection, false, LoadNextStage);
+        //
+        // ★ 转场不能依赖 HidePanel 的 onComplete：
+        //   一、HidePanel 在 _loadedPanels 找不到面板时会直接 return，onComplete 被静默吞掉，
+        //      表现为「结算页关了、顶栏还在、下一关永远不进」；
+        //   二、HeaderSection 会在拼字网格搭盘完成后被 ShowTopPanel() 重新 Show 回来，
+        //      回调时序不稳定。
+        //   这里改成先隐藏（纯视觉），再显式进下一关，最后关闭结算页，三者解耦。
+        SystemManager.Instance.HidePanel(PanelType.HeaderSection, false);
+        LoadNextStage();
         Close();
     }
 

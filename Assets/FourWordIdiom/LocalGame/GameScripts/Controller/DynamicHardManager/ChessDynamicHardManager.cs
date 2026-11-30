@@ -61,8 +61,9 @@ public class ChessDynamicHardManager : MonoBehaviour
     
     [Tooltip("动态难度开关")]
     int DynamicHardIsOpen = 0;
-    [Tooltip("初始层关卡号")]
-    public int StartLevel = 11;
+    [Tooltip("动态难度启动关卡：低于该关不介入（成语消 2611 改进二：11 → 90，前期改由 AbilityLayer 分层）")]
+    // ★ 注意：这是序列化字段，GameLobby 场景里也存了一份旧值 11，改这里必须同步改场景，否则不生效
+    public int StartLevel = 90;
     
     [Tooltip("关卡开启配置")]
     public Dictionary<int, CheckOpen>  CheckLevelOpen = new Dictionary<int, CheckOpen>();
@@ -680,37 +681,42 @@ public class ChessDynamicHardManager : MonoBehaviour
 
         bool handle = false;
         float eV = 0;
-        if (level == 1)
-        {
-            // CheckLevelOpen.TryGetValue(1, out var checkLevelOpen1);
-            if (CheckLevelOpen != null && CheckLevelOpen.TryGetValue(level, out var checkLevelOpen1))
-            {
-                if (errorCount == 0 && usedProps == false &&  clearTime <= checkLevelOpen1.Time)
-                {
-                    GameDataManager.Instance.ChessDynamicHardSave.IsEnergy = true;
-                    GameDataManager.Instance.ChessDynamicHardSave.SetEnergy(checkLevelOpen1.Value);
-                    GameDataManager.Instance.ChessDynamicHardSave.SaveData();
-                    eV = checkLevelOpen1.Value;
-                    handle = true;
-                }
-            } 
-           
-        }
-        else if (level == 4 && GameDataManager.Instance.ChessDynamicHardSave.EnergyValue == 0)
-        {
-            if (CheckLevelOpen != null && CheckLevelOpen.TryGetValue(level, out var checkLevelOpen2))
-            {
-                if (errorCount == 0 && usedProps == false && GetCumulativeClearTime(level) <= checkLevelOpen2.Time)
-                {
-                    GameDataManager.Instance.ChessDynamicHardSave.IsEnergy = true;
-                    GameDataManager.Instance.ChessDynamicHardSave.SetEnergy(checkLevelOpen2.Value);
-                    GameDataManager.Instance.ChessDynamicHardSave.SaveData();
-                    eV = checkLevelOpen2.Value;
-                    handle = true;
-                }
-            }
-        }
-        else if (level >= 10 &&  GameDataManager.Instance.ChessDynamicHardSave.IsEnergy  == false)
+
+        // ===== 前期难度分层（成语消 2611 改进二）=====
+        // 需求："前 10 关提前判断用户能力、触发动态难度的这段逻辑可以注释掉"。
+        // 原因：1-5 关已改由 AbilityTierManager 按「通关时长 + 零失误」打 高手/大师 标签，
+        //       并直接切换到对应版本的关卡包，前期不再需要动态难度做能力兜底。
+        // 处理：两个门槛分支保留代码（注释）便于回滚，动态难度整体后移到 StartLevel（90 关）才启动。
+        //
+        // if (level == 1)
+        // {
+        //     if (CheckLevelOpen != null && CheckLevelOpen.TryGetValue(level, out var checkLevelOpen1))
+        //     {
+        //         if (errorCount == 0 && usedProps == false &&  clearTime <= checkLevelOpen1.Time)
+        //         {
+        //             GameDataManager.Instance.ChessDynamicHardSave.IsEnergy = true;
+        //             GameDataManager.Instance.ChessDynamicHardSave.SetEnergy(checkLevelOpen1.Value);
+        //             GameDataManager.Instance.ChessDynamicHardSave.SaveData();
+        //             eV = checkLevelOpen1.Value;
+        //             handle = true;
+        //         }
+        //     }
+        // }
+        // else if (level == 4 && GameDataManager.Instance.ChessDynamicHardSave.EnergyValue == 0)
+        // {
+        //     if (CheckLevelOpen != null && CheckLevelOpen.TryGetValue(level, out var checkLevelOpen2))
+        //     {
+        //         if (errorCount == 0 && usedProps == false && GetCumulativeClearTime(level) <= checkLevelOpen2.Time)
+        //         {
+        //             GameDataManager.Instance.ChessDynamicHardSave.IsEnergy = true;
+        //             GameDataManager.Instance.ChessDynamicHardSave.SetEnergy(checkLevelOpen2.Value);
+        //             GameDataManager.Instance.ChessDynamicHardSave.SaveData();
+        //             eV = checkLevelOpen2.Value;
+        //             handle = true;
+        //         }
+        //     }
+        // }
+        if (level >= StartLevel && GameDataManager.Instance.ChessDynamicHardSave.IsEnergy == false)
         {
             GameDataManager.Instance.ChessDynamicHardSave.IsEnergy = true;
             GameDataManager.Instance.ChessDynamicHardSave.SetEnergy(0);
@@ -810,7 +816,7 @@ public class ChessDynamicHardManager : MonoBehaviour
     {
         float energyChange = 0f;
 
-        if (level <= 10)   // 0-10关
+        if (level <= StartLevel)   // 启动关之前沿用第一段阈值（原为 "0-10关"，随 StartLevel 一起后移）
         {
             energyChange = CalculateIncreaseLevel(clearTime, TimeThresholds0, EChanges0);
         }else if (level <= LevelBounds[0])

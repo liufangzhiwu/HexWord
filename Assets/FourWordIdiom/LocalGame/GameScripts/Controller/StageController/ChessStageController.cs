@@ -113,6 +113,10 @@ public partial class ChessStageController
         // 初始化关卡配置
         IsFirstEnterStage = GameDataManager.Instance.IsNewLevelEntry(StageIndex, true);
 
+        // ★ 前期难度分层：进关前刷新窗口状态 + 清掉上一关的选包缓存
+        AbilityTierManager.OnStageEnter(StageIndex);
+        AbilityPackRouter.BeginStage(StageIndex);
+
         CurrStageInfo = CreateStageInfo(StageIndex);
         CurrStageData = GameDataManager.Instance.RetrieveLevelProgress(CurrStageInfo);
 
@@ -214,12 +218,23 @@ public partial class ChessStageController
 
         int actualStageId = CalculateActualStageId(stageIndex);
 
+        // ★ 前期难度分层：按玩家 AbilityLayer 选 标准版 / 高手版 / 大师版 关卡。
+        //   第 1 关三版一致、101 关起无变体，路由内部会自动回落标准版。
+        ChessLevelConf levelConf = AbilityPackRouter.GetConf(actualStageId, stageIndex, out int packVariant);
+        if (levelConf == null)
+        {
+            Debug.LogError($"[能力分层] 第 {stageIndex} 关（实际 {actualStageId}）关卡配置为空，回落标准包查询");
+            levelConf = PackInfos.Get(actualStageId);
+        }
+
         var stageInfo = new ChessStageInfo(
-            PackInfos.Get(actualStageId),
+            levelConf,
             actualStageId,
             stageIndex,
             wordCount
         );
+
+        stageInfo.PackVariant = packVariant;
 
         PackInfos.CurrentStageInfo = stageInfo;
         return stageInfo;
@@ -610,9 +625,23 @@ public partial class ChessStageController
         float energy = GameDataManager.Instance.ChessDynamicHardSave.EnergyValue;
         if (!isJump)
         {
+            // ★ 前期难度分层：用与动态难度同一套 t（SealAndGetStageSeconds 已排除暂停/商店/广告时段）。
+            //   放在这里而不是更后面，是为了把"结算动画期间杀进程导致标签丢失"的窗口压到最小。
+            var abilityStats = new AbilityLevelStats
+            {
+                LevelId = stageNumber,
+                DurationSeconds = duration,
+                ErrorCount = ComboErrorCount,        // 实为本关累计答错次数（变量名历史遗留）
+                TipToolCount = UseTipToolCount,
+                CompleteToolCount = UseCompleteCount,
+                FailCount = GameDataManager.Instance.UserData.abilityFailCount,
+            };
+            AbilityTierManager.OnLevelCompleted(abilityStats);
+
             GameDataManager.Instance.UserData.MaxComboCount =
                 Mathf.Max(GameDataManager.Instance.UserData.MaxComboCount, MaxComboCount);
-            AnalyticMgr.LevelCompleted(duration, energy, CurrentTotalScore, MaxComboCount);
+            AnalyticMgr.LevelCompleted(duration, energy, CurrentTotalScore, MaxComboCount,
+                CurrStageInfo != null ? CurrStageInfo.PackVariant : 0);
             if (ChessDynamicHardManager.Instance.IsOpenDynamicHard())
                 CheckDynamicDifficultyIntervention(stageNumber, ComboErrorCount, duration);
         }
@@ -2011,7 +2040,8 @@ public partial class ChessStageController
         bool isMemoryLevel = CheckMemoryMechanic(stageIndex, out _);
         bool isEmojiLevel = false;
         int actualStageId = CalculateActualStageId(stageIndex);
-        ChessLevelConf nextConf = PackInfos.Get(actualStageId);
+        // ★ 预告要与玩家实际会看到的关卡一致：按标签取变体包（只读查询，不污染进关缓存）
+        ChessLevelConf nextConf = AbilityPackRouter.PeekConf(actualStageId, out _) ?? PackInfos.Get(actualStageId);
         if (nextConf != null)
         {
             // 判断是否含有 Emoji (只要配置表里的 emoji 字符串不为空)

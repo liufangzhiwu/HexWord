@@ -14,6 +14,14 @@ public class DifficultyAbilityData
 }
 
 
+/// <summary>
+/// 【已停用 · 2026-11-27】本组件属于“其他尚未迁移进来的玩法”（读写 GameDataManager.Instance.DynamicHardSave，
+/// 与拼字的 ChessDynamicHardSave 是两份独立存档），对“前期难度分层”功能没有作用。
+/// 已在 GameLobby.unity 中把该组件的 m_Enabled 置 0（等价于注释掉，序列化参数全部保留）。
+/// 将来迁移该玩法时，在 Inspector 里重新勾选即可恢复，不要直接删 GameObject：
+/// 它与 ChessDynamicHardManager 挂在同一个物体上，两者都是 DontDestroyOnLoad 单例，
+/// 且 Awake 里有“检测到重复就 Destroy(gameObject)”，会连带销毁另一个。
+/// </summary>
 public class DynamicHardManager : MonoBehaviour
 {
     public static DynamicHardManager Instance;

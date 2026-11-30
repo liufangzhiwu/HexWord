@@ -69,6 +69,9 @@ public class HeaderSection : UIWindow
     }
 
     private Coroutine _coinAnimCoroutine;
+
+    /// <summary>「关内词语」按钮显隐轮询协程句柄（OnDisable 用它 StopCoroutine；CancelInvoke 对协程无效）。</summary>
+    private Coroutine _levelPuzzleCoroutine;
     
     private void InitUI(int value=0,bool isanim=false)
     {
@@ -199,10 +202,12 @@ public class HeaderSection : UIWindow
         EventDispatcher.instance.TriggerChangeTopRaycast(true);
         EventDispatcher.instance.TriggerChangeGoldUI(0,false);       
         
+        // ★ 2026-11-30：「关内词语」按钮的显隐**只由** CheckLevelPuzzleVisibility 收口，
+        //   这里不再逐分支 SetActive。原来结算分支无条件 SetActive(true)，紧接着协程又把
+        //   alpha 归零、0.8s 后才重新淡入，表现为「出现→消失→出现」的闪烁。
         if (SystemManager.Instance.PanelIsShowing(PanelType.GamePlayArea)||SystemManager.Instance.PanelIsShowing(PanelType.HexGamePlayArea))
         { 
             BackBtn.gameObject.SetActive(true);
-            LevelPuzzleBtn.gameObject.SetActive(false);
             PupaTable.gameObject.SetActive(StageHexController.Instance.CurStageData.PupaDatas!=null);
             if (StageHexController.Instance.CurStageData.PupaDatas != null&&!GameDataManager.Instance.ButterflyData.IsOpenButterfly)
             {
@@ -211,7 +216,6 @@ public class HeaderSection : UIWindow
         }
         else if (SystemManager.Instance.PanelIsShowing(PanelType.ChessPlayArea))
         {
-            LevelPuzzleBtn.gameObject.SetActive(false);
             ShopBtn.gameObject.SetActive(false);
            
             if (ChessStageController.Instance.CurrStageData.PupaDatas != null&&!GameDataManager.Instance.ButterflyData.IsOpenButterfly)
@@ -223,26 +227,21 @@ public class HeaderSection : UIWindow
         {
             BackBtn.gameObject.SetActive(true);
             ShopBtn.gameObject.SetActive(true);
-            LevelPuzzleBtn.gameObject.SetActive(true);
         }
         else if(SystemManager.Instance.PanelIsShowing(PanelType.ChessFinishView))
         {
             BackBtn.gameObject.SetActive(true);
             ShopBtn.gameObject.SetActive(true);
-            LevelPuzzleBtn.gameObject.SetActive(true);
-        }
-
-        // ★ 主页不展示「关内成语」入口。
-        //   从结算页退回主页时，结算页可能还没播完收起动画，上面的分支会把按钮判成"要显示"，
-        //   于是主页上出现一闪而过的 LevelPuzzleBtn。这里以"主页已在本帧显示"为准，直接压掉。
-        if (SystemManager.Instance.PanelIsShowing(PanelType.PrimaryInterface))
-        {
-            LevelPuzzleBtn.gameObject.SetActive(false);
         }
 
         InitPupaUI();
         InitEnergyUI();
-        StartCoroutine(CheckLevelPuzzleVisibility());
+        if (_levelPuzzleCoroutine != null)
+        {
+            StopCoroutine(_levelPuzzleCoroutine);
+            _levelPuzzleCoroutine = null;
+        }
+        _levelPuzzleCoroutine = StartCoroutine(CheckLevelPuzzleVisibility());
     }
 
     // ======================= 无限体力辅助 =======================
@@ -300,37 +299,86 @@ public class HeaderSection : UIWindow
 
     // ======================= 原有逻辑 =======================
 
+    /// <summary>
+    /// 「关内词语」按钮当前是否应该显示：只在两个结算页、且本关确实已找到词时显示。
+    /// 主页/关卡内/其它界面一律不显示（替代原来散落在 OnEnable 各分支里的 SetActive）。
+    /// </summary>
+    private bool ShouldShowLevelPuzzle()
+    {
+        if (SystemManager.Instance == null) return false;
+        if (SystemManager.Instance.PanelIsShowing(PanelType.PrimaryInterface)) return false;
+
+        bool isgameshow = SystemManager.Instance.PanelIsShowing(PanelType.StageFinishView) ||
+                          SystemManager.Instance.PanelIsShowing(PanelType.ChessFinishView);
+        if (!isgameshow) return false;
+
+        if (GameDataManager.Instance == null || GameDataManager.Instance.UserData == null) return false;
+
+        if (GameDataManager.Instance.UserData.levelMode == 1)
+        {
+            var hexStage = StageHexController.Instance != null ? StageHexController.Instance.CurStageData : null;
+            return hexStage != null && hexStage.FoundTargetPuzzles != null && hexStage.FoundTargetPuzzles.Count > 0;
+        }
+
+        if (GameDataManager.Instance.UserData.levelMode == 2)
+        {
+            var chessStage = ChessStageController.Instance != null ? ChessStageController.Instance.CurrStageData : null;
+            return chessStage != null && chessStage.FoundTargetPuzzles != null && chessStage.FoundTargetPuzzles.Count > 0;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 一次性把「active + alpha」对齐到目标状态，避免出现「先亮起、再被清零、再淡入」的空窗。
+    /// instant=true 用于首帧（直接到位，不播动画）；instant=false 时显示走 0.2s 淡入。
+    /// </summary>
+    private void ApplyLevelPuzzleVisible(CanvasGroup cg, bool show, bool instant)
+    {
+        // 已经是「隐藏且全透明」时直接跳过：关卡内每 0.5s 轮询一次，没必要反复 DOKill / 写 alpha
+        if (!show && !LevelPuzzleBtn.gameObject.activeSelf && cg.alpha <= 0.001f)
+            return;
+
+        if (LevelPuzzleBtn.gameObject.activeSelf != show)
+            LevelPuzzleBtn.gameObject.SetActive(show);
+
+        if (instant || !show)
+        {
+            // 上一轮的 DOFade 可能还在跑（尤其快速进出结算页），先 Kill 再设值，否则会被旧 tween 覆盖
+            cg.DOKill();
+            cg.alpha = show ? 1f : 0f;
+        }
+        else if (cg.alpha < 0.99f)
+        {
+            // 已经完全不透明时不再重复建 tween（轮询每 0.5s 一次，避免无谓开销）
+            cg.DOKill();
+            cg.DOFade(1f, 0.2f);
+        }
+    }
+
     private IEnumerator CheckLevelPuzzleVisibility()
     {
-        yield return new WaitForSeconds(0.5f);  
+        CanvasGroup cg = LevelPuzzleBtn.GetComponent<CanvasGroup>();
 
-        LevelPuzzleBtn.GetComponent<CanvasGroup>().alpha = 0f;
+        // ★ 首帧立即对齐：不再「无条件 alpha=0 后再等 0.8s」，
+        //   否则进入结算页会看到 图标出现 → 消失 → 重新淡入。
+        bool show = ShouldShowLevelPuzzle();
+        ApplyLevelPuzzleVisible(cg, show, instant: true);
 
-        bool hasLevelWords = false;
+        // ★ 六边形路径的 ShowPanel 顺序是 HeaderSection 先、StageFinishView 后，
+        //   OnEnable 的这一刻结算页还没 active，首帧判不出 true。
+        //   这里用逐帧补判兜住，避免按钮要等 0.5s 轮询才出现。
+        for (int i = 0; i < 4 && !show; i++)
+        {
+            yield return null;
+            show = ShouldShowLevelPuzzle();
+            if (show) ApplyLevelPuzzleVisible(cg, true, instant: false);
+        }
+
         while (true)
         {
-            yield return new WaitForSeconds(0.8f);  
-
-            // ★ 每次循环重新判断，不能用协程启动时的快照：
-            //   结算页退回主页后快照仍是 true，会持续在主页把按钮 SetActive(true)，表现为反复闪现。
-            bool isgameshow = SystemManager.Instance.PanelIsShowing(PanelType.StageFinishView) ||
-                              SystemManager.Instance.PanelIsShowing(PanelType.ChessFinishView);
-
-            if (!isgameshow)
-            {
-                if (LevelPuzzleBtn.gameObject.activeSelf)
-                    LevelPuzzleBtn.gameObject.SetActive(false);
-                continue;
-            }
-
-            if(GameDataManager.Instance.UserData.levelMode == 1)
-                hasLevelWords = StageHexController.Instance.CurStageData.FoundTargetPuzzles.Count > 0 ;
-            else if (GameDataManager.Instance.UserData.levelMode == 2&&ChessStageController.Instance.CurrStageData!=null)
-                hasLevelWords = ChessStageController.Instance.CurrStageData.FoundTargetPuzzles.Count > 0;
-            
-            LevelPuzzleBtn.gameObject.SetActive(hasLevelWords);
-            LevelPuzzleBtn.GetComponent<CanvasGroup>().DOFade(1f,0.2f);
-            yield return new WaitForSeconds(0.3f);  
+            yield return new WaitForSeconds(0.5f);
+            ApplyLevelPuzzleVisible(cg, ShouldShowLevelPuzzle(), instant: false);
         }
     }
 
@@ -803,7 +851,14 @@ public class HeaderSection : UIWindow
             CustomFlyInManager.Instance.UnregisterAwardTarget(LimitRewordType.Coins, GoldImage.transform);
         
         LevelPuzzleBtn.gameObject.SetActive(false);
-        CancelInvoke(nameof(CheckLevelPuzzleVisibility));
+        // ★ CancelInvoke 只能取消 Invoke，对 StartCoroutine 启动的协程无效；
+        //   这里必须用句柄 StopCoroutine，否则（若将来 HeaderSection 不以 SetActive(false) 隐藏）
+        //   多个协程会叠加互相 SetActive / DOFade，表现为持续抖动。
+        if (_levelPuzzleCoroutine != null)
+        {
+            StopCoroutine(_levelPuzzleCoroutine);
+            _levelPuzzleCoroutine = null;
+        }
         if(_energyCoroutine != null) StopCoroutine(_energyCoroutine);
         base.OnDisable();
     }

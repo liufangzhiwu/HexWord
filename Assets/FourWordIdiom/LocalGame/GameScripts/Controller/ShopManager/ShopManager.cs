@@ -1513,6 +1513,21 @@ public partial class ShopManager : MonoBehaviour
         return item;
     }
 
+    /// <summary>
+    /// 审核态「破冰周卡主页入口」是否处于解锁态。
+    ///
+    /// ★ 2026-11-30 修复：以前审核解锁是直接调 RegisterSettlementGift 写「结算礼包登记」，
+    ///   于是这份只在主页用的入口把全局登记改成了 BreakIce + 无限时，
+    ///   结算页（ChessFinishView 读同一份登记）就凭空冒出破冰礼包按钮，
+    ///   而那份数据不是本次结算登记的，点开的链路也是断的 → 表现为"点了没反应"。
+    ///   现在它只是一个独立标记，<b>完全不碰</b> CurrentSettlementGift / SettlementGiftEntryVisible，
+    ///   结算页永远看不到它；主页把它和结算登记「取或」显示。
+    /// </summary>
+    public bool AuditHomeBreakIceEntryActive { get; private set; }
+
+    /// <summary>审核态主页破冰入口用的礼包（RemoveAdsWeek 副本）</summary>
+    private ShopDataItem _auditHomeBreakIcePack;
+
     public bool IsRemoveAdsWeeklyHomeEntryUnlocked()
     {
         if (AuditConfig.IsAuditOpen && AuditConfig.RemoveAdsWeeklyUnlockHome)
@@ -1521,28 +1536,38 @@ public partial class ShopManager : MonoBehaviour
     }
 
     /// <summary>
-    /// 审核开 + 配置「破冰礼包解锁主页入口」：直接把 RemoveAdsWeek（破冰周卡）登记成主页破冰礼包入口，
+    /// 审核开 + 配置「破冰礼包解锁主页入口」：让主页直接显示去广告周卡入口，
     /// 不再依赖「结算页弹过破冰弹窗」与周末/节假日/冷却/插屏累计等运营条件。
     /// 审核员进主页就能看到并打开去广告周卡，链路里没有任何广告激励。
     /// </summary>
     /// <returns>true = 入口已处于解锁态（本次新登记或之前已登记）</returns>
     public bool TryUnlockAuditRemoveAdsWeeklyHomeEntry()
     {
-        if (!AuditConfig.IsAuditOpen || !AuditConfig.RemoveAdsWeeklyUnlockHome) return false;
-
-        // ★ 需求（2026-11-21）：破冰礼包买过之后入口不能再亮（审核态也不例外）
-        if (IsBreakIcePurchasedInCurrentOffer) return false;
-
-        if (CurrentSettlementGift == SettlementGiftKind.BreakIce && _settlementGiftItem != null)
+        if (!AuditConfig.IsAuditOpen || !AuditConfig.RemoveAdsWeeklyUnlockHome)
         {
-            // 已登记过破冰礼包（可能来自结算页）：只需保证入口可见
-            if (!SettlementGiftEntryVisible)
+            // 审核关闭 / 配置关掉 → 入口立即收起（本地标记不做持久化，重启自然归位）
+            if (AuditHomeBreakIceEntryActive)
             {
-                SettlementGiftEntryVisible = true;
+                AuditHomeBreakIceEntryActive = false;
+                _auditHomeBreakIcePack = null;
                 NotifySettlementGiftChanged();
             }
-            return true;
+            return false;
         }
+
+        // ★ 需求（2026-11-21）：破冰礼包买过之后入口不能再亮（审核态也不例外）
+        if (IsBreakIcePurchasedInCurrentOffer)
+        {
+            if (AuditHomeBreakIceEntryActive)
+            {
+                AuditHomeBreakIceEntryActive = false;
+                _auditHomeBreakIcePack = null;
+                NotifySettlementGiftChanged();
+            }
+            return false;
+        }
+
+        if (AuditHomeBreakIceEntryActive && _auditHomeBreakIcePack != null) return true;
 
         ShopDataItem pack = allShopItems.FirstOrDefault(
             x => x != null && x.produceNameId == ProductRemoveAdsWeekly);
@@ -1552,9 +1577,39 @@ public partial class ShopManager : MonoBehaviour
             return false;
         }
 
-        // 无限时（DateTime.MinValue）：主页入口不显示倒计时，也不会被“入口已过期”逻辑收掉
-        RegisterSettlementGift(SettlementGiftKind.BreakIce, pack, System.DateTime.MinValue, entryVisible: true);
-        LogShop($"[Shop][AuditStatus] 审核开 → 破冰礼包入口直接解锁: {pack.produceNameId}（无限时）");
+        _auditHomeBreakIcePack = pack;
+        AuditHomeBreakIceEntryActive = true;
+        // 让主页（订阅了 OnSettlementGiftChanged）立刻刷新一次显隐
+        NotifySettlementGiftChanged();
+
+        LogShop($"[Shop][AuditStatus] 审核开 → 破冰礼包主页入口解锁: {pack.produceNameId}（仅主页，不写结算礼包登记）");
+        return true;
+    }
+
+    /// <summary>
+    /// 审核态主页破冰入口点击：直接用 RemoveAdsWeek 打开礼包弹窗。
+    /// ★ 不走 OpenSettlementGiftPopup：那条路要求「有结算礼包登记」，
+    ///   审核入口 purposely 没有登记（见 AuditHomeBreakIceEntryActive），走那条路就会被判"没有可售礼包"而无反应。
+    /// </summary>
+    public bool OpenAuditRemoveAdsWeeklyPopup()
+    {
+        ShopDataItem pack = _auditHomeBreakIcePack;
+        if (pack == null)
+            pack = allShopItems.FirstOrDefault(x => x != null && x.produceNameId == ProductRemoveAdsWeekly);
+        if (pack == null)
+        {
+            LogShop("[Shop][AuditStatus] 破冰礼包主页入口点击失败：商店表未配置 RemoveAdsWeek");
+            return false;
+        }
+
+        _auditHomeBreakIcePack = pack;
+        SetPendingGiftPopup(pack, GiftPopupMode.BreakIce, System.DateTime.MinValue);
+        SetPendingGiftBonus(null, 0);
+
+        if (SystemManager.Instance != null)
+            SystemManager.Instance.ShowPanel(PanelType.AdsDiscountScreen);
+
+        LogShop($"[Shop][AuditStatus] 审核态主页入口 → 打开去广告周卡弹窗: {pack.produceNameId}");
         return true;
     }
 
@@ -2319,10 +2374,42 @@ public partial class ShopManager : MonoBehaviour
 
     public bool IsLimitedOut(ShopDataItem item)
     {
-        if (item == null || item.limited <= 0) return false;
+        if (item == null) return false;
+        int limited = GetEffectiveLimited(item);
+        if (limited <= 0) return false;
         ShopLimitData data = GetLimitData(item);
         int buyCount = data?.buyCount ?? 0;
-        return buyCount >= item.limited;
+        return buyCount >= limited;
+    }
+
+    /// <summary>
+    /// 有效限购次数（配置值 + 活动期特惠礼包规则）。
+    ///
+    /// ★ 特惠礼包 A/B（周末/节日特惠礼包）不能直接写死在 shop 表：
+    ///   周一到周五它们也会按权重推送，只是**不带限时**、不限制购买次数；
+    ///   只有处于周末/节日活动期（有「周末特惠 / 节日特惠」限时）时，才限购 1 次。
+    ///   所以这里按当天是否活动期动态返回，表里「限购次数」保持为空。
+    /// </summary>
+    public int GetEffectiveLimited(ShopDataItem item)
+    {
+        if (item == null) return 0;
+
+        // 表里明确配了限购次数 → 以配置为准（迎新礼包等）
+        if (item.limited > 0) return item.limited;
+
+        // 特惠礼包 A/B：仅活动期限购 1 次
+        if (IsSpecialOfferPack(item) && IsHolidayOrWeekend()) return SpecialOfferActivityLimited;
+
+        return 0;
+    }
+
+    /// <summary>特惠礼包在活动期内的限购次数。</summary>
+    public const int SpecialOfferActivityLimited = 1;
+
+    /// <summary>该礼包当前是否处于「活动期限购」状态（用于 UI 显示"仅限一次"）。</summary>
+    public bool IsSpecialOfferLimitActive(ShopDataItem item)
+    {
+        return item != null && item.limited <= 0 && IsSpecialOfferPack(item) && IsHolidayOrWeekend();
     }
 
     /// <summary>
@@ -2332,7 +2419,8 @@ public partial class ShopManager : MonoBehaviour
     /// </summary>
     public bool IsAuditSoldOutLimited(ShopDataItem item)
     {
-        if (item == null || item.limited <= 0) return false;
+        if (item == null) return false;
+        if (GetEffectiveLimited(item) <= 0) return false;
         if (!AuditConfig.IsAuditOpen) return false;
         return IsLimitedOut(item);
     }
@@ -2636,7 +2724,10 @@ public partial class ShopManager : MonoBehaviour
     /// </param>
     public List<ShopDataItem> GetRecommendPacks(RecommendSlot slot, ICollection<int> excludeIds = null)
     {
-        
+        // ★ 特惠礼包（周末/节日）限购 1 次且按活动期重置：进入新活动期先清零购买次数，
+        //   否则上一期买过之后，这一期永远处于售罄状态、入口再也不出现。
+        EnsureSpecialOfferLimitResetIfHolidayEnded();
+
         int maxFeatured = 1;
         
         // ★ 审核开：完全绕过推送权限，返回该类目全部礼包
@@ -4410,8 +4501,20 @@ public partial class ShopManager : MonoBehaviour
 
         limit.buyCount++;
 
-        limit.isActivityPack = false;
-        limit.SetLimitEndTime(DateTime.MinValue);
+        // ★ 特惠礼包 A/B 在活动期内购买后，必须保留「本期结束时间」：
+        //   它是 EnsureSpecialOfferLimitResetIfHolidayEnded 判断「本期已初始化」的唯一依据，
+        //   一旦清成 MinValue，下一次推荐位刷新就会把刚买完的 buyCount 清零 → 限购失效、能连续买。
+        //   非活动期（周一到周五推送的那两次）仍走通用逻辑清空，这样周末活动期会正常重新计数。
+        if (IsSpecialOfferPack(shopDataItem) && IsHolidayOrWeekend())
+        {
+            limit.isActivityPack = true;
+            limit.SetLimitEndTime(GetCurrentHolidayEndTime());
+        }
+        else
+        {
+            limit.isActivityPack = false;
+            limit.SetLimitEndTime(DateTime.MinValue);
+        }
 
         // ★ bug52：买过礼包后积分/限购都变了，1 号位共享决策要作废（下个入口重新算，两边仍然一致）
         ResetSlot1Decision($"购买 {shopDataItem.produceNameId} 后");

@@ -89,8 +89,31 @@ public partial class ChessStageController
 
         Debug.LogWarning("当前初始化的关卡包是 " + levelConfigName);
 
+        // ===== 前期难度分层：加载高手版 / 大师版关卡包（差异区间 2-100 关）=====
+        // ★ 独立 SO，绝不混进标准包的 list —— CalculateActualStageId 用 PackInfos.Count 算循环起点，
+        //   混装会让总关数变化、180 关后的循环取模整体错位。
+        // ★ 包缺失时路由自动退化为全标准版（AbilityPackRouter.Resolve 判空），不会阻断启动。
+        ChessPackInfo expertPack = TryLoadVariantPack("ChessPackInfo_A_GS");
+        ChessPackInfo masterPack = TryLoadVariantPack("ChessPackInfo_A_DS");
+
+        AbilityPackRouter.SetPacks(StagePackInfo, expertPack, masterPack);
+        if (expertPack == null || masterPack == null)
+            Debug.LogWarning($"[能力分层] 变体关卡包未就绪（高手包={expertPack != null}, 大师包={masterPack != null}），" +
+                             "当前所有玩家均使用标准版关卡");
+
         // 换了关卡包（A/B 词库）→ 机制解锁预告里「第一个 emoji 关卡」的缓存要重算
         ResetMechanicUnlockCache();
+
+        // ===== 前期难度分层条件表（打标阈值）=====
+        TextAsset abilityTierCsvObj = AdvancedBundleLoader.SharedInstance.LoadTextFile("gameinfo", "cypz_abilityTier");
+        if (abilityTierCsvObj != null)
+        {
+            LoadAbilityTierConfig(abilityTierCsvObj.text);
+        }
+        else
+        {
+            Debug.LogError("[能力分层] 未找到 gameinfo/cypz_abilityTier，打标功能不会生效");
+        }
 
         TextAsset praiseCsvObj = AdvancedBundleLoader.SharedInstance.LoadTextFile("gameinfo", "cypz_Praise");
         if (praiseCsvObj != null)
@@ -526,6 +549,93 @@ public partial class ChessStageController
             };
             Debug.Log("解析完成后的金币机制配置: " + JsonConvert.SerializeObject(GoldCoverConfig));
         }
+    }
+
+    /// <summary>
+    /// 加载变体关卡包（高手 / 大师）。缺资源或抛异常都返回 null，绝不中断配置加载协程
+    /// —— 一旦协程被打断，后面的 Praise / Combo / Mechanics 配置全都加载不上。
+    /// </summary>
+    private ChessPackInfo TryLoadVariantPack(string assetName)
+    {
+        try
+        {
+            ChessPackInfo pack = AdvancedBundleLoader.SharedInstance
+                .LoadScriptableObject(ToolUtil.GetLanguageBundle(), assetName) as ChessPackInfo;
+
+            if (pack == null)
+                pack = AdvancedBundleLoader.SharedInstance
+                    .LoadScriptableObject("chinesesimplified", assetName) as ChessPackInfo;
+
+            if (pack == null)
+                Debug.LogWarning($"[能力分层] 未找到关卡包 {assetName}（需新建 ChessPackInfo 并用烘培器导入 gs/ds 的 json）");
+
+            return pack;
+        }
+        catch (Exception ex)
+        {
+            Debug.LogError($"[能力分层] 加载关卡包 {assetName} 异常，回落标准版：{ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 前期难度分层条件表 cypz_abilityTier.csv
+    /// 双表头（第 1 行中文说明、第 2 行英文变量名），第 3 行起为数据。
+    /// 字段：LID / GST / DST / Wrong / Fail / Item
+    ///
+    /// ★ 四个必须做的容错（策划表原件实测，任何一条漏掉都会静默不打标）：
+    ///   1. UTF-8 BOM —— 首行首列实际是 "\uFEFF关卡ID"
+    ///   2. 尾部空列 —— 原件数据行尾部有 13 个空列，不能按列数强校验
+    ///   3. 列位校验 —— 区间值含逗号必须带引号；引号丢了会整体右移 1 列且不报错
+    ///   4. 全角括号 —— GST 部分行 / DST 全部行是全角「（）」，不归一会 TryParse 失败
+    /// </summary>
+    private void LoadAbilityTierConfig(string assetText)
+    {
+        var rules = new List<AbilityTierRule>();
+        List<string> lines = ToolUtil.SplitCsvLines(assetText);
+
+        for (int i = 2; i < lines.Count; i++)
+        {
+            string line = lines[i];
+            if (string.IsNullOrWhiteSpace(line)) continue;
+
+            line = line.TrimStart('\uFEFF');
+            string[] fields = ParseCsvLineAndCleanQuotes(line);
+            if (fields == null || fields.Length < 6) continue;
+            if (string.IsNullOrWhiteSpace(fields[0])) continue;
+
+            try
+            {
+                if (!int.TryParse(fields[0].Trim(), out int lid)) continue;
+
+                // ★ 列位校验：末三列必须是整数，否则说明区间值的引号丢失、列已右移
+                if (!int.TryParse(fields[3].Trim(), out int wrong) ||
+                    !int.TryParse(fields[4].Trim(), out int fail) ||
+                    !int.TryParse(fields[5].Trim(), out int item))
+                {
+                    Debug.LogError($"[能力分层] 第 {i + 1} 行疑似列错位（末三列非整数），已丢弃：{line}");
+                    continue;
+                }
+
+                rules.Add(new AbilityTierRule
+                {
+                    LID = lid,
+                    GST = fields[1].Trim(),
+                    DST = fields[2].Trim(),
+                    Wrong = wrong,
+                    Fail = fail,
+                    Item = item,
+                });
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[能力分层] 解析第 {i + 1} 行失败：{line} | {ex.Message}");
+            }
+        }
+
+        AbilityTierManager.SetRules(rules);
+        foreach (AbilityTierRule rule in rules)
+            Debug.Log($"[能力分层] {rule}");
     }
 
     /// <summary>

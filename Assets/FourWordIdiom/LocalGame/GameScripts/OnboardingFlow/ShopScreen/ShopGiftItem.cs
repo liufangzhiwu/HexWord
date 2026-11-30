@@ -1343,7 +1343,16 @@ public class ShopGiftItem : ShopItemBase
             ? limitCountText.transform.parent.gameObject
             : limitCountText.gameObject;
 
-        if (shopDataItem == null || shopDataItem.limited <= 0)
+        if (shopDataItem == null)
+        {
+            root.SetActive(false);
+            return;
+        }
+
+        // ★ 用有效限购次数：特惠礼包 A/B 表里不限购（周一到周五也不该显示限购），
+        //   只有周末/节日活动期才限购 1 次，文案要跟着活动期出现/消失。
+        int limited = ShopManager.shopManager != null ? ShopManager.shopManager.GetEffectiveLimited(shopDataItem) : 0;
+        if (limited <= 0)
         {
             root.SetActive(false);
             return;
@@ -1355,7 +1364,7 @@ public class ShopGiftItem : ShopItemBase
         if (limitData != null)
             buyCount = limitData.buyCount;
 
-        int remain = Mathf.Max(0, shopDataItem.limited - buyCount);
+        int remain = Mathf.Max(0, limited - buyCount);
 
         if (remain <= 0)
             limitCountText.text = "已售空";
@@ -1363,7 +1372,7 @@ public class ShopGiftItem : ShopItemBase
             limitCountText.text = $"仅限{UIUtilities.GetChineseNumber(remain)}次";
 
         root.SetActive(true);
-        LogShopItem($"限购次数: limited={shopDataItem.limited}, buyCount={buyCount}, remain={remain}, 显示='{limitCountText.text}'");
+        LogShopItem($"限购次数: limited={limited}(配置={shopDataItem.limited}), buyCount={buyCount}, remain={remain}, 显示='{limitCountText.text}'");
     }
 
     // ======================= 礼包标签 =======================

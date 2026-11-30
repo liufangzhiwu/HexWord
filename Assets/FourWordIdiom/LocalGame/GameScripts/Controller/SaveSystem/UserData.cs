@@ -82,7 +82,34 @@ public class UserData
     /// <summary>锦鲤竞速（捕鱼）是否已解锁（与"本回合是否在赛 roundstarttime"解耦）</summary>
     public bool fishRaceUnlocked = false;
 
+    // ===== 前期难度分层（成语消 2611 改进二）=====
+    // ★ 只写一次，永不回退：5 普通 → 7 高手 → 9 大师，只升不降。
+    //   判定窗口仅第 1-5 关，越过即永久关闭；阈值改动只对新用户生效（老用户天然越过窗口）。
+    /// <summary>能力分层标签：5=普通（默认） 7=高手 9=大师。见 AbilityTierManager</summary>
+    public int abilityLayer = AbilityTierManager.LayerNormal;
+    /// <summary>分层判定窗口状态：0=未判定 1=门槛通过 2=门槛失败 3=窗口已关闭</summary>
+    public int abilityGateState = AbilityTierManager.GateStateNone;
+    /// <summary>判定窗口内累计失败次数（第 1-5 关，复活也计一次）</summary>
+    public int abilityFailCount = 0;
+    // 注：原远端灰度字段 abilityTierSwitch 已移除（2026-11-27），开关统一走本地参数表
+    //     LoclalGameConfig.csv / cypz_abilityTierSwitch。
+
     #endregion
+
+    /// <summary>
+    /// 写入能力分层标签。**只允许升档**：5→7、5→9、7→9；9 不会再降，7 不会回到 5。
+    /// 返回是否真的发生了变化（调用方据此落盘 + 上报埋点）。
+    ///
+    /// ★ 不可逆是需求硬约束（"标签打上后不可逆"），因此这里不接受任何降级入参。
+    /// </summary>
+    public bool TrySetAbilityLayer(int target)
+    {
+        if (target != AbilityTierManager.LayerExpert && target != AbilityTierManager.LayerMaster) return false;
+        if (target <= abilityLayer) return false;
+
+        abilityLayer = target;
+        return true;
+    }
 
     #region 系统设置数据
     public bool IsMusicOn = true; // 背景音乐开关
@@ -457,6 +484,11 @@ public class UserData
         zenRankUnlocked = false;
         dailyTaskUnlocked = false;
         fishRaceUnlocked = false;
+
+        // 前期难度分层：新号一律普通用户 + 窗口未判定
+        abilityLayer = AbilityTierManager.LayerNormal;
+        abilityGateState = AbilityTierManager.GateStateNone;
+        abilityFailCount = 0;
 
         // 游戏进度
         TutorialProgress = 0;
@@ -872,6 +904,11 @@ public class UserData
         zenRankUnlocked = user.zenRankUnlocked;
         dailyTaskUnlocked = user.dailyTaskUnlocked;
         fishRaceUnlocked = user.fishRaceUnlocked;
+
+        // ★ 前期难度分层：漏拷这几个字段 = 云端还原 / 换机后标签丢失（会被当成非法档）
+        abilityLayer = user.abilityLayer > 0 ? user.abilityLayer : AbilityTierManager.LayerNormal;
+        abilityGateState = user.abilityGateState;
+        abilityFailCount = user.abilityFailCount;
         MaxSinglePayAmount=user.MaxSinglePayAmount;
 
         // ★ 促销角标消费截止时间（旧存档没有这个字段时为 null，统一兜底成空字符串）

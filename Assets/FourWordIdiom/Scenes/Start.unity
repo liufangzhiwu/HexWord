@@ -973,7 +973,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7c09ae03e6f90cf48ad036ad462c28eb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  StartLevel: 11
+  StartLevel: 90
   dayEValue: 0
   dayDecrLevel: 0
   LevelBounds: 
