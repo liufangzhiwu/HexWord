@@ -273,3 +273,4 @@ UnlockMemory,还差 <size=70><color=#FFDC74>{a}</color></size> 关解锁 <size=7
 UnlockLeaf,还差 <size=70><color=#FFDC74>{a}</color></size> 关解锁 <size=70><color=#FFDC74>叶子</color></size>,,,,,,,,,,,,,,,,,
 UnlockFlower,还差 <size=70><color=#FFDC74>{a}</color></size> 关解锁 <size=70><color=#FFDC74>花朵</color></size>,,,,,,,,,,,,,,,,,
 EmojiOff,这里可以关闭Emoji,,,,,,,,,,,,,,,,,
+LevelX,第{0}关,,,,,,,,,,,,,,,,,

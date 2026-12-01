@@ -365,7 +365,7 @@ public abstract class UIWindow : MonoBehaviour, IPointerDownHandler
         if (_windowAnimator != null) _windowAnimator.speed = 1f;
     }
 
-    private void CloseImmediately()
+    protected void CloseImmediately()
     {
         _onWindowClosed?.Invoke();
         gameObject.SetActive(false);       

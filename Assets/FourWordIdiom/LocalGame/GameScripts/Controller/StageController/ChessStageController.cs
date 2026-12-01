@@ -69,8 +69,9 @@ public partial class ChessStageController
     /// <summary>
     /// 记录每个 FeedbackID 上次触发的真实游戏时间 (Time.time)
     /// </summary>
-    private Dictionary<int, float> _lastPraiseTriggerTimes = new Dictionary<int, float>();
-
+    private readonly Dictionary<int, float> _lastPraiseTriggerTimes = new Dictionary<int, float>();
+    // 记录本关内被道具（提示/自动完成/蝴蝶）填过字的词组
+    private readonly HashSet<string> _toolAssistedPhrases = new HashSet<string>();
     // 👇 记录全局最后一次触发任何鼓励动效的时间
     private float _lastGlobalPraiseTime = -999f;
 
@@ -285,6 +286,9 @@ public partial class ChessStageController
         EarnedPupaThisLevel = 0;
         TimeBonusScore = 0;
         CurrStageData.IsFirstEnter = false;
+        
+        _toolAssistedPhrases.Clear();
+        ResetIQStageState();
     }
 
     /// <summary>
@@ -760,7 +764,31 @@ public partial class ChessStageController
         get => _limitPuzzleCount;
         set => _limitPuzzleCount = value;
     }
-
+    /// <summary>
+    /// 🌟 新增：获取指定关卡的所有成语/词组（用于界面展示往期已通关关卡的词语）
+    /// </summary>
+    public List<string> GetStageAllWords(int stageIndex)
+    {
+        int actualStageId = CalculateActualStageId(stageIndex);
+        ChessLevelConf conf = PackInfos.Get(actualStageId);
+        List<string> words = new List<string>();
+        
+        if (conf != null && !string.IsNullOrEmpty(conf.pass))
+        {
+            // 解析配置表里的 pass 字段 (格式类似 "12,1,ABC#23,0,DEF")
+            string[] chunks = conf.pass.Split('#');
+            foreach (string chunk in chunks)
+            {
+                string[] block = chunk.Split(',');
+                // block[2] 即为词语本身
+                if (block.Length >= 3 && !words.Contains(block[2]))
+                {
+                    words.Add(block[2]);
+                }
+            }
+        }
+        return words;
+    }
     // 2. 专门提供一个获取“翻倍后奖励”的方法
     public int GetDoubleRewardedPuzzleCount()
     {
@@ -1442,14 +1470,35 @@ public partial class ChessStageController
 
         // 等待 0.2 秒，让交叉字产生的多次 AddFoundPuzzle 调用全部落入队列
         yield return new WaitForSeconds(0.2f);
+        List<IQIncentiveConfig> iqCandidates = new List<IQIncentiveConfig>();
         List<PraiseConfig> praiseConfigs = new List<PraiseConfig>();
         foreach (var queue in _praiseQueue)
         {
-            var winner = EvaluatePraiseFeedback(queue);
-            if (winner != null) praiseConfigs.Add(winner);
+            // 1. 先更新 IQ 激励的跨词连续状态，并评估是否命中 IQ 激励
+            UpdateIQConsecutiveStates(queue);
+            var iqWinner = EvaluateIQFeedback(queue);
+            if (iqWinner != null) iqCandidates.Add(iqWinner);
+            
+            // 2. 独立评估普通 Praise 反馈（保证冷却与逻辑正常流转，不打断连击体系）
+            var praiseWinner = EvaluatePraiseFeedback(queue);
+            if (praiseWinner != null) praiseConfigs.Add(praiseWinner);
+            
         }
 
-        if (praiseConfigs.Count > 0)
+        // ==========================================
+        // 👑 终极仲裁：IQ 激励整体优先级高于普通局内反馈
+        // ==========================================
+        if (iqCandidates.Count > 0)
+        {
+            // 数字越小优先级越高 (1 最高)
+            var bestIQ = iqCandidates.OrderBy(w => w.Priority).First();
+            IQTriggerResult result = BuildIQTriggerResult(bestIQ);
+
+            Debug.Log(
+                $"<color=#00FF00>👑 [联合仲裁] IQ激励胜出 (IQID:{result.IQID}, 优先:{result.Priority})，压制普通局内反馈！图标:{result.IconStyle}, 文案:{result.ArtisticKey}</color>");
+            ChessPlayArea.Instance.ShowIQIncentiveUI(result);
+        }
+        else if (praiseConfigs.Count > 0)
         {
             // 从队列中选出一个优先级最高的进行仲裁
             // 这里你可以根据 context 里的信息，或者直接取优先级最高的
@@ -1457,18 +1506,50 @@ public partial class ChessStageController
             // 触发 UI 播放
             ChessPlayArea.Instance.ShowPraiseUI(bestWinner);
         }
-
+        
+        iqCandidates.Clear();
         praiseConfigs.Clear();
         _praiseQueue.Clear();
         _isProcessingQueue = false;
     }
+    /// <summary>
+    /// 标记某个格子所属的所有词组均已受道具辅助
+    /// </summary>
+    public void MarkTileAssistedByTool(int row, int col)
+    {
+        if (CurrStageInfo == null || CurrStageInfo.PhraseGroups == null) return;
 
+        foreach (var group in CurrStageInfo.PhraseGroups)
+        {
+            if (group.chesspieces.Any(p => p.row == row && p.col == col))
+            {
+                string phrase = string.Join("", group.chesspieces.Select(p => p.letter));
+                if (!string.IsNullOrEmpty(phrase))
+                {
+                    _toolAssistedPhrases.Add(phrase);
+                }
+            }
+        }
+    }
+    /// <summary>
+    /// 查询该词组在本关是否受过道具辅助
+    /// </summary>
+    public bool IsPhraseAssistedByTool(string phrase)
+    {
+        return !string.IsNullOrEmpty(phrase) && _toolAssistedPhrases.Contains(phrase);
+    }
+    
     /// <summary>
     /// 核心方法：评估并获取当前最合适的正反馈配置
     /// </summary>
     public PraiseConfig EvaluatePraiseFeedback(PraiseContext context)
     {
         if (PraiseConfigDict == null || PraiseConfigDict.Count == 0) return null;
+        if (context.IsFromTool)
+        {
+            Debug.Log("<color=#808080>[局内反馈拦截] 本次完成受道具影响，跳过 Praise 反馈评估。</color>");
+            return null;
+        }
         if (CurrentStage == 1) return null;
         System.Text.StringBuilder logSb = new System.Text.StringBuilder();
         logSb.AppendLine($"<color=#00FFFF>【填词鼓励系统 (Praise) 仲裁报告】</color>");
@@ -2475,4 +2556,270 @@ public partial class ChessStageController
         // 4. 返回最终概率 P
         return baseProb + (forceC * demandD);
     }
+    
+    #region IQ 激励运行时状态与联合仲裁
+    // 记录每个 IQID 上次触发的真实游戏时间 (Time.time)
+    private readonly Dictionary<int, float> _lastIQTriggerTimes = new Dictionary<int, float>();
+
+    // 🌟 IQ 连续状态追踪器（跨词状态）
+    public int ConsecutiveNoInitialWordsCount { get; set; } = 0; // ID 2：连续答对无初始字成语计数
+    public int ConsecutiveLeafWordsCount { get; set; } = 0;      // ID 5：连续答对且伴随收集树叶计数
+    public int ConsecutiveIceBreakWordsCount { get; set; } = 0;  // ID 6：连续答对且伴随破冰计数
+
+    /// <summary>
+    /// 在 ResetStageState(int stageIndex) 中调用此方法（或直接把内部代码放进 ResetStageState）
+    /// </summary>
+    public void ResetIQStageState()
+    {
+        ConsecutiveNoInitialWordsCount = 0;
+        ConsecutiveLeafWordsCount = 0;
+        ConsecutiveIceBreakWordsCount = 0;
+    }
+
+    /// <summary>
+    /// 根据成语字符串，获取该词在关卡初始状态下的【待填字数（挖空数）】
+    /// </summary>
+    public int GetPhrasePendingCountByWord(string phrase)
+    {
+        if (CurrStageInfo == null || CurrStageInfo.PhraseGroups == null) return 0;
+
+        foreach (var group in CurrStageInfo.PhraseGroups)
+        {
+            string groupPhrase = string.Join("", group.chesspieces.Select(p => p.letter));
+            if (groupPhrase == phrase)
+            {
+                return group.chesspieces.Count(p => !p.isInitialFixed);
+            }
+        }
+        return 0;
+    }
+/// <summary>
+    /// 每次答对成语时，更新 IQ 激励所需的连续计数器（ID 2, 5, 6）
+    /// </summary>
+    private void UpdateIQConsecutiveStates(PraiseContext ctx)
+    {
+        // 🚨 策划核心规则：使用道具导致满足条件的，不触发 IQ 激励，同时打断自然连续计数
+        if (ctx.IsFromTool)
+        {
+            ConsecutiveNoInitialWordsCount = 0;
+            ConsecutiveLeafWordsCount = 0;
+            ConsecutiveIceBreakWordsCount = 0;
+            return;
+        }
+
+        // 1. 维护 ID 2：连续答对没有初始字的成语
+        if (ctx.InitialLettersCount == 0)
+            ConsecutiveNoInitialWordsCount++;
+        else
+            ConsecutiveNoInitialWordsCount = 0;
+
+        // 2. 维护 ID 5：连续答对成语，且每次答对都伴随收集到一片叶子
+        if (ctx.CollectedLeafThisMove)
+            ConsecutiveLeafWordsCount++;
+        else
+            ConsecutiveLeafWordsCount = 0;
+
+        // 3. 维护 ID 6：连续答对成语，且每次答对都伴随破碎冰块
+        if (ctx.BrokeIceThisMove)
+            ConsecutiveIceBreakWordsCount++;
+        else
+            ConsecutiveIceBreakWordsCount = 0;
+    }
+
+    /// <summary>
+    /// 评估单次填词上下文命中的最佳 IQ 激励配置
+    /// </summary>
+    public IQIncentiveConfig EvaluateIQFeedback(PraiseContext context)
+    {
+        if (IQConfigDict == null || IQConfigDict.Count == 0)
+        {
+            Debug.Log("<color=#FF0000>[IQ激励拦截] 字典为空，未能加载到 cyoz_Intelligence 配置表！</color>");
+            return null;
+        }
+        
+        // 🚨 铁律：使用道具导致完成，绝对不触发对应的 IQ 激励效果
+        if (context.IsFromTool)
+        {
+            Debug.Log("<color=#808080>[IQ激励拦截] 本次完成由道具触发，跳过 IQ 激励评估。</color>");
+            return null;
+        }
+
+        System.Text.StringBuilder logSb = new System.Text.StringBuilder();
+        logSb.AppendLine("<color=#00FFFF>【局内 IQ 图标激励仲裁报告】</color>");
+        logSb.AppendLine($"[上下文] 词语:{context.CompletedPhrase} | 首词:{context.IsFirstWord} | 初始字:{context.InitialLettersCount} | 待填字:{context.PendingLettersCount} | 花遮挡:{context.HadUnbloomedFlower} | 连无初始字:{ConsecutiveNoInitialWordsCount} | 连收叶:{ConsecutiveLeafWordsCount} | 连破冰:{ConsecutiveIceBreakWordsCount} | 切光标:{context.IsManualCursorSwitch} | 撤回重答:{context.IsWithdrawErrorAndSolve}");
+
+        List<IQIncentiveConfig> matchedList = new List<IQIncentiveConfig>();
+        float currentTime = Time.time;
+        logSb.AppendLine("[基础条件匹配]");
+        foreach (var kvp in IQConfigDict)
+        {
+            var config = kvp.Value;
+            if (IsIQConditionMet(config.IQID, context, out string reason))
+            {
+                // 检查时间窗口冷却 (TimeWindow)
+                // if (config.TimeWindow > 0 && _lastIQTriggerTimes.TryGetValue(config.IQID, out float lastTime))
+                // {
+                //     float passed = currentTime - lastTime;
+                //     if (passed < config.TimeWindow)
+                //     {
+                //         logSb.AppendLine($"  <color=#FFA500>✖ IQID {config.IQID}: 满足条件但处于CD中 (剩余 {config.TimeWindow - passed:F1}s)</color>");
+                //         continue;
+                //     }
+                // }
+
+                matchedList.Add(config);
+                logSb.AppendLine($"  <color=#00FF00>✔ IQID {config.IQID} (Priority:{config.Priority}): 匹配成功 ({reason})</color>");
+            }
+        }
+
+        if (matchedList.Count == 0)
+        {
+            logSb.AppendLine("<color=#808080>[仲裁中断] 没有任何 IQ 规则满足触发条件，将机会让给普通局内反馈。</color>");
+            Debug.Log(logSb.ToString());
+            return null;
+        }
+
+        // 按 Priority 升序排列（1 为最高优先级）
+        IQIncentiveConfig winner = matchedList.OrderBy(c => c.Priority).First();
+        _lastIQTriggerTimes[winner.IQID] = currentTime;
+
+        // 若胜出者是终身仅一次的 ID 7 或 ID 8，永久写入存档标记
+        // if (winner.IQID == 7)
+        // {
+        //     HasTriggeredIQ7ThisLevel = true;
+        // }
+        // else if (winner.IQID == 8)
+        // {
+        //     HasTriggeredIQ8ThisLevel = true;
+        // }
+
+        logSb.AppendLine($"  👑 胜出者: ID {winner.IQID}");
+        Debug.Log(logSb.ToString());
+        return winner;
+    }
+
+    /// <summary>
+    /// 严格按照策划表格判定 IQID 1 ~ 8 的触发条件
+    /// </summary>
+    private bool IsIQConditionMet(int iqID, PraiseContext ctx, out string reason)
+    {
+        reason = "";
+        switch (iqID)
+        {
+            case 1: // 词中有花骨朵遮住的情况下，将词答对
+                if (ctx.HadUnbloomedFlower)
+                {
+                    reason = "词中存在未绽放的花骨朵遮挡并成功答对";
+                    return true;
+                }
+                return false;
+
+            case 2: // 连续答对两个没有初始字的成语 (逢2的倍数触发)
+                if (ConsecutiveNoInitialWordsCount > 0 && ConsecutiveNoInitialWordsCount % 2 == 0)
+                {
+                    reason = $"连续答对两个无初始字成语 (当前连数:{ConsecutiveNoInitialWordsCount})";
+                    return true;
+                }
+                return false;
+
+            case 3: // 关卡内解开第一个词，且该词的初始字<=1 且 待填字>4
+                if (ctx.IsFirstWord && ctx.InitialLettersCount <= 1 && ctx.PendingLettersCount > 4)
+                {
+                    reason = $"首词 且 初始字({ctx.InitialLettersCount})<=1 且 待填字({ctx.PendingLettersCount})>4";
+                    return true;
+                }
+                return false;
+
+            case 4: // 盲答对某个词，这个词不是关内解开的第一个词，这个词没有初始字且待填字>4（且零失误一次填对）
+                if (!ctx.IsFirstWord && ctx.InitialLettersCount == 0 && ctx.PendingLettersCount > 4 && ctx.ErrorsOnThisWord == 0)
+                {
+                    reason = $"非首词盲答零失误 且 无初始字 且 待填字({ctx.PendingLettersCount})>4";
+                    return true;
+                }
+                return false;
+
+            case 5: // 连续答对成语，且每次答对都伴随收集到一片叶子，每次形成 三连 和 六连 时
+                if (ConsecutiveLeafWordsCount > 0 && (ConsecutiveLeafWordsCount % 3 == 0))
+                {
+                    reason = $"伴随收叶连续答对形成 {ConsecutiveLeafWordsCount} 连 (3/6连倍数)";
+                    return true;
+                }
+                return false;
+
+            case 6: // 连续答对成语，且每次答对都伴随破碎冰块，每次形成 三连 和 六连 时
+                if (ConsecutiveIceBreakWordsCount > 0 && (ConsecutiveIceBreakWordsCount % 3 == 0))
+                {
+                    reason = $"伴随破冰连续答对形成 {ConsecutiveIceBreakWordsCount} 连 (3/6连倍数)";
+                    return true;
+                }
+                return false;
+
+            case 7: // 第一次完成特殊操作（只会出现一次）：主动切光标，并且切了光标后，答对该成语
+                if (!GameDataManager.Instance.OverallRank.HasTriggeredIQ7_SwitchCursor && ctx.IsManualCursorSwitch)
+                // if (!HasTriggeredIQ7ThisLevel && ctx.IsManualCursorSwitch)
+                {
+                    reason = "首次主动切换光标并直接答对该词";
+                    return true;
+                }
+                return false;
+
+            case 8: // 第一次完成特殊操作（只会出现一次）：某成语填了错误字，玩家主动撤回，再重新答对该成语（中间没有答对其他成语）
+                if (!GameDataManager.Instance.OverallRank.HasTriggeredIQ8_WithdrawError && ctx.IsWithdrawErrorAndSolve)
+                // if (!HasTriggeredIQ8ThisLevel && ctx.IsWithdrawErrorAndSolve)
+                {
+                    reason = "首次填错后主动撤回并直接重新答对该词";
+                    return true;
+                }
+                return false;
+
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// 按顺序循环提取胜出规则的 IQStyle 图标与 ArtisticLoop 美术字文案
+    /// </summary>
+    private IQTriggerResult BuildIQTriggerResult(IQIncentiveConfig winner)
+    {
+        var overallRank = GameDataManager.Instance.OverallRank;
+
+        // 🌟 仅在最终仲裁胜出、确认播放时消耗终身次数并立即落盘
+        if (winner.IQID == 7 && !overallRank.HasTriggeredIQ7_SwitchCursor)
+        {
+            overallRank.HasTriggeredIQ7_SwitchCursor = true;
+        }
+        else if (winner.IQID == 8 && !overallRank.HasTriggeredIQ8_WithdrawError)
+        {
+            overallRank.HasTriggeredIQ8_WithdrawError = true;
+        }
+
+        var styleIndices = overallRank.IQStyleLoopIndices;
+        var artIndices = overallRank.IQArtisticLoopIndices;
+        
+        string iconStyle = "IQ01";
+        if (winner.IQStyle != null && winner.IQStyle.Length > 0)
+        {
+            int idx = styleIndices.GetValueOrDefault(winner.IQID, 0);
+            iconStyle = winner.IQStyle[idx % winner.IQStyle.Length];
+            styleIndices[winner.IQID] = idx + 1;
+        }
+
+        string artKey = "Artistic01";
+        if (winner.ArtisticLoop != null && winner.ArtisticLoop.Length > 0)
+        {
+            int idx = artIndices.GetValueOrDefault(winner.IQID, 0);
+            artKey = winner.ArtisticLoop[idx % winner.ArtisticLoop.Length];
+            artIndices[winner.IQID] = idx + 1;
+        }
+
+        return new IQTriggerResult
+        {
+            IQID = winner.IQID,
+            Priority = winner.Priority,
+            IconStyle = iconStyle,
+            ArtisticKey = artKey
+        };
+    }
+    #endregion
 }

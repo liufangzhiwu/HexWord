@@ -134,6 +134,7 @@ public partial class ChessPlayArea
         grid.constraintCount = colCount2;
         grid.cellSize = new Vector2(cellWidth, cellHeight);
         grid.transform.localScale = Vector3.one;
+        
         yield return null;
         puzzleTileTable.transform.parent.gameObject.SetActive(true);
         yield return SetupGame();
@@ -207,7 +208,9 @@ public partial class ChessPlayArea
         // 飞蝴蝶道具（bug76：每关开局最多用 1 只，数量为 0 就不飞）
         if (ChessStageController.Instance.IsFirstEnterStage && useButterflyCount > 0)
         {
-            if (!new[] { 1, }.Contains(CurrStageData.StageId))
+            // 第 1 关不飞蝴蝶（HexWord 原逻辑）；金币关卡同样不飞（WT 1.9.9 新增金币关检测）
+            bool isGoldLevel = ChessStageController.Instance.CheckGoldMechanic(ChessStageController.Instance.CurrentStage, out _, out _);
+            if (!new[] { 1, }.Contains(CurrStageData.StageId) && !isGoldLevel)
             {
                 for (int i = 0; i < useButterflyCount; i++)
                 {
@@ -474,43 +477,79 @@ public partial class ChessPlayArea
     }
 
     // 添加找到的成语
-    public void AddFoundPuzzle(string puzzle, float timeSpent = 0f, bool isFromTool = false)
+ // 添加找到的成语
+    public void AddFoundPuzzle(
+        string puzzle, 
+        float timeSpent = 0f, 
+        bool isFromTool = false,
+        bool hadFlower = false,
+        bool collectedLeaf = false,
+        bool brokeIce = false,
+        bool isManualSwitch = false,
+        bool isWithdrawSolve = false)
     {
         if (string.IsNullOrEmpty(puzzle) || UsedPuzzles.Contains(puzzle))
             return;
 
+        bool finalIsFromTool = isFromTool || ChessStageController.Instance.IsPhraseAssistedByTool(puzzle);
         float currentWordSeconds = _currentWordActiveSeconds;
 
         ChessStageController.Instance.AddFoundPuzzle(puzzle, currentWordSeconds);
         RecordPuzzleAnalytics(puzzle, currentWordSeconds);
         ComboErrorCount = 0;
         usetoolCount = 0;
-        // --- 新增：玩家答对，重置卡关倒计时 ---
-        // 注意：不重置 _hasTriggeredHintReminderThisLevel，保证每关只出一次特效
+
         _isStuckTimerRunning = false;
         _stuckTimer = 0f;
         _noInitialStuckTimer = 0f;
         _operatedStuckTimer = 0f;
 
         UsedPuzzles.Add(puzzle);
-        UpdateLevelData(puzzle); // 打开词典按钮时填入
+        UpdateLevelData(puzzle);
+        puzzleTileTable.ReorganizeManager.CheckReorganizeCondition();
 
-        // 👇 ================== 新增：UI 进度条刷新调用点 ==================
-        // 1. 获取当前进度的比例值 (0.0 ~ 1.0 之间)
         float progressRatio = ChessStageController.Instance.GetScoreProgressRatio();
-
-        // 2. 获取具体的分数（如果你的UI需要显示 "120/500" 这种格式）
         int curScore = ChessStageController.Instance.CurrentTotalScore;
         int maxScore = ChessStageController.Instance.OptimalTotalScore;
+        Debug.Log($"当前连击: {ChessStageController.Instance.PuzzleComboCount}, 获得总分: {curScore}, 理论最高分: {maxScore}, 进度比例: {progressRatio * 100}%");
+        
+        CheckAndTriggerPraise(puzzle, finalIsFromTool, hadFlower, collectedLeaf, brokeIce, isManualSwitch, isWithdrawSolve);
+    }
 
-        // TODO: 在这里控制你的 UI 进度条
-        // 比如: MyProgressBar.fillAmount = progressRatio;
-        // 比如: MyScoreText.text = $"{curScore} / {maxScore}";
-        Debug.Log(
-            $"当前连击: {ChessStageController.Instance.PuzzleComboCount}, 获得总分: {curScore}, 理论最高分: {maxScore}, 进度比例: {progressRatio * 100}%");
+    /// <summary>
+    /// 组装完整上下文，压入 0.2s 联合仲裁队列（同时服务于 IQ 激励与普通 Praise 反馈）
+    /// </summary>
+    public void CheckAndTriggerPraise(
+        string completedPuzzle,
+        bool isFromTool = false,
+        bool hadFlower = false,
+        bool collectedLeaf = false,
+        bool brokeIce = false,
+        bool isManualSwitch = false,
+        bool isWithdrawSolve = false)
+    {
+        PraiseContext context = new PraiseContext
+        {
+            CompletedPhrase = completedPuzzle,
+            IsFirstWord = ChessStageController.Instance.CurrStageData.FoundTargetPuzzles.Count == 1,
+            CurrentCombo = ChessStageController.Instance.PuzzleComboCount,
+            WordsRemaining = ChessStageController.Instance.CurrStageInfo.PhraseGroups.Count -
+                             ChessStageController.Instance.CurrStageData.FoundTargetPuzzles.Count,
+            InitialLettersCount = ChessStageController.Instance.GetPhraseInitialCountByWord(completedPuzzle),
+            PendingLettersCount = ChessStageController.Instance.GetPhrasePendingCountByWord(completedPuzzle),
+            ErrorsOnThisWord = PopCurrentPhraseErrorCount(completedPuzzle),
+            TotalErrorsInLevel = wordErrorCount,
 
-        // =================================================================
-        CheckAndTriggerPraise(puzzle);
+            // IQ 专属上下文
+            IsFromTool = isFromTool,
+            HadUnbloomedFlower = hadFlower,
+            CollectedLeafThisMove = collectedLeaf,
+            BrokeIceThisMove = brokeIce,
+            IsManualCursorSwitch = isManualSwitch,
+            IsWithdrawErrorAndSolve = isWithdrawSolve
+        };
+
+        ChessStageController.Instance.EnqueuePraiseCheck(context);
     }
 
     // 有错误调用的

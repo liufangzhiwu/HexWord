@@ -6,6 +6,10 @@ using Middleware;
 using Newtonsoft.Json;
 using UnityEngine;
 
+/**
+ * ChessStageController.Config
+ * 配置文件加载
+ */
 public partial class ChessStageController
 {
     #region 数据配置
@@ -26,6 +30,11 @@ public partial class ChessStageController
     /// 关前激励配置字典
     /// </summary>
     public readonly Dictionary<int, EnterStimulateConfig> EnterStimulateConfigDict = new Dictionary<int, EnterStimulateConfig>();
+    /// <summary>
+    /// IQ 激励配置字典
+    /// Key = IQID
+    /// </summary>
+    public readonly Dictionary<int, IQIncentiveConfig> IQConfigDict = new Dictionary<int, IQIncentiveConfig>();
     #endregion
     // 🌟 新增：记录本关卡总共生成过几片叶子（用于皮肤循环切换）
     public int LeafGenCounter
@@ -120,7 +129,11 @@ public partial class ChessStageController
         {
             LoadPraiseConfig(praiseCsvObj.text);
         }
-
+        TextAsset iqCsvObj  = AdvancedBundleLoader.SharedInstance.LoadTextFile("gameinfo", "cyoz_Intelligence");
+        if (iqCsvObj != null)
+        {
+            LoadIqConfig(iqCsvObj.text);
+        }
         // 🌟 1. 各个在线配置的异步状态与账本数据准备
         bool isComboDone = false;
         bool isMechanicsDone = false;
@@ -292,6 +305,88 @@ public partial class ChessStageController
     }
 
     /// <summary>
+    /// 解析局内 IQ 图标激励配置
+    /// </summary>
+    private void LoadIqConfig(string csvText)
+    {
+        IQConfigDict.Clear();
+
+        if (string.IsNullOrWhiteSpace(csvText))
+        {
+            Debug.LogError("[IQ配置] 配置内容为空！");
+            return;
+        }
+
+        // 复用现有的 CSV 行解析方法
+        List<string> lines = ToolUtil.SplitCsvLines(csvText);
+
+        if (lines == null || lines.Count < 3)
+        {
+            Debug.LogError("[IQ配置] CSV 数据行不足！");
+            return;
+        }
+
+        // 第0行中文标题，第1行英文字段，第2行开始为数据
+        for (int i = 2; i < lines.Count; i++)
+        {
+            try
+            {
+                string[] fields = ParseCsvLineAndCleanQuotes(lines[i]);
+
+                if (fields == null || fields.Length < 5 ||
+                    string.IsNullOrWhiteSpace(fields[0]))
+                    continue;
+
+                if (!int.TryParse(fields[0], out int iqID) ||
+                    !int.TryParse(fields[1], out int priority) ||
+                    !float.TryParse(
+                        fields[2],
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out float timeWindow))
+                {
+                    Debug.LogError($"[IQ配置] 第 {i + 1} 行数值错误！");
+                    continue;
+                }
+
+                if (IQConfigDict.ContainsKey(iqID))
+                {
+                    Debug.LogError($"[IQ配置] 重复IQID：{iqID}");
+                    continue;
+                }
+
+                IQIncentiveConfig config = new IQIncentiveConfig
+                {
+                    IQID = iqID,
+                    Priority = priority,
+                    TimeWindow = timeWindow,
+
+                    IQStyle = fields[3]
+                        .Split(new[] { '_' },
+                            StringSplitOptions.RemoveEmptyEntries),
+
+                    ArtisticLoop = fields[4]
+                        .Split(new[] { '_' },
+                            StringSplitOptions.RemoveEmptyEntries),
+
+                    Remark = fields.Length > 5 ? fields[5] : ""
+                };
+
+                IQConfigDict.Add(config.IQID, config);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError(
+                    $"[IQ配置] 第 {i + 1} 行解析异常：{ex.Message}");
+            }
+        }
+
+        Debug.Log(
+            $"[IQ配置] 加载完成，共 {IQConfigDict.Count} 条配置：\n" +
+            JsonConvert.SerializeObject(IQConfigDict));
+    }
+
+    /// <summary>
     /// 加载并解析连击配置表 CSV (需要在游戏初始化时调用)
     /// </summary>
     /// <param name="csvText">CSV 文件的纯文本内容</param>
@@ -333,7 +428,7 @@ public partial class ChessStageController
             }
         }
 
-        Debug.Log($"连击配置解析完成后: {JsonConvert.SerializeObject(_comboConfigDict)}");
+        Debug.Log($"IQ激励配置解析完成后: {JsonConvert.SerializeObject(_comboConfigDict)}");
     }
 
     /// <summary>

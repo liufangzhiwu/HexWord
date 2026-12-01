@@ -44,6 +44,11 @@ namespace FourWordIdiom.LocalGame.GameScripts.Controller.SaveSystem
 
         public bool CanIsLaunch = false;
 
+        // --- 🌟 新增：IQ 激励持久化数据 (放入 OverallRank 类中) ---
+        public bool HasTriggeredIQ7_SwitchCursor = false;   // ID 7：主动切光标答对（终身一次）
+        public bool HasTriggeredIQ8_WithdrawError = false;  // ID 8：撤回错字重答对（终身一次）
+        public Dictionary<int, int> IQStyleLoopIndices = new Dictionary<int, int>();    // 图标样式轮播索引
+        public Dictionary<int, int> IQArtisticLoopIndices = new Dictionary<int, int>(); // 美术字轮播索引
         public string Getfilepath => Path.Combine(Application.persistentDataPath, "OverallRankData.json");
 
         #region 数据加载
@@ -71,6 +76,11 @@ namespace FourWordIdiom.LocalGame.GameScripts.Controller.SaveSystem
             this.ClaimedGoldStageIds = new List<int>();
             this.ShownEnterBannerStageIds = new List<int>();
             this.CanIsLaunch = false;
+
+            this.HasTriggeredIQ7_SwitchCursor = false;
+            this.HasTriggeredIQ8_WithdrawError = false;
+            this.IQStyleLoopIndices = new Dictionary<int, int>();
+            this.IQArtisticLoopIndices = new Dictionary<int, int>();
         }
 
         public void InitData(OverallRankData data)
@@ -98,6 +108,12 @@ namespace FourWordIdiom.LocalGame.GameScripts.Controller.SaveSystem
             ClaimedGoldStageIds = data.ClaimedGoldStageIds ?? new List<int>();
             ShownEnterBannerStageIds = data.ShownEnterBannerStageIds ?? new List<int>();
             CanIsLaunch = data.CanIsLaunch;
+            
+            this.HasTriggeredIQ7_SwitchCursor = data.HasTriggeredIQ7_SwitchCursor;
+            this.HasTriggeredIQ8_WithdrawError = data.HasTriggeredIQ8_WithdrawError;
+            this.IQStyleLoopIndices = data.IQStyleLoopIndices ?? new Dictionary<int, int>();
+            this.IQArtisticLoopIndices = data.IQArtisticLoopIndices ?? new Dictionary<int, int>();
+
         }
 
         // 添加一个辅助方法

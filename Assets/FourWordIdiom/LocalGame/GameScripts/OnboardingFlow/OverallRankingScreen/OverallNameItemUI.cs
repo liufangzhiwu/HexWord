@@ -6,7 +6,7 @@ public class OverallNameItemUI : MonoBehaviour
     [SerializeField] private Text nameText;
     [SerializeField] private Image backgroundImage;
     [SerializeField] private Button itemButton;
-
+    [SerializeField] private GameObject lockIcon; // 锁图标的节点引用
     // 大厂规范：颜色通常配置在统一样式表里，这里为演示直接用变量
     [Header("Colors")]
     [SerializeField] private Color completedBgColor = Color.white;
@@ -18,8 +18,20 @@ public class OverallNameItemUI : MonoBehaviour
     public void Init(ZenPathData data)
     {
         _data = data;
-        nameText.text = MultilingualManager.Instance.GetString(data.NameKey,"hudie"); // 多语言支持
 
+        if (_data.ShowLockIcon)
+        {
+            nameText.gameObject.SetActive(false);
+            if (lockIcon != null) lockIcon.SetActive(true);
+        }
+        else
+        {
+            nameText.gameObject.SetActive(true);
+            if (lockIcon != null) lockIcon.SetActive(false);
+            
+            // 只有在显示名字时才去请求多语言文本，节省性能
+            nameText.text = MultilingualManager.Instance.GetString(data.NameKey,"hudie"); 
+        }
         RefreshUIState();
 
         // 绑定点击事件
@@ -50,7 +62,14 @@ public class OverallNameItemUI : MonoBehaviour
     {
         if (_data.State == ZenPathState.Locked)
         {
-            Debug.Log("未解锁，不可点击");
+            if (_data.ShowLockIcon)
+            {
+                Debug.Log("等级差距过大，暂不可见");
+            }
+            else
+            {
+                Debug.Log("未解锁，不可点击");
+            }
             return;
         }
         // 处理正常的点击逻辑，例如触发事件派发

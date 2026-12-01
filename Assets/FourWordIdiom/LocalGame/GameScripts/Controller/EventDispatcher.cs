@@ -21,6 +21,7 @@ public class EventDispatcher:MonoBehaviour
     
     private Action _onCheckShowChessTutorial; // 填字教程检查
     private Action _onAutoPassLevel; // 自动通过关卡事件
+    public event Action<bool> OnLargeTextStateChanged; // 大字体开关（同步自 WT 1.9.9）
     /// <summary>
     /// 设置选中词语展示区显状态
     /// </summary>
@@ -318,5 +319,7 @@ public class EventDispatcher:MonoBehaviour
         => _onEmojiStateChanged?.Invoke(isOn);
 
     
+    public void TriggerLargeTextStateChanged(bool isOn)
+        => OnLargeTextStateChanged?.Invoke(isOn);
     #endregion
 }

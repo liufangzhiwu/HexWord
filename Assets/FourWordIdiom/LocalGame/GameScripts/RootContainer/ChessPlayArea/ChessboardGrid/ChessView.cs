@@ -26,6 +26,7 @@ public enum TileState
 
 public class ChessView : MonoBehaviour, IPointerUpHandler, IPointerDownHandler
 {
+    private static readonly Color32 GoldAndNormalTextColor = new Color32(100, 80, 66, 255);
     public delegate void SelectHandler(ChessView data);
     [HideInInspector] public event SelectHandler OnSelectHandler;
     [Header("UI组件")]
@@ -53,7 +54,9 @@ public class ChessView : MonoBehaviour, IPointerUpHandler, IPointerDownHandler
     private float shakeDuration = 0.45f;   // 总时长
     
     public Chesspiece chesspiece;   // 生成的格子属性
-
+    
+    private int _originalFontSize;
+    private const float LargeFontScale = 1.16f;
     // 基础属性
     [HideInInspector] public string Id => chesspiece.id;
     [HideInInspector] public int Row => chesspiece.row;
@@ -81,7 +84,12 @@ public class ChessView : MonoBehaviour, IPointerUpHandler, IPointerDownHandler
     public bool IsOK;
     public bool Correct => CurrState == TileState.Default || CurrState == TileState.Success || Answer.Equals(chesspiece.bowl?.letter);
     public RectTransform TileTransform => _rectTrans ??= transform as RectTransform;
-    
+
+    private void Awake()
+    {
+        _originalFontSize = _textDisplay.fontSize;
+    }
+
     /// <summary>
     /// 初始化格子
     /// </summary>
@@ -113,12 +121,19 @@ public class ChessView : MonoBehaviour, IPointerUpHandler, IPointerDownHandler
             _ => AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("Highlight_162")   // 更大也按最小格
         };
         //_choose.GetComponent<Image>().SetNativeSize();
-        
+        ApplyFontSize(GameDataManager.Instance.UserData.IsLargeTextOn);
         IsOK = false;
         UpdateTile();
         StopFocusAnim();
     }
+    public void ApplyFontSize(bool isLargeTextOn)
+    {
+        float scale = isLargeTextOn ? LargeFontScale : 1f;
+        int targetSize = Mathf.RoundToInt(_originalFontSize * scale);
 
+        if (_textDisplay != null) _textDisplay.fontSize = targetSize;
+        if (_radarText != null) _radarText.fontSize = targetSize;
+    }
     /// <summary>
     /// 设置格子状态
     /// </summary>
@@ -190,12 +205,14 @@ public class ChessView : MonoBehaviour, IPointerUpHandler, IPointerDownHandler
     /// <summary>
     /// 设置填入的字
     /// </summary>
-    /// <param name="puzzle"></param>
+    /// <param name="bowl"></param>
     public void SetPuzzle(Bowl bowl)
     {
         chesspiece.bowl = bowl;
         chesspiece.state = TileState.Fill;
-        _isGoldLeaf=bowl.isGoldLeaf;
+        bool isLastGoldLeafInstance = bowl.isGoldLeaf && bowl.count <= 1;
+        _isGoldLeaf = isLastGoldLeafInstance;
+        chesspiece.isGoldLeaf = isLastGoldLeafInstance;
         // Debug.Log("设置词完成 "+ chesspiece.state +" "+JsonUtility.ToJson(chesspiece.bowl));
         ChessStageController.Instance.ModifyChreepiece(chesspiece);
     }
@@ -233,6 +250,7 @@ public class ChessView : MonoBehaviour, IPointerUpHandler, IPointerDownHandler
     public void UpdateTile(bool lateChose = false)
     {
         if (_errorFrame != null) _errorFrame.SetActive(false);
+        UIShiny shiny = _bg.GetComponent<UIShiny>();
         switch (CurrState)
         {
             case TileState.None:
@@ -243,27 +261,22 @@ public class ChessView : MonoBehaviour, IPointerUpHandler, IPointerDownHandler
                 break;
             case TileState.Default:
                 SetDisplayContent(Answer, chesspiece.isEmoji, new Color32(100, 80, 66, 255));
-                if (_isGoldLeaf&&chesspiece.bowl!=null)
+                bool isDefaultGold = _isGoldLeaf && chesspiece.bowl != null && chesspiece.bowl.totalcount <= 1;
+                if (isDefaultGold)
                 {
-                    if (chesspiece.bowl.totalcount > 1)
+                    _bg.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("goldLeaf");
+                    if (shiny != null)
                     {
-                        _bg.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("fill_bg");
-                        _bg.GetComponent<UIShiny>().enabled = false;
-                        chesspiece.isGoldLeaf=false;
-                        _isGoldLeaf = false;
+                        shiny.enabled = true;
+                        shiny.Play();
                     }
-                    else
-                    {
-                        _bg.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("goldLeaf");
-                        _bg.GetComponent<UIShiny>().enabled = true;
-                        _bg.GetComponent<UIShiny>().Play();
-                    }
-                   
                 }
                 else
                 {
                     _bg.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("fill_bg");
-                    _bg.GetComponent<UIShiny>().enabled = false;
+                    if (shiny != null) shiny.enabled = false;
+                    chesspiece.isGoldLeaf = false;
+                    _isGoldLeaf = false;
                 }
                 _bg.gameObject.SetActive(true);
                 break;
@@ -272,33 +285,25 @@ public class ChessView : MonoBehaviour, IPointerUpHandler, IPointerDownHandler
                 {
                     SetDisplayContent(chesspiece.bowl.letter, chesspiece.bowl.isEmoji, new Color32(100, 80, 66, 255));
                 }
-                if (_isGoldLeaf)
+                bool isFillGold = _isGoldLeaf && chesspiece.bowl != null && chesspiece.bowl.count <= 0;
+                if (isFillGold)
                 {
-                    if (chesspiece.bowl.count >= 1)
+                    _bg.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("goldLeaf");
+                    if (shiny != null) { shiny.enabled = true; shiny.Play(); }
+                    chesspiece.isGoldLeaf = true;
+                        
+                    ChessView tileView = ChessStageController.Instance.GoldLeafChessViews.Find(x=>x.Answer==chesspiece.bowl.letter);
+                    if (tileView == null)
                     {
-                        _bg.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("error_bg");
-                        _bg.GetComponent<UIShiny>().enabled = false;
-                        _isGoldLeaf=false;
-                        //chesspiece.isGoldLeaf = false;
+                        ChessStageController.Instance.GoldLeafChessViews.Add(this);
                     }
-                    else
-                    {
-                        _bg.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("goldLeaf");
-                        _bg.GetComponent<UIShiny>().enabled = true;
-                        _bg.GetComponent<UIShiny>().Play();
-                        chesspiece.isGoldLeaf=true;
-                        ChessView tileView = ChessStageController.Instance.GoldLeafChessViews.Find(x=>x.Answer==chesspiece.bowl.letter);
-                        if (tileView == null)
-                        {
-                            ChessStageController.Instance.GoldLeafChessViews.Add(this);
-                        }
-                    }
-                   
                 }
                 else
                 {
                     _bg.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("error_bg");
-                    _bg.GetComponent<UIShiny>().enabled = false;
+                    if (shiny != null) shiny.enabled = false;
+                    _isGoldLeaf = false;
+                    chesspiece.isGoldLeaf = false;
                 }
                 _bg.gameObject.SetActive(true);
                 break;
@@ -322,44 +327,35 @@ public class ChessView : MonoBehaviour, IPointerUpHandler, IPointerDownHandler
                 }
                 break;
             case TileState.Success:
-                Color successColor = (chesspiece.bowl != null && _isGoldLeaf && chesspiece.bowl.totalcount <= 1) 
-                    ? new Color32(100, 80, 66, 255) : Color.white;
+                bool isSuccessGold = (_isGoldLeaf || chesspiece.isGoldLeaf) && 
+                                     (chesspiece.bowl == null || chesspiece.bowl. count <= 0);
+                
+                Color successColor = isSuccessGold ? (Color)GoldAndNormalTextColor : Color.white;
                 SetDisplayContent(Answer, false, successColor);
-                if (chesspiece.bowl!=null)
+                if (isSuccessGold)
                 {
-                    if (_isGoldLeaf)
+                    _bg.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("goldLeaf");
+                    if (shiny != null)
                     {
-                        if (chesspiece.bowl.totalcount > 1)
-                        {
-                            _bg.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("success_bg");
-                            _bg.GetComponent<UIShiny>().enabled = false;
-                            //chesspiece.bowl.isGoldLeaf = false;
-                        }
-                        else
-                        {
-                            _bg.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("goldLeaf");
-                            _bg.GetComponent<UIShiny>().enabled = true;
-                            _bg.GetComponent<UIShiny>().Play();
-                            
-                            chesspiece.bowl.isGoldLeaf = true;
-                            chesspiece.isGoldLeaf=true;
-                            ChessView tileView = ChessStageController.Instance.GoldLeafChessViews.Find(x=>x.Answer==chesspiece.bowl.letter);
-                            if (tileView == null)
-                            {
-                                ChessStageController.Instance.GoldLeafChessViews.Add(this);
+                        shiny.enabled = true;
+                        shiny.Play();
+                    }
+                    _isGoldLeaf = true;
+                    chesspiece.isGoldLeaf = true;
+                    if (chesspiece.bowl != null) chesspiece.bowl.isGoldLeaf = true;
+                    ChessView tileView = ChessStageController.Instance.GoldLeafChessViews.Find(x=>x.Answer==chesspiece.bowl.letter);
+                    if (tileView == null)
+                    {
+                        ChessStageController.Instance.GoldLeafChessViews.Add(this);
                                 //ChessStageController.Instance.UpdateGoldLeafCount(1);
-                            }
-                        }
                     }
-                    else
-                    {
-                        _bg.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("success_bg");
-                    }
-                    
                 }
                 else
                 {
                     _bg.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("success_bg");
+                    if (shiny != null) shiny.enabled = false;
+                    _isGoldLeaf = false;
+                    chesspiece.isGoldLeaf = false;
                 }
                 _bg.gameObject.SetActive(true);
                 break;
@@ -585,6 +581,12 @@ public class ChessView : MonoBehaviour, IPointerUpHandler, IPointerDownHandler
         {
             shiny.Stop();
             shiny.enabled = false;
+        }
+        if (_choose != null)
+        {
+            _choose.SetActive(false);
+            Canvas cv = _choose.GetComponent<Canvas>();
+            if (cv != null) cv.sortingLayerName = UIPanelLayer.BasePanel;
         }
     }
     

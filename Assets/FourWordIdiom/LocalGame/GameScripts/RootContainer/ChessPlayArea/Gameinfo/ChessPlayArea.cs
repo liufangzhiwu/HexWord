@@ -193,7 +193,8 @@ public partial class ChessPlayArea : UIWindow
     private string sourceName;   // 操作来源名称
     private bool IsClickAuto;    // 是否在教学关点击的自动完成
     [HideInInspector] public Vector3? ScoreFlyPos = null; // 🌟 接收指定的起飞坐标
-   
+    // 用于接收刚完成的词组计算出的 IQ 弹窗完美展示坐标
+    [HideInInspector] public Vector3? CurrentIQTargetPos = null;
     #region 生命周期
     protected override void Awake()
     {
@@ -416,6 +417,10 @@ public partial class ChessPlayArea : UIWindow
             ColdTable.SetActive(false);
         }
         
+        bool isLegacyOpened = ThemeManager.Instance.IsOpen();
+        
+        bool isShow = GameDataManager.Instance.UserData.CurrentChessStage >= AppGameSettings.UnlockRequirements.ThemeOpenLevel || isLegacyOpened;
+        MyThemeBtn.gameObject.SetActive(isShow);
     }
 
     #endregion
@@ -523,6 +528,12 @@ public partial class ChessPlayArea : UIWindow
         ClearAndResetLeafSliderComponents();
         GameCoreManager.Instance.SetBackgroundImage(Color.white);
         HideEmojiTip();
+        InterruptCurrentPraiseUI();
+        foreach (var kvp in _praiseCachePool)
+        {
+            if (kvp.Value != null) kvp.Value.SetActive(false);
+        }
+        CurrentIQTargetPos = null;
         base.OnDisable();
     }
  
@@ -601,7 +612,6 @@ public partial class ChessPlayArea : UIWindow
     public void ResumeGame()
     {
         _isTimerRunning = true; // 恢复时间流逝
-        Debug.LogError("是否进入了" + _isTimerRunning);
     }
     /// <summary>
     /// 从皮肤、词典等半透明覆盖层返回时调用
@@ -715,7 +725,7 @@ public partial class ChessPlayArea : UIWindow
             {
                 if (bowl != null && bowl.bowl != null)
                 {
-                    bowl.Setup(bowl.bowl, puzzleTileTable);
+                    bowl.RefreshContentDisplay();
                 }
             }
         }

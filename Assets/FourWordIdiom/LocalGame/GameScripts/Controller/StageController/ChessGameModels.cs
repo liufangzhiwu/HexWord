@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using UnityEngine.UI;
 
 // ==========================================
@@ -126,6 +127,16 @@ public struct PraiseContext
     public int WordsRemaining;      // 答对该词后，关卡还剩下的词数
     public int CurrentCombo;        // 当前连击数
     public int TotalErrorsInLevel; // 本关卡累计的总错误次数
+    
+    // --- 🌟 新增：IQ 激励专属判定上下文 ---
+    public string CompletedPhrase;       // 刚刚完成的成语字符串
+    public int PendingLettersCount;      // 该词的初始待填字数（挖空数）
+    public bool IsFromTool;              // 是否由道具（提示/自动完成/蝴蝶）直接促成完成
+    public bool HadUnbloomedFlower;      // 答对瞬间，该词内部是否含有未绽放的花骨朵遮挡
+    public bool CollectedLeafThisMove;   // 本次答对是否收集到了树叶
+    public bool BrokeIceThisMove;        // 本次答对是否震碎了周围或自身的冰块
+    public bool IsManualCursorSwitch;    // 是否属于“玩家主动切光标到该词，并顺利答对”
+    public bool IsWithdrawErrorAndSolve; // 是否属于“填错后主动撤回，且中间未答对其他词并重新答对”
 }
 /// <summary>
 /// 关前激励配置数据 (EnterStimulate)
@@ -153,4 +164,29 @@ public struct EnterStimulateResult
     public int BannerType;    // 横幅样式类型
     public string Emoji;      // 最终决定展示的图标 (可能为空)
     public string TextKey;    // 最终决定展示的多语言文案 Key
+}
+
+/// <summary>
+/// IQ 激励配置表数据结构 (对应 cyoz_Intelligence.csv)
+/// </summary>
+[Serializable]
+public class IQIncentiveConfig
+{
+    public int IQID;                 // 激励ID (1~8)
+    public int Priority;             // 触发判断优先级 (数字越小优先级越高)
+    public float TimeWindow;         // 时间窗口冷却 (秒)
+    public string[] IQStyle;         // IQ图标样式循环数组 (如 IQ05, IQ04)
+    public string[] ArtisticLoop;    // 美术字文案Key循环数组 (如 Artistic01, Artistic02)
+    public string Remark;            // 备注
+}
+
+/// <summary>
+/// 最终交付给 UI 播放的 IQ 激励结果
+/// </summary>
+public struct IQTriggerResult
+{
+    public int IQID;
+    public int Priority;
+    public string IconStyle;         // 本次轮询命中的图标名 (如 "IQ01")
+    public string ArtisticKey;       // 本次轮询命中的美术字多语言Key (如 "Artistic01")
 }
