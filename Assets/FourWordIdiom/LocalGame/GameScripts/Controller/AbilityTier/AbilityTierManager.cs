@@ -20,6 +20,9 @@ public struct AbilityLevelStats
     public int CompleteToolCount;
     public int FailCount;
 
+    /// <summary>关卡包版本：0=标准 7=高手 9=大师（与 level_completed 的 pack_variant 同口径）</summary>
+    public int PackVariant;
+
     /// <summary>使用道具个数 = 提示 + 自动完成（复活属于失败次数口径，见需求待确认 Q4/Q5）</summary>
     public int ItemCount => TipToolCount + CompleteToolCount;
 }

@@ -635,6 +635,7 @@ public partial class ChessStageController
                 TipToolCount = UseTipToolCount,
                 CompleteToolCount = UseCompleteCount,
                 FailCount = GameDataManager.Instance.UserData.abilityFailCount,
+                PackVariant = CurrStageInfo != null ? CurrStageInfo.PackVariant : 0,
             };
             AbilityTierManager.OnLevelCompleted(abilityStats);
 

@@ -619,7 +619,7 @@ public partial class AnalyticMgr
             { "item_count", stats.ItemCount },
             { "from_layer", fromLayer },
             { "to_layer", toLayer },
-            { "pack_variant", toLayer },
+            { "pack_variant", stats.PackVariant },
         };
         //Game.self.Analytics.LogEvent("ability_tier_tag", properties, Define.DataTarget.Think);
 
