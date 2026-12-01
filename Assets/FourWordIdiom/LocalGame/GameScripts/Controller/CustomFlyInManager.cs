@@ -25,6 +25,14 @@ public class CustomFlyInManager : MonoBehaviour
     [Tooltip("弯曲程度：0=直线，越大越弯。按飞行距离等比计算，不会因屏幕尺寸失真")]
     [SerializeField] private float BezierBendRatio = 0.10f;
 
+    [Header("金币飞行时长（秒）")]
+    [Tooltip("棋盘金币飞向金币栏的时长下限/上限。之前是 0.35~0.8，多枚金币同时起飞时显得又急又乱")]
+    [SerializeField] private float CoinFlyMinSeconds = 0.55f;
+    [SerializeField] private float CoinFlyMaxSeconds = 1.0f;
+
+    [Tooltip("按飞行距离换算时长的除数。越大越慢（参考分辨率下的像素/秒）")]
+    [SerializeField] private float CoinFlyDistanceDivisor = 2000f;
+
     // ======================= 金币音效 =======================
     /// <summary>金币入袋音效名（ui_coin_add_eff，0.18s）</summary>
     private const string CoinAddSound = "ui_coin_add_eff";
@@ -609,7 +617,9 @@ public class CustomFlyInManager : MonoBehaviour
     /// <param name="start">起飞点</param>
     /// <param name="target">目标点 (收集栏)</param>
     /// <param name="onReachTarget">到达终点后的回调</param>
-    public void FlyInGoldAdvanced(Transform start, Transform target, Action onReachTarget, float durationOverride = -1f)
+    /// <param name="durationOverride">飞行时长覆盖；<=0 时按距离自动计算</param>
+    /// <param name="startDelay">起飞前的错峰延迟（秒）。多枚金币同时消除时用它拉开间隔，避免糊成一片</param>
+    public void FlyInGoldAdvanced(Transform start, Transform target, Action onReachTarget, float durationOverride = -1f, float startDelay = 0f)
     {
         if (GoldPrefab == null) return;
 
@@ -618,7 +628,7 @@ public class CustomFlyInManager : MonoBehaviour
         goldClone.transform.position = start.position;
         // 初始大小设为 0.8，防止比棋盘上的格子还大
         goldClone.transform.localScale = new Vector3(0.8f, 0.8f, 0.8f);
-        
+
         Image img = goldClone.GetComponent<Image>();
         if (img != null)
         {
@@ -631,40 +641,50 @@ public class CustomFlyInManager : MonoBehaviour
         Vector3 startWorldPos = start.position;
         Vector3 targetWorldPos = target.position;
         float distance = Vector3.Distance(startWorldPos, targetWorldPos);
-        
-        // 根据屏幕距离动态计算飞行时间，最快 0.35 秒，最慢 0.8 秒，确保丝滑
-        // float duration = Mathf.Clamp(distance / 2000f, 0.35f, 0.8f);
-        float duration = durationOverride > 0 ? durationOverride : Mathf.Clamp(distance / 2000f, 0.35f, 0.8f);
+
+        // 根据屏幕距离动态计算飞行时间，确保丝滑
+        // ★ 下限从 0.35s 提到 0.55s：棋盘金币一次可能飞出十几二十枚，太快会看不清落点、整体显乱
+        float duration = durationOverride > 0
+            ? durationOverride
+            : Mathf.Clamp(distance / CoinFlyDistanceDivisor, CoinFlyMinSeconds, CoinFlyMaxSeconds);
 
         // 3. 构建内置贝塞尔飞行路径 (智能判断防出界)
         Vector3 midPos = (startWorldPos + targetWorldPos) / 2f;
-        
-        // 判断是“横向飞行”还是“纵向飞行”
+
+        // 判断是"横向飞行"还是"纵向飞行"
         if (Mathf.Abs(startWorldPos.x - targetWorldPos.x) > Mathf.Abs(startWorldPos.y - targetWorldPos.y))
         {
             // 【横向飞行】(例如树叶到收集栏)：跨越屏幕横向飞时，让Y轴向下或向上鼓起弧度
             // 这里选择往下鼓起 ( -= )，弧线会像抛物线一样坠一下再进入钱袋，不仅不会出屏幕，手感还极佳
-            midPos.y -= distance * UnityEngine.Random.Range(0.15f, 0.3f); 
+            midPos.y -= distance * UnityEngine.Random.Range(0.15f, 0.3f);
         }
         else
         {
             // 【纵向飞行】(例如棋盘底部到顶部收集栏)：上下飞时，让X轴随机左右鼓起防止连线
-            midPos.x += distance * UnityEngine.Random.Range(-0.25f, 0.25f);
+            // ★ 随机幅度收敛到 0.12~0.22：之前 0.25 会让多枚金币的弧线甩得过开、交错穿插，反而更乱
+            midPos.x += distance * UnityEngine.Random.Range(-0.22f, 0.22f);
+            // 再叠一点纵向的随机深度，让多枚金币不会走完全重合的曲线
+            midPos.y -= distance * UnityEngine.Random.Range(0.02f, 0.10f);
         }
         Vector3[] path = new Vector3[] { startWorldPos, midPos, targetWorldPos };
 
         // 4. 组装 DOTween 时间轴
         Sequence seq = DOTween.Sequence();
         seq.SetLink(goldClone); // 防报错护盾：如果场景切换导致克隆体销毁，动画自动安全停止
-        
+
+        // (0) 错峰：先等一小会儿再起飞，让多枚金币有先后节奏
+        if (startDelay > 0f) seq.AppendInterval(startDelay);
+
         // (1) 淡入显现
         if (img != null) seq.Append(img.DOFade(1f, 0.25f));
-        
+
         // (2) 沿弧线飞行
-        seq.Join(goldClone.transform.DOPath(path, duration, PathType.CatmullRom).SetEase(Ease.InQuad));
+        // ★ 缓动从 InQuad 改成 InOutSine：InQuad 后半段会猛冲，落到收集栏时像"砸"进去；
+        //   InOutSine 起收都更柔和，多枚同时飞时层次清楚
+        seq.Join(goldClone.transform.DOPath(path, duration, PathType.CatmullRom).SetEase(Ease.InOutSine));
         // (3) 飞行中伴随微缩，制造一种向远方/上方飞去的空间透视感
         seq.Join(goldClone.transform.DOScale(new Vector3(0.55f, 0.55f, 0.55f), duration));
-        
+
         // 5. 抵达终点后的处理
         seq.OnComplete(() =>
         {

@@ -198,6 +198,14 @@ public class StageHexController
         }
         
         CheckRateUsConditions(StageIndex);
+
+        // ★ 自动过关倍速按关卡分档（第 1、2 关 5 倍速，其余 2 倍速）：
+        //   结算页自动跳关不会重置 timeScale，换关后必须重算一次，
+        //   否则在第 1 关打开的 5 倍速会一路带到后续所有关卡。
+        if (GameCoreManager.Instance != null && GameCoreManager.Instance.IsTrueAuto && Game.self != null)
+        {
+            Game.self.RefreshAutoPassTimeScale();
+        }
     }
     
     public bool GetIsFirstEnterStage()

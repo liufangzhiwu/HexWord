@@ -50,6 +50,9 @@ public class LoadingController : MonoBehaviour
     /// <summary>引导页关闭后到正式进大厅的停顿（原 0.35s）</summary>
     private const float EnterLobbyDelay = 0.2f;
 
+    /// <summary>主场景加载等待上限（秒，realtime；不受 timeScale 影响）。超时只报警+兜底，不再静默永久等待。</summary>
+    private const float MainSceneWaitTimeout = 20f;
+
     private UserData serverData;               // 服务器数据
     private UserData selectData;               // 选择的数据
     private LoginResponse loginResponse;       // 登录响应数据
@@ -608,7 +611,34 @@ public class LoadingController : MonoBehaviour
         sceneLoadOperation = SceneManager.LoadSceneAsync("GameLobby");
         sceneLoadOperation.allowSceneActivation = false;
         Debug.Log("开始加载主场景");
-        yield return new WaitUntil(() => sceneLoadOperation.progress >= 0.9f && progressSlider.value >= 1f && isLogined);
+
+        // 原来是一个无超时的 WaitUntil：三条条件（场景进度 / 模拟进度条 / 登录）是「与」关系，
+        // 任一条永久为 false 就会永久停在加载页，日志里也只留一句「开始加载主场景」，
+        // 真机/编辑器都无法自愈，也看不出卡在哪一条。这里改成带超时的轮询 + 现场打印 + 兜底放行。
+        float deadline = Time.realtimeSinceStartup + MainSceneWaitTimeout;
+        while (!(sceneLoadOperation.progress >= 0.9f && progressSlider.value >= 1f && isLogined))
+        {
+            if (Time.realtimeSinceStartup > deadline)
+            {
+                Debug.LogError($"[Loading] 主场景加载等待超过 {MainSceneWaitTimeout}s 仍未满足条件："
+                    + $"sceneProgress={sceneLoadOperation.progress:F3}, "
+                    + $"sliderValue={progressSlider.value:F3}, "
+                    + $"isLogined={isLogined}, timeScale={Time.timeScale}, frame={Time.frameCount}");
+
+                // 场景本身已就绪，只是模拟进度条被冻住（典型：timeScale=0、或编辑器失焦停帧）
+                // → 直接把进度条补满放行，别让玩家永远停在 100% 之前的加载页。
+                if (sceneLoadOperation.progress >= 0.9f && isLogined)
+                {
+                    progressSlider.value = 1f;
+                    break;
+                }
+
+                // 场景加载本身推不动（如 AssetDatabase 事务失败），再等一轮，但每轮都会留下一条 error。
+                deadline = Time.realtimeSinceStartup + MainSceneWaitTimeout;
+            }
+            yield return null;
+        }
+
         Debug.Log("主场景加载完成");
     }
 

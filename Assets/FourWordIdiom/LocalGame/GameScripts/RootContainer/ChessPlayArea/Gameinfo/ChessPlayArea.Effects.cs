@@ -2260,6 +2260,12 @@ public partial class ChessPlayArea
     #region 金币收集
     // 用于记录下一个金币允许播放到达动画和音效的绝对时间
     private float _nextCoinArriveTime = 0f;
+
+    /// <summary>
+    /// 金币到达金币栏后的连续结算间隔（秒）。
+    /// ★ 与棋盘金币的起飞错峰（0.06s）保持一致，多枚金币抵达时数字是"逐个跳"而不是"一坨"。
+    /// </summary>
+    private const float CoinArriveInterval = 0.06f;
     // 仅用于记录【视觉上】已经飞进收集栏的金币，纯粹为了让 UI 动画不穿帮
     private int _visualEarnedGold = 0;
     // 保证每局只结算一次的开关
@@ -2313,12 +2319,12 @@ public partial class ChessPlayArea
         if (currentTime < _nextCoinArriveTime)
         {
             delay = _nextCoinArriveTime - currentTime;
-            _nextCoinArriveTime += 0.05f; // 设定每个金币的连续结算间隔为 0.15 秒
+            _nextCoinArriveTime += CoinArriveInterval;
         }
         else
         {
-            // 如果队列是空的，立刻结算，并把下一次坑位推迟 0.15 秒
-            _nextCoinArriveTime = currentTime + 0.05f;
+            // 如果队列是空的，立刻结算，并把下一次坑位推迟一个间隔
+            _nextCoinArriveTime = currentTime + CoinArriveInterval;
         }
 
         if (delay > 0)

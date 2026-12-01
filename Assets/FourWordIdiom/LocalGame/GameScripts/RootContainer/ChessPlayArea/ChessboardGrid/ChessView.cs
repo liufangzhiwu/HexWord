@@ -971,7 +971,7 @@ public class ChessView : MonoBehaviour, IPointerUpHandler, IPointerDownHandler
     /// <summary>
     /// 播放金币被收集的Q弹消失动画
     /// </summary>
-    public void PlayGoldCollectAnim(float offsetX, Action onComplete = null)
+    public void PlayGoldCollectAnim(float offsetX, Action onComplete = null, float startDelay = 0f)
     {
         if (CoinObj == null || !CoinObj.activeSelf)
         {
@@ -994,6 +994,9 @@ public class ChessView : MonoBehaviour, IPointerUpHandler, IPointerDownHandler
             .SetEase(Ease.OutBack));
         // 2. 滞空停留 1 秒
         seq.AppendInterval(0.15f);
+
+        // ★ 错峰：多枚金币同时消除时，弹起也要有先后，避免满屏同时跳动
+        if (startDelay > 0f) seq.AppendInterval(startDelay);
         
         seq.OnComplete(() =>
         {

@@ -2985,6 +2985,12 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
         }
     }
     private float _lastCoinShowSoundTime = -1f;
+
+    /// <summary>多枚金币同时收集时的单枚错峰间隔上限（秒）。实际间隔会按金币总数均分，不会超过这个值</summary>
+    private const float CoinStaggerInterval = 0.06f;
+
+    /// <summary>错峰总时长上限（秒）：第一枚到最后一枚的最大落差，防止金币很多时最后一枚等太久</summary>
+    private const float CoinStaggerMaxTotal = 0.9f;
     /// <summary>
     /// 处理被完成词组中的金币收集逻辑
     /// </summary>
@@ -2992,6 +2998,14 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
     private bool CollectGoldFromGroup(List<ChessView> completedGroupViews)
     {
         bool hasCollected = false;
+
+        // ★ 先把本批要收集的金币捞出来统一编号，再按序号错峰起飞。
+        //   大满贯关卡一次可能飞出二十几枚，如果全部同时起飞、同时落到同一个金币栏，
+        //   视觉上会糊成一片（这是"看着乱"的根因）。这里按序号拉开起飞间隔，形成先后节奏。
+        var goldViews = completedGroupViews
+            .Where(v => v != null && v.chesspiece != null && v.chesspiece.hasGold)
+            .ToList();
+        int coinIndex = 0;
 
         foreach (var v in completedGroupViews)
         {
@@ -3030,8 +3044,20 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
                 else if (topRightFree && topLeftFree) offsetX = Random.value > 0.5f ? 70f : -70f;
                 else offsetX = Random.Range(-20f, 20f); // 都被挡住时仅做微小随机偏移
                 
+                // ★ 错峰间隔：单枚为 0；多枚按序号线性拉开。
+                //   间隔不是固定 0.06s，而是「均分总时长」——枚数很多时自动收窄单枚间隔，
+                //   保证最后一枚与第一枚的落差始终 ≤ CoinStaggerMaxTotal。
+                //   （若用固定间隔再对结果取 min，枚数一多后面的金币会全挤在同一个时刻，等于没错峰）
+                int totalGold = goldViews.Count;
+                float stagger = 0f;
+                if (totalGold > 1)
+                {
+                    float interval = Mathf.Min(CoinStaggerInterval, CoinStaggerMaxTotal / (totalGold - 1));
+                    stagger = coinIndex * interval;
+                }
+
                 // 传入 Action 作为 1 秒滞空后的回调，飞往顶部 UI
-                v.PlayGoldCollectAnim(offsetX,() => 
+                v.PlayGoldCollectAnim(offsetX,() =>
                 {
                     // 调用你现有的金币飞行管理工具，如：
                     CustomFlyInManager.Instance.FlyInGoldAdvanced(v.GetCoinTransform(),
@@ -3040,10 +3066,13 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
                             // GamePlayArea.UpdateColdTableUI();
                             GamePlayArea.AddInLevelGoldWithAnim(1);
                             _coldTableHideRoutine = GamePlayArea.StartCoroutine(DelayedSlideOutColdTable());
-                        });
+                        },
+                        -1f,     // 飞行时长走默认（按距离计算，已调慢）
+                        0f);     // 飞行阶段不再额外错峰
                     DOVirtual.DelayedCall(0.08f, () => v?.HideCoin());
-                });
+                }, stagger);
                 hasCollected = true;
+                coinIndex++;
             }
         }
 

@@ -417,14 +417,64 @@ namespace Middleware
 #endif
         }
         
+        // ===== 自动过关（DebugMenu「自动过关」开关）倍速档位 =====
+        /// <summary>第 1、2 关（新手期）用的倍速</summary>
+        private const float AutoPassTimeScaleFrontLevel = 5f;
+        /// <summary>第 3 关及以后用的倍速</summary>
+        private const float AutoPassTimeScaleNormalLevel = 2f;
+        /// <summary>仍走 AutoPassTimeScaleFrontLevel 的关卡上限（含本关）</summary>
+        private const int AutoPassFrontLevelMax = 2;
+
         public void Ratex2Game()
         {
-            Time.timeScale = 5;
+            Time.timeScale = GetAutoPassTimeScale();
             AudioListener.pause = false; 
 #if UNITY_OPENHARMONY&&!UNITY_EDITOR
             Ads.IsPlaying = false;
 #endif
-            
+        }
+
+        /// <summary>
+        /// 自动过关换关时刷新倍速（第 1、2 关 5 倍速，其余 2 倍速）。
+        /// ★ 与 Ratex2Game 分开的原因：这里只动 timeScale，不碰 AudioListener 与广告播放标记。
+        ///   换关可能紧跟在插屏广告之后，此时把 Ads.IsPlaying 置 false 会误改广告状态。
+        /// </summary>
+        public void RefreshAutoPassTimeScale()
+        {
+            Time.timeScale = GetAutoPassTimeScale();
+        }
+
+        /// <summary>
+        /// 自动过关倍速：第 1、2 关 5 倍速，其余关卡 2 倍速。
+        /// 取不到关卡号时按「非前两关」处理，回落 2 倍速。
+        /// </summary>
+        private static float GetAutoPassTimeScale()
+        {
+            int stage = GetAutoPassCurrentStage();
+            bool isFrontLevel = stage >= 1 && stage <= AutoPassFrontLevelMax;
+            return isFrontLevel ? AutoPassTimeScaleFrontLevel : AutoPassTimeScaleNormalLevel;
+        }
+
+        /// <summary>
+        /// 当前关卡号。口径与 AnalyticMgr.CurrentStageForProgressGate / ShopManager 保持一致：
+        /// 拼字玩法取 CurrentChessStage，六边形（含词语消除）取 CurrentHexStage。
+        /// 语义为「当前正在挑战的关卡」（通关后自动 +1）。
+        /// </summary>
+        private static int GetAutoPassCurrentStage()
+        {
+            var userData = GameDataManager.Instance != null ? GameDataManager.Instance.UserData : null;
+            if (userData == null) return 0;
+
+            switch ((LevelType)userData.levelMode)
+            {
+                case LevelType.BlockWord:
+                case LevelType.HexWord:
+                    return userData.CurrentHexStage;
+                case LevelType.ChessWord:
+                    return userData.CurrentChessStage;
+                default:
+                    return userData.CurrentChessStage;
+            }
         }
         
         public string GetOAID()
