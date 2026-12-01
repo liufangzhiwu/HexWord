@@ -744,6 +744,9 @@ MonoBehaviour:
   GoldPrefab: {fileID: 0}
   finishlevelBtnObj: {fileID: 0}
   BezierBendRatio: 0.1
+  CoinFlyMinSeconds: 0.55
+  CoinFlyMaxSeconds: 1
+  CoinFlyDistanceDivisor: 2000
 --- !u!114 &963194233
 MonoBehaviour:
   m_ObjectHideFlags: 0
