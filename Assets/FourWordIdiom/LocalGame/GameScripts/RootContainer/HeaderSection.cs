@@ -787,12 +787,16 @@ public class HeaderSection : UIWindow
         if (SystemManager.Instance.PanelIsShowing(PanelType.ChessFinishView))
         {
             SystemManager.Instance.HidePanel(PanelType.ChessFinishView);
+            ChessGuideSystem.Instance.CloseGuide();
+            base.CloseImmediately();
         }   
         if (SystemManager.Instance.PanelIsShowing(PanelType.ChessPlayArea))
         {
             AudioManager.Instance.TriggerVibration(40, 50);
             SystemManager.Instance.HidePanel(PanelType.ChessPlayArea);
             GameDataManager.Instance.UserData.EndStageTime();
+            // 注：WT 1.9.9 在此处额外补了 ChessGuideSystem.CloseGuide()，且恢复了末尾 base.Close()。
+            //     本行保留 HexWord 现有实现（EndStageTime + 下方统一 CloseGuide），差异见同步台账「待确认」一节。
         }    
         
         ChessGuideSystem.Instance.CloseGuide();

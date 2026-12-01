@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -7,11 +8,17 @@ using UnityEngine.UI;
 
 public class LevelWordScreen : UIWindow
 {
+    // 同步自 WT 1.9.9：供 LevelWordDetail 读取「刚才在看哪一关、那一关有哪些词」
+    public static int LastGeneratedStage = -1;
+    public static List<string> LastGeneratedWords = new List<string>();
+
     [SerializeField] private Button closeBtn; // 关闭按钮
     [SerializeField] private Button VocabularyBtn;
     [SerializeField] private Text headTitle;
     [SerializeField] private WordButton wordLevelBtn; // 词语预设
     [SerializeField] private Transform wordsVocabularyParent; // 词语父对象
+    [SerializeField] private Button previousBtn;  // 上一关（同步自 WT 1.9.9，预制体未挂节点时为 null）
+    [SerializeField] private Button nextBtn;      // 下一关（同上）
     private ObjectPool objectPool; // 对象池实例
     private Dictionary<string, WordButton> WordVocabularys = new Dictionary<string, WordButton>();
     //private Dictionary<string, NoteBooks> NoteBooks = new Dictionary<string, NoteBooks>();
@@ -27,6 +34,16 @@ public class LevelWordScreen : UIWindow
     private Vector2 wordGridBaseCellSize;    // 原始格子尺寸
     private Vector2 wordGridBaseSpacing;     // 原始格子间距
     private int wordGridColumnCount = 7;     // 每行列数
+
+    // 同步自 WT 1.9.9：历史关卡翻页（仅拼字模式 levelMode==2 生效）
+    private int _currentDisplayStage;
+    private int _anchorStage;
+
+    /// <summary>允许查看的最小关卡（最低第 1 关，最多往前追溯 2 关，即 N-2）</summary>
+    private int MinDisplayStage => Mathf.Max(1, _anchorStage - 2);
+
+    /// <summary>允许查看的最大关卡（锁定当前关卡 N，禁止提前查看 N+1）</summary>
+    private int MaxDisplayStage => _anchorStage;
 
     protected override void Awake()
     {
@@ -73,8 +90,17 @@ public class LevelWordScreen : UIWindow
     {
         base.OnEnable();
         ApplyPopupScale();
-        ShowLevelWord();
-        headTitle.text = MultilingualManager.Instance.GetString("LevelWord");
+
+        // 同步自 WT 1.9.9：拼字模式下以当前关卡为锚点，允许向前翻看历史关卡
+        if (GameDataManager.Instance.UserData.levelMode == 2 && ChessStageController.Instance != null
+            && ChessStageController.Instance.CurrStageInfo != null)
+        {
+            _anchorStage = ChessStageController.Instance.CurrStageInfo.StageNumber;
+            _currentDisplayStage = _anchorStage;
+        }
+
+        RefreshUI();
+
         AudioManager.Instance.PlaySoundEffect("ShowUI");
         VocabularyBtn.gameObject.SetActive(GameDataManager.Instance.UserData.isShowVocabulary);
     }
@@ -93,6 +119,65 @@ public class LevelWordScreen : UIWindow
     {
         closeBtn.AddVibraClickAction(OnCloseBtn); // 绑定关闭按钮事件
         VocabularyBtn.AddVibraClickAction(ShowWordVocabulary); // 绑定关闭按钮事件
+        // 预制体尚未加翻页按钮时跳过绑定，等预制体同步后再生效
+        if (previousBtn != null) previousBtn.AddVibraClickAction(OnPreviousBtnClicked);
+        if (nextBtn != null) nextBtn.AddVibraClickAction(OnNextBtnClicked);
+    }
+
+    private void OnPreviousBtnClicked()
+    {
+        if (GameDataManager.Instance.UserData.levelMode != 2) return;
+        if (_currentDisplayStage > MinDisplayStage)
+        {
+            _currentDisplayStage--;
+            RefreshUI();
+        }
+    }
+
+    private void OnNextBtnClicked()
+    {
+        if (GameDataManager.Instance.UserData.levelMode != 2) return;
+        // 限制不能超过玩家当前实际的最新关卡进度
+        if (_currentDisplayStage < MaxDisplayStage)
+        {
+            _currentDisplayStage++;
+            RefreshUI();
+        }
+    }
+
+    /// <summary>
+    /// 统一刷新标题、翻页按钮状态与词语列表
+    /// </summary>
+    private void RefreshUI()
+    {
+        if (GameDataManager.Instance.UserData.levelMode == 2)
+        {
+            string text = MultilingualManager.Instance.GetString("LevelX", "pingzi");
+            headTitle.text = string.Format(text, _currentDisplayStage);
+
+            bool canGoPrev = _currentDisplayStage > MinDisplayStage;
+            bool canGoNext = _currentDisplayStage < MaxDisplayStage;
+
+            if (previousBtn != null)
+            {
+                previousBtn.gameObject.SetActive(canGoPrev);
+                previousBtn.interactable = canGoPrev;
+            }
+            if (nextBtn != null)
+            {
+                nextBtn.gameObject.SetActive(canGoNext);
+                nextBtn.interactable = canGoNext;
+            }
+
+            ShowLevelWord(_currentDisplayStage);
+        }
+        else
+        {
+            headTitle.text = MultilingualManager.Instance.GetString("LevelWord");
+            if (previousBtn != null) previousBtn.gameObject.SetActive(false);
+            if (nextBtn != null) nextBtn.gameObject.SetActive(false);
+            ShowLevelWord(-1);
+        }
     }
 
     private void ShowWordVocabulary()
@@ -104,12 +189,34 @@ public class LevelWordScreen : UIWindow
     }
 
     /// <summary>
-    /// 显示关内熟语
+    /// 显示关内熟语。stage &lt; 0 表示「当前关」；stage &gt; 0 时按关卡号取词（拼字模式翻页用）。
     /// </summary>
-    private void ShowLevelWord()
+    private void ShowLevelWord(int stage)
     {
+        LastGeneratedStage = stage;
+
+        // 翻页/重进都要先回收，避免残留上一关的词条
+        foreach (var wordbtn in WordVocabularys.Values)
+        {
+            objectPool.ReturnObjectToPool(wordbtn.GetComponent<PoolObject>());
+        }
+        WordVocabularys.Clear();
+
+        List<string> wordsToShow;
+        try
+        {
+            wordsToShow = ResolveWordsForStage(stage);
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[词库翻页] 获取第 {stage} 关词语时发生异常: {e.Message}");
+            return;
+        }
+
+        LastGeneratedWords = new List<string>(wordsToShow);
+
         // 按字数从少到多排列：字数少的排前面，字数多的排最后（字数相同保持原有顺序）
-        List<string> levelWords = WordVocabularyManager.SortByWordLength(GameDataManager.Instance.UserData.GetWordVocabulary().LevelWords);
+        List<string> levelWords = WordVocabularyManager.SortByWordLength(wordsToShow);
         // 本次列表里最多的字数，用于字号选择
         int maxWordLength = levelWords.Count > 0 ? levelWords.Max(word => string.IsNullOrEmpty(word) ? 0 : word.Length) : 0;
 
@@ -118,24 +225,35 @@ public class LevelWordScreen : UIWindow
 
         foreach (var word in levelWords)
         {
-            WordButton card;
-            if (!WordVocabularys.TryGetValue(word, out card))
-            {
-                // 从对象池获取奖励文字对象
-                card = objectPool.GetObject<WordButton>(wordsVocabularyParent);
-                card.SetText(word, i, true, maxWordLength);
-                WordVocabularys.Add(word, card);
-            }
-            else
-            {
-                card.wordData.PageIndex = i;
-            }
+            // 从对象池获取奖励文字对象
+            WordButton card = objectPool.GetObject<WordButton>(wordsVocabularyParent);
+            card.SetText(word, i, true, maxWordLength);
+            WordVocabularys[word] = card;
 
             orderedCards.Add(card);
             i++;
         }
 
         LayoutWordRows(orderedCards);
+    }
+
+    /// <summary>
+    /// 取某一关要展示的词：当前关读玩家已找出的词，历史关卡读配置表总词库。
+    /// 非拼字模式（普通 / 六边形）一律只读玩家已找出的词，保持 HexWord 原有行为。
+    /// </summary>
+    private List<string> ResolveWordsForStage(int stage)
+    {
+        var user = GameDataManager.Instance.UserData;
+        List<string> playerWords = user.GetWordVocabulary().LevelWords.ToList();
+
+        if (user.levelMode != 2 || stage <= 0) return playerWords;
+        if (ChessStageController.Instance == null || ChessStageController.Instance.CurrStageInfo == null) return playerWords;
+
+        // 当前关卡：读玩家找出的词；历史关卡：去读控制器的配置表总词库
+        if (stage == ChessStageController.Instance.CurrStageInfo.StageNumber) return playerWords;
+
+        List<string> stageWords = ChessStageController.Instance.GetStageAllWords(stage);
+        return stageWords ?? playerWords;
     }
 
     /// <summary>
@@ -206,6 +324,7 @@ public class LevelWordScreen : UIWindow
 
     private void OnCloseBtn()
     {
+        LastGeneratedStage = -1; // 关闭即失效，避免 LevelWordDetail 误读上一次的关卡
         base.Close(); // 隐藏面板
     }
 
