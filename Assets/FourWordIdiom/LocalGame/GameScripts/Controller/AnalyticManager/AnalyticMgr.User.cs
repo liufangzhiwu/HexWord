@@ -596,11 +596,13 @@ public partial class AnalyticMgr
         if (!IsSdkReady)
         {
             _pendingUserLayerReport = true;
-            Debug.Log($"[Analytics] 能力分层变化 {previousLayer} → {currentLayer}，SDK 未就绪，挂起等 Init 后补报");
+            Debug.Log($"[Analytics] 能力分层变化 {previousLayer}（{AbilityTierManager.LayerName(previousLayer)}） → " +
+                      $"{currentLayer}（{AbilityTierManager.LayerName(currentLayer)}），SDK 未就绪，挂起等 Init 后补报");
             return;
         }
 
-        Debug.Log($"[Analytics] 能力分层变化 {previousLayer} → {currentLayer}，立即上报用户属性(AbilityLayer)");
+        Debug.Log($"[Analytics] 能力分层变化 {previousLayer}（{AbilityTierManager.LayerName(previousLayer)}） → " +
+                  $"{currentLayer}（{AbilityTierManager.LayerName(currentLayer)}），立即上报用户属性(AbilityLayer)");
         UserPropertie();
     }
 
@@ -624,7 +626,9 @@ public partial class AnalyticMgr
         //Game.self.Analytics.LogEvent("ability_tier_tag", properties, Define.DataTarget.Think);
 
         // ★ 暂不上报，先走本地日志（tag=能力分层），方便内测/线上抓日志核对分层结果
-        LogAbilityTierEvent("ability_tier_tag", properties);
+        //   readable 后缀只输出到本地日志，不写进 properties，避免污染埋点字段口径
+        LogAbilityTierEvent("ability_tier_tag", properties,
+            $"标签 {fromLayer}（{AbilityTierManager.LayerName(fromLayer)}）→ {toLayer}（{AbilityTierManager.LayerName(toLayer)}）");
     }
 
     /// <summary>
@@ -641,6 +645,7 @@ public partial class AnalyticMgr
             { "error_count", stats.ErrorCount },
             { "fail_count", stats.FailCount },
             { "item_count", stats.ItemCount },
+            { "skipped", stats.IsSkipped ? 1 : 0 },   // 1=暂停页广告跳关（算不达标），与真失手区分
         };
         //Game.self.Analytics.LogEvent("ability_gate_result", properties, Define.DataTarget.Think);
 
@@ -650,11 +655,12 @@ public partial class AnalyticMgr
 
     /// <summary>
     /// 能力分层相关埋点的本地日志输出（这两个事件暂不上报）。
-    /// 输出格式：`[能力分层] 事件名 key=value key=value ...`
+    /// 输出格式：`[能力分层] 事件名 key=value key=value ...  <readable>`
     /// tag 与 AbilityTierManager 里已有的打标日志保持同一套高亮色，方便在控制台按「能力分层」过滤。
     /// 恢复上报后保留本方法即可同时拿到日志与上报，便于比对。
     /// </summary>
-    private static void LogAbilityTierEvent(string eventName, Dictionary<string, object> properties)
+    /// <param name="readable">可选的中文可读后缀，只进本地日志，不进埋点数据</param>
+    private static void LogAbilityTierEvent(string eventName, Dictionary<string, object> properties, string readable = null)
     {
         string body;
         if (properties == null || properties.Count == 0)
@@ -668,6 +674,9 @@ public partial class AnalyticMgr
                 parts.Add($"{kv.Key}={kv.Value}");
             body = $"{eventName} {string.Join(" ", parts)}";
         }
+
+        if (!string.IsNullOrEmpty(readable))
+            body = $"{body}  【{readable}】";
 
         Debug.Log($"<color=#FFB300>[能力分层]</color> {body}");
     }

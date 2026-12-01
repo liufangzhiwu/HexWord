@@ -419,7 +419,7 @@ namespace Middleware
         
         public void Ratex2Game()
         {
-            Time.timeScale = 2;
+            Time.timeScale = 5;
             AudioListener.pause = false; 
 #if UNITY_OPENHARMONY&&!UNITY_EDITOR
             Ads.IsPlaying = false;

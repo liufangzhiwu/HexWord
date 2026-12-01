@@ -346,7 +346,7 @@ public partial class ChessPlayArea
             // liziRect.DOLocalMove(endLocal, 0.75f).SetEase(Ease.InOutSine).OnComplete(() => {
             //     isFlyDone = true;
             // });
-            yield return new WaitForSeconds(1.2f);
+            yield return new WaitForSeconds(0.6f);
             // yield return new WaitUntil(() => isFlyDone);
             // DOVirtual.DelayedCall(0.5f, () => 
             // {
@@ -355,12 +355,12 @@ public partial class ChessPlayArea
             //         _bannerLiziCache.SetActive(false);
             //     }
             // });
-            _bannerLiziCache.SetActive(false); // 抵达中心瞬间彻底消失
         }
 
         // 2. 粒子消失的刹那，原地无缝唤醒无蒙版高性能过关横幅
         bool isBannerFinished = false;
         ShowNewBannerEffect(endLocal,() => isBannerFinished = true);
+       
         yield return new WaitUntil(() => isBannerFinished);
 
         onComplete?.Invoke();
@@ -460,8 +460,9 @@ public partial class ChessPlayArea
                 AudioManager.Instance.PlaySoundEffect("BannerShow",0,1); 
                 
                 // 4. 控制横幅的生命周期 (假设停留 2.5 秒后自动销毁进入下一环节，或者你给预制体上的按钮绑点击事件)
-                DOVirtual.DelayedCall(2.5f, () => 
+                DOVirtual.DelayedCall(1.6f, () => 
                 {
+                    _bannerLiziCache.SetActive(false); // 抵达中心瞬间彻底消失
                     activeBanner.SetActive(false);
                     onComplete?.Invoke(); // 触发回调，允许流水线继续走阶段三
                 });

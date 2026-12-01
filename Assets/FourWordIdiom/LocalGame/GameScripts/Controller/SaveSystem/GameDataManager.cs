@@ -282,6 +282,10 @@ public class GameDataManager : SingletonMono<GameDataManager>
         // dataInitialized = true;
         Debug.Log($"初始化时是： {playerProfile.ABName}" );
         //leaderboardCache.LoadData();
+
+        // ★ 重启后打印当前能力分层（本地读档 + 迁移归一化完成后的最终态）。
+        //   云存档覆盖走 OverwriteLocalWithServerData，那一条链路单独再打一次。
+        AbilityTierManager.LogCurrentLayer("启动读档");
     }
     public void SetNewUser(UserData user)
     {
@@ -632,6 +636,9 @@ public class GameDataManager : SingletonMono<GameDataManager>
         HasSyncedThisSession = true;
         SetInitailized(true);
         Debug.Log("<color=green>[GameDataManager] 已用服务器数据彻底覆盖本地内存与本地文件！</color>");
+
+        // ★ 云档覆盖后重打一次当前分层：云端标签可能覆盖本地，这里才是最终态
+        AbilityTierManager.LogCurrentLayer("云档覆盖");
     }
     #endregion
 

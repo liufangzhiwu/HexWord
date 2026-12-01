@@ -152,6 +152,13 @@ public partial class ChessStageController
         bool isFreshBoard = CurrStageData.IsFirstEnter;
         Debug.Log($"终生首次进入: {IsFirstEnterStage} | 是否为全新棋盘开局: {isFreshBoard}");
 
+        // ★ 本关运行时统计（答错/道具，存于 ChessPlayArea）随关卡会话重置：
+        //   换关必清；同关续局保留已累计；新开一局强制清零。
+        //   修复前这些计数嵌在「飞蝴蝶道具」分支里，蝴蝶为 0 时不清零，
+        //   导致第 3 关的答错数被算进第 1 关的门槛判定（见 ResetLevelStatCounters 注释）。
+        ChessPlayArea playArea = ChessPlayArea.Instance;
+        if (playArea != null) playArea.ResetLevelStatCounters(CurrStageData.StageId, isFreshBoard);
+
         // 每次进入关卡，重算本关理论最高分
         CalculateOptimalScore();
 
@@ -645,6 +652,24 @@ public partial class ChessStageController
                 CurrStageInfo != null ? CurrStageInfo.PackVariant : 0);
             if (ChessDynamicHardManager.Instance.IsOpenDynamicHard())
                 CheckDynamicDifficultyIntervention(stageNumber, ComboErrorCount, duration);
+        }
+        else
+        {
+            // ★ 跳关（暂停页看广告跳过）也必须产出能力分层结果，口径是「本关不算通关 → 不达标」。
+            //   以前整段判定都写在 !isJump 里，跳关在能力分层侧完全无声，事后无从解释。
+            //   跳关不参与阈值比较：传给判定器的时长/错误数只用于日志留痕。
+            var skipStats = new AbilityLevelStats
+            {
+                LevelId = stageNumber,
+                DurationSeconds = duration,
+                ErrorCount = ComboErrorCount,
+                TipToolCount = UseTipToolCount,
+                CompleteToolCount = UseCompleteCount,
+                FailCount = GameDataManager.Instance.UserData.abilityFailCount,
+                PackVariant = CurrStageInfo != null ? CurrStageInfo.PackVariant : 0,
+                IsSkipped = true,
+            };
+            AbilityTierManager.OnLevelSkipped(skipStats);
         }
         yield return new WaitForSeconds(FinishFlowTiming.LevelOutBeforeHide);
         // UI切换

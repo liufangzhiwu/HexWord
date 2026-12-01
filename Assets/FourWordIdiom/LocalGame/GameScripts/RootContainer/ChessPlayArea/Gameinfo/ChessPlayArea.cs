@@ -134,7 +134,32 @@ public partial class ChessPlayArea : UIWindow
     private int usetoolCount;     // 所有道具使用
     private int ComboErrorCount;  // 连续错误计数
     private int wordErrorCount;   // 总错误计数
-    
+    /// <summary>这三个计数当前归属的关卡号（-1=未归属）。换关必清，同关续局保留。</summary>
+    private int _levelStatStageId = -1;
+
+    /// <summary>
+    /// 清零本关运行时统计（答错 / 道具）。
+    /// 调用点：进关时（SetupGameData）与关卡装载时（ChessStageController.SetStageData）。
+    ///
+    /// ★ 修复记录（2026-12-01）：这三个计数原先嵌在「飞蝴蝶道具」的
+    ///   <c>if (IsFirstEnterStage && useButterflyCount &gt; 0)</c> 里，导致蝴蝶为 0（GM 重置后必为 0）
+    ///   或非终生首进时整段跳过，**上一关的答错数被算到本关头上**。
+    ///   实测：第 3 关错 1 次 → GM 重置进第 1 关完美通关，门槛日志仍是「错误=1」。
+    ///
+    /// 语义：<paramref name="force"/>=true 表示新开一局（重开 / 换关 / 清档重来），必清；
+    /// 否则只在关卡号变化时清零（同一关续局保留已累计的错误数，避免"退出再进就洗白失误"）。
+    /// 计数只存在内存，杀进程仍会丢。
+    /// </summary>
+    public void ResetLevelStatCounters(int stageId, bool force)
+    {
+        if (!force && stageId == _levelStatStageId) return;
+
+        ComboErrorCount = 0;
+        wordErrorCount = 0;
+        usetoolCount = 0;
+        _levelStatStageId = stageId;
+    }
+
     // 蝴蝶道具设置
     List<GameObject> EffectButterFlays = new List<GameObject>();
     List<ChessView> butterChess = new List<ChessView>();

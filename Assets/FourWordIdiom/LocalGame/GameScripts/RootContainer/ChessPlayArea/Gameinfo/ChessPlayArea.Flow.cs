@@ -16,6 +16,10 @@ public partial class ChessPlayArea
         _hasTriggeredHintReminderThisLevel = false;
         _isStuckTimerRunning = false;
         _stuckTimer = 0f;
+        // ★ 本关统计口径（错误/道具）随关卡会话重置，见 ResetLevelStatCounters 注释。
+        //   换关必清；同关续局保留已累计（不在这里无条件清，避免"退出再进就洗白失误"）。
+        //   新开一局的强制清零在 ChessStageController.SetStageData 里做（force=isFreshBoard）。
+        ResetLevelStatCounters(CurrStageData.StageId, force: false);
         //清理一下棋盘
         chessboardGrid.Clear();
         puzzleTileTable.Clear();
@@ -223,9 +227,8 @@ public partial class ChessPlayArea
                 }
             }
 
-            ComboErrorCount = 0;
-            wordErrorCount = 0;
-            usetoolCount = 0;
+            // 本关错误/道具计数的清零已移到 ResetLevelStatCounters（SetupGameData 开头 +
+            // ChessStageController.SetStageData），与是否飞蝴蝶无关，这里不再重复
         }
         
         SetToolButtonsEnabled(true);
