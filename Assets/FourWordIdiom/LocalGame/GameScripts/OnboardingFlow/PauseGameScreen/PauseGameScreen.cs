@@ -351,12 +351,14 @@ public class PauseGameScreen : UIWindow
         continuePanel.SetActive(true);
         gameTimeText.gameObject.SetActive(false);
         
+        //无线体力不需要第二确认界面，直接推出玩法界面
         if (GameDataManager.Instance.UserData.HasUnlimitedEnergy())
         {
             OnRealExitClicked();
         }
         else
         {
+            SystemManager.Instance.ShowPanel(PanelType.HeaderSection);
             EventDispatcher.instance.TriggerHighlightHeaderUI(true);
         }
        
