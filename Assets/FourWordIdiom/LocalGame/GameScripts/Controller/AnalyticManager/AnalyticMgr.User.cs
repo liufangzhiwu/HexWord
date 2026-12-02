@@ -1033,14 +1033,26 @@ public partial class AnalyticMgr
         int packVariant = 0)
     {
         bool durationFallback = false;
-        if (duration <= 0.01f)
+        // 兜底判据必须是"相对"的：词耗时之和来自 Time.deltaTime（单调、暂停不计），
+        // 是本局真实游玩时长的可靠下界。关卡时长明显小于它 → 计时窗口丢段，用词耗时顶上。
+        float wordSum = _levelWordDurationSum;
+        float rawDuration = duration;
+        bool obviouslyTooShort = wordSum >= 3f && duration < wordSum * 0.6f;
+        if (duration <= 0.01f || obviouslyTooShort)
         {
-            if (_levelWordDurationSum > 0.01f)
+            if (wordSum > 0.01f)
             {
-                duration = _levelWordDurationSum;
+                Debug.LogWarning($"[埋点][关卡时长] 上报值 {duration:F2}s 明显异常（词耗时合计 {wordSum:F2}s），" +
+                                 $"改用词耗时之和兜底");
+                duration = Mathf.Max(wordSum, duration);
                 durationFallback = true;
             }
         }
+
+        // 时长异常 → 随 Bug_record 上报（每局最多一次），把本局计时流水带回数据后台，
+        // 线上再出现同类脏数据时可直接看到"是谁、在什么时候把累计清零/把窗口挪到此刻"。
+        if (obviouslyTooShort || (rawDuration <= 0.01f && wordSum > 0.01f))
+            ReportStageTimerAbnormal(rawDuration, duration, wordSum);
 
         var thinkProps = new Dictionary<string, object>
         {
@@ -1054,6 +1066,30 @@ public partial class AnalyticMgr
             { "pack_variant", packVariant }
         };
         Game.self.Analytics.LogEvent("level_completed", thinkProps, Define.DataTarget.Think);
+    }
+
+    /// <summary>
+    /// 关卡时长异常上报（走 Bug_record）。同一局只上报一次，内容含原始值/兜底值/词耗时之和 +
+    /// 本局计时流水（谁在前一刻改写了累计或窗口）。任何异常都不允许影响正常结算。
+    /// </summary>
+    private static void ReportStageTimerAbnormal(float raw, float final, float wordSum)
+    {
+        try
+        {
+            var userData = GameDataManager.Instance != null ? GameDataManager.Instance.UserData : null;
+            if (userData == null) return;
+            if (!userData.TryMarkStageTimerAbnormalReported()) return;
+
+            string content = $"stage={userData.curStageTimerStageId} raw={raw:F2}s final={final:F2}s " +
+                             $"wordSum={wordSum:F2}s ver={Application.version}\n" +
+                             userData.BuildStageTimerTraceText();
+            Debug.LogWarning($"[埋点][关卡时长异常] {content}");
+            BugRecord("关卡时长异常", content);
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning($"[埋点][关卡时长异常] 上报失败：{e.Message}");
+        }
     }
     
     public static void LevelFailed()

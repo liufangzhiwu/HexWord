@@ -2344,8 +2344,10 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
         if (GridList.Values.All(item => item.IsOK))
         {
             GameOver = true;
-            Debug.Log("已全部完成，进行下一个关");
-            GamePlayArea.GamePlayOver();
+            Debug.Log("已全部完成，进行下一个关（状态修复路径：进关时棋盘已是完成态）");
+            // ★ fromRestore：本关的通关事件在上一局已经上报过，这里不能再报一次
+            //   （否则重启后会重复计数，且时长会与存档里的累计叠加）。
+            GamePlayArea.GamePlayOver(fromRestore: true);
         }
     }
     /// <summary>

@@ -659,6 +659,10 @@ public partial class ChessPlayArea
 
         wordUserSeconds = 0;
         _currentWordActiveSeconds = 0f; // 🌟 上报完后，直接把秒表清零，准备找下一个字！
+
+        // ★ 每答对一个词就把计时窗口落一次账：结算时长不再只依赖通关那一次封存，
+        //   即使中途有未知路径把累计清零，最多只丢"最近一个词"的时长，而不是整局。
+        GameDataManager.Instance.UserData.SealStageTime();
     }
 
     #region 🌟 过关与特效核心流水线重构
@@ -666,7 +670,12 @@ public partial class ChessPlayArea
     /// <summary>
     /// 游戏结束
     /// </summary>
-    public void GamePlayOver(bool isJump = false)
+    /// <param name="isJump">跳关（看广告跳过），不算通关</param>
+    /// <param name="fromRestore">
+    /// 是否由「重启后恢复出已完成棋盘」触发。此时结算要照常走完（奖励还没落盘，需要补发），
+    /// 但不能再上报一次 level_completed —— 上一次通关已经报过，重复上报会让关卡数翻倍、时长叠加。
+    /// </param>
+    public void GamePlayOver(bool isJump = false, bool fromRestore = false)
     {
         _isTimerRunning = false; // 通关了，立刻停止倒计时！
         // 通关瞬间，立刻强制关闭连击特效！
@@ -677,8 +686,14 @@ public partial class ChessPlayArea
         SettleStageGoldData("金币词获得");
         EventDispatcher.instance.TriggerChangeTopRaycast(false);
         SetToolButtonsEnabled(false);
-   
-        StartCoroutine(HandleStageCompletion(isJump));
+
+        // ★ 通关时长与 level_completed 在「最后一个词连词成功」这一刻定格并上报：
+        //   往后再有结算前等待（LevelOutLead）、飞分/横幅动画都不会污染时长；
+        //   玩家在结算动画期间杀进程也不会丢掉这条通关事件。
+        int timeBonusScore = IsUnlimitedTime ? 0 : Mathf.FloorToInt(_remainingTime / 10f) * 2;
+        ChessStageController.Instance.ReportStageCompletedOnLastWord(isJump, timeBonusScore, fromRestore);
+
+        StartCoroutine(HandleStageCompletion(isJump, timeBonusScore));
         if (!isJump) ShowGoldLeafAnim();
         
     }
@@ -716,14 +731,14 @@ public partial class ChessPlayArea
     /// <summary>
     /// 处理关卡完成
     /// </summary>
-    private IEnumerator HandleStageCompletion(bool isJump)
+    private IEnumerator HandleStageCompletion(bool isJump, int timeBonusScore)
     {
         wordUserSeconds = 0;
-        // ★ 倒计时兑换禅意分：每 10 秒 = 2 分。
+        // ★ 倒计时兑换禅意分：每 10 秒 = 2 分。分值由 GamePlayOver 统一算好传入
+        //   （level_completed 已在通关瞬间上报，两处必须用同一个数，避免口径漂移）。
         // ★ 复活后本局处于「不限时」状态：ReviveGame 里 +60s 只是给存档/防逃逸用的兜底秒数，
         //   并不代表玩家真的还剩这么多时间。所以这种情况不换算禅意分，也不播飞分表现
         //   （timeBonusScore = 0 → 下面 PlayTimeBonusToZenScoreFlow 整段跳过）。
-        int timeBonusScore = IsUnlimitedTime ? 0 : Mathf.FloorToInt(_remainingTime / 10f) * 2;
         if (IsUnlimitedTime)
         {
             Debug.Log("[结算] 复活后的不限时关卡：不发放倒计时兑换的禅意分，也不播放飞分效果");

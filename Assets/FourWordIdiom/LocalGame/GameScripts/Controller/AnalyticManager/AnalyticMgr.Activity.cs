@@ -201,14 +201,6 @@ public partial class AnalyticMgr
         _currentShopActivity = null;
     }
 
-    /// <summary>
-    /// 商店活动礼包：关闭活动礼包页
-    /// </summary>
-    public static void ShopActivityClose(string activityName)
-    {
-        _currentShopActivity = null;
-        LogShopActivity("close_shopActivity", activityName);
-    }
 
     /// <summary>
     /// 商店活动礼包：点击

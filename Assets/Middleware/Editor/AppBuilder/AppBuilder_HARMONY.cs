@@ -1677,6 +1677,10 @@ namespace Middleware
                     "base.ets 缺少 canResumeEngine 闸门校验");
                 Require(baseText.Contains("Tuanjie.nativeOnPause();"),
                     "base.ets 缺少无条件 nativeOnPause");
+                Require(baseText.Contains("scheduleDestroyAfterPrefsSaved"),
+                    "base.ets 缺少 onDestroy 异步销毁");
+                Require(!baseText.Contains("while (!AppStorage.get(\"PlayerPrefsSaved\") as boolean) {}"),
+                    "base.ets 仍残留 onDestroy 同步忙等（退出死锁未修）");
                 Require(entryFull.Contains("[TuanjiePlayerAbility] onForeground at "),
                     "entry.ets 缺少 onForeground 时间戳");
                 Require(entryFull.Contains("[TuanjiePlayerAbility] onBackground at "),
@@ -2481,7 +2485,63 @@ namespace Middleware
                         "      return;\n" +
                         "    }\n" +
                         "    if (VideoPlayerProxy.getInstance().IsPlaying()) {",
-                        "if (!EngineLifecycleGuard.canResumeEngine()) {")
+                        "if (!EngineLifecycleGuard.canResumeEngine()) {"),
+
+                    // 2.6 onDestroy 退出死锁：删除同步忙等，改为有上限的异步轮询
+                    //
+                    // 原实现 `while (!AppStorage.get("PlayerPrefsSaved")) {}` 会永久冻死主线程：
+                    // 该标志由 HostProxy.PlayerPrefsLocalSave 在 TuanjieMain worker 的 VM 内置 true，
+                    // 与主线程 AppStorage 不是同一个实例 → 主线程永远读到 false；
+                    // 且主线程一旦阻塞，worker 的回包也永远排不上队。
+                    // 下游后果（两条独立系统 DFX 崩溃，同一退出窗口）：
+                    //   1) hicollie FreezeSampler 采样主线程 → libunwinder ~DfxFrame() 读填充指针 → SEGV_MAPERR
+                    //   2) 引擎崩溃转储遍历 943 个模块 → 备用信号栈爆栈 → open64+8 SEGV_ACCERR
+                    // 改为有上限（300ms）的 setTimeout 轮询：onDestroy 立即返回，超时后无条件销毁引擎。
+                    new ReplacePair(
+                        "    // wait for PlayerPrefs save.\n" +
+                        "    while (!AppStorage.get(\"PlayerPrefsSaved\") as boolean) {}\n" +
+                        "\n" +
+                        "    Tuanjie.nativeOnDestroy();\n" +
+                        "  }",
+                        "    // [退出加固] 严禁在此同步空转等待 PlayerPrefsSaved。\n" +
+                        "    // 该标志由 HostProxy.PlayerPrefsLocalSave 在 TuanjieMain worker 的 VM 内置 true,\n" +
+                        "    // 与主线程 AppStorage 不是同一个实例, 主线程永远读到 false; 而且主线程一旦阻塞,\n" +
+                        "    // worker 的回包也永远排不上队。历史上这句 while 导致进程退出时主线程永久冻结,\n" +
+                        "    // 进而触发系统 DFX 的两条独立崩溃路径:\n" +
+                        "    //   1) 冻结采样器采样主线程 -> libunwinder ~DfxFrame() 读到被填充的指针 -> SEGV_MAPERR\n" +
+                        "    //   2) 引擎崩溃转储遍历模块 -> 备用信号栈爆栈 -> open64+8 SEGV_ACCERR\n" +
+                        "    // 改为有上限的异步轮询: onDestroy 立即返回, 最多等 300ms, 到时无条件销毁引擎。\n" +
+                        "    this.scheduleDestroyAfterPrefsSaved(300);\n" +
+                        "  }\n" +
+                        "\n" +
+                        "  /**\n" +
+                        "   * 等待 PlayerPrefsSaved 落地后再销毁引擎。\n" +
+                        "   * 必须用 setTimeout 轮询而不是同步 while: 主线程一旦阻塞, worker 的回包永远排不上队,\n" +
+                        "   * 必然死锁。超时后照样销毁, 绝不无限等待。\n" +
+                        "   */\n" +
+                        "  private scheduleDestroyAfterPrefsSaved(timeoutMs: number): void {\n" +
+                        "    const deadline: number = Date.now() + timeoutMs;\n" +
+                        "    setTimeout(() => {\n" +
+                        "      this.pollPlayerPrefsSaved(deadline);\n" +
+                        "    }, 0);\n" +
+                        "  }\n" +
+                        "\n" +
+                        "  private pollPlayerPrefsSaved(deadline: number): void {\n" +
+                        "    const saved: boolean = AppStorage.get<boolean>(\"PlayerPrefsSaved\") === true;\n" +
+                        "    if (saved || Date.now() >= deadline) {\n" +
+                        "      try {\n" +
+                        "        TuanjieLog.info('%{public}s', '[TuanjiePlayerAbility] nativeOnDestroy at ' + new Date().toISOString());\n" +
+                        "        Tuanjie.nativeOnDestroy();\n" +
+                        "      } catch (e) {\n" +
+                        "        TuanjieLog.error('%{public}s', '[TuanjiePlayerAbility] nativeOnDestroy threw');\n" +
+                        "      }\n" +
+                        "      return;\n" +
+                        "    }\n" +
+                        "    setTimeout(() => {\n" +
+                        "      this.pollPlayerPrefsSaved(deadline);\n" +
+                        "    }, 16);\n" +
+                        "  }",
+                        "scheduleDestroyAfterPrefsSaved")
                 };
             }
 

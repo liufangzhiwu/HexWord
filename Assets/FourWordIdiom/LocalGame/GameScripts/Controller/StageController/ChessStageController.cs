@@ -47,6 +47,15 @@ public partial class ChessStageController
     public int PuzzleComboCount { get; set; } = 0; // 当前正在维持的连击 连续正确次数
     public int TotalCumulativeCombos { get; set; } = 0; // 累计有效连击总次数
     public int MaxComboCount { get; private set; } = 0; // 本关达到过的最大连续数字
+
+    /// <summary>
+    /// 「最后一个词连词成功」那一刻定格的关卡时长（秒）。结算流程与埋点共用这一个值，
+    /// -1 表示本局还没定格。放在这里是因为 level_completed 已前移到通关瞬间上报。
+    /// </summary>
+    public float FinishedStageSeconds { get; private set; } = -1f;
+
+    // 本局是否已经上报过 level_completed：防止 GamePlayOver 被重复触发时发出两条通关事件
+    private bool _stageCompletedReported;
     public float LastCorrectWordTimestamp { get; set; } // 记录上一个词找对的绝对时间点
     public int ComboErrorCount { get; set; } = 0; // 连续错误次数
     public int UseTipToolCount { get; set; } = 0; // 使用提示工具次数
@@ -166,6 +175,8 @@ public partial class ChessStageController
         // 先封存上一段计时窗口，避免上一段时间被静默丢弃
         GameDataManager.Instance.UserData.SealStageTime();
         AnalyticMgr.SetCommonProperties();
+        FinishedStageSeconds = -1f; // 新的一次进关，清掉上一局定格的通关时长
+        _stageCompletedReported = false;
 
         // 首次进入关卡的特殊处理, 重置关卡内的分析数据
         // 这里改成用 isFreshBoard 判断，只清理游戏内数据，不干涉横幅和道具
@@ -175,8 +186,8 @@ public partial class ChessStageController
             CurrentLevelOtherWords.Clear();
 
             GameDataManager.Instance.UserData.GetWordVocabulary().LevelWords.Clear();
-            // 新开一局：累计清零并开窗
-            GameDataManager.Instance.UserData.BeginStageTime();
+            // 新开一局：累计清零并开窗（同一关被重复进关时不会清零，见 UserData.BeginStageTime）
+            GameDataManager.Instance.UserData.BeginStageTime(StageIndex);
             ResetStageState(StageIndex);
             float energy = GameDataManager.Instance.ChessDynamicHardSave.EnergyValue;
             AnalyticMgr.LevelStart(energy);
@@ -502,6 +513,17 @@ public partial class ChessStageController
     {
         ComboErrorCount = wordErrorCount;
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        // 诊断用：结算流程入口的计时快照。若这里实时时长就已经很小，说明时长在进结算前已经丢了；
+        // 若这里正常、而取值时很小，说明是结算流程内部那次封存出问题。
+        {
+            var u = GameDataManager.Instance.UserData;
+            Debug.Log($"[关卡计时][结算入口] isJump={isJump} 已封存={u.curStageElapsedMs}ms | " +
+                      $"实时={u.GetStageElapsedMs()}ms | sessionOpen={u.curStageSessionOpen} | timerActive={u.curStageTimerActive} | " +
+                      $"关卡={u.curStageTimerStageId} | 起点={u.curStageStartTime}");
+        }
+#endif
+
         if (CurrStageData.GoldLeafCount > 0 && !isJump)
         {
             // ★ bug43：局内获得金箔，埋点表里有专门的原因「金箔收集」，
@@ -632,6 +654,55 @@ public partial class ChessStageController
     }
 
     /// <summary>
+    /// 最后一个词连词成功时调用：立刻定格本局时长，并上报 level_completed。
+    /// 以前这一步在结算流程末尾（等 LevelOutLead + 飞分/横幅动画之后），带来两个问题：
+    /// ① 时长会被结算流程本身拉长；② 玩家在动画期间杀进程，这条通关事件就彻底丢了。
+    /// </summary>
+    /// <param name="isJump">跳关（暂停页看广告跳过）不算通关，不报 level_completed</param>
+    /// <param name="timeBonusScore">倒计时兑换的禅意分，仅用于把 zen_score 对齐到原口径</param>
+    public void ReportStageCompletedOnLastWord(bool isJump, int timeBonusScore, bool fromRestore = false)
+    {
+        // 先取值再封存：此刻即"最后一词连词成功"的瞬间，之后的等待与动画都不再计入
+        FinishedStageSeconds = GameDataManager.Instance.UserData.SealAndGetStageSeconds();
+
+        // ★ fromRestore：重启后恢复出「已完成棋盘」触发的结算。通关事件在上一局已经上报过，
+        //   这里必须跳过上报，否则会重复计一次关卡通过、并把存档里的累计时长再报一遍（表现为时长翻倍）。
+        if (fromRestore)
+        {
+            Debug.LogWarning($"[关卡计时][恢复] 本关为重启恢复的已完成棋盘，跳过重复上报（" +
+                             $"已累计 {FinishedStageSeconds:F2}s，关卡 {CurrentStage}）");
+            return;
+        }
+
+        if (isJump || _stageCompletedReported) return;
+        _stageCompletedReported = true;
+
+        float energy = GameDataManager.Instance.ChessDynamicHardSave.EnergyValue;
+        AnalyticMgr.LevelCompleted(FinishedStageSeconds, energy, PeekFinalZenScore(timeBonusScore), MaxComboCount,
+            CurrStageInfo != null ? CurrStageInfo.PackVariant : 0);
+    }
+
+    /// <summary>
+    /// 预测 FinalizeStageData 之后的 zen_score（只读，不改任何状态）。
+    /// 上报前移后 FinalizeStageData 还没跑，这里把树叶奖励 + 倒计时奖励提前算进来，
+    /// 保证 zen_score 与历史口径一致。改动 FinalizeStageData 的加分项时这里要同步。
+    /// </summary>
+    private int PeekFinalZenScore(int timeBonusScore)
+    {
+        int leafZenReward = 0;
+        int collectedLeaves = CurrStageData != null ? CurrStageData.CollectedLeaves : 0;
+        if (collectedLeaves > 0 && LeafConfig != null && LeafConfig.IsOpen)
+        {
+            List<LeafReward> earnedRewards = GetAllLeafRewards(collectedLeaves);
+            foreach (var reward in earnedRewards)
+            {
+                if (reward.Type == 12) leafZenReward += reward.Value; // 莲花大满贯
+            }
+        }
+        return CurrentTotalScore + leafZenReward + timeBonusScore;
+    }
+
+    /// <summary>
     /// 播放关卡完成效果 纯粹的 UI 切换与打点，不再包含任何业务算分逻辑
     /// </summary>
     private IEnumerator PlayCompletionEffects(int stageNumber, bool isJump)
@@ -639,9 +710,11 @@ public partial class ChessStageController
         if (!isJump) AudioManager.Instance.PlaySoundEffect("success");
 
         yield return new WaitForSeconds(FinishFlowTiming.LevelOutLead);
-        // 先取值再封存：暂停页 / 商店 / 广告期间的时长已在计时窗口中被排除
-        float duration = GameDataManager.Instance.UserData.SealAndGetStageSeconds();
-        float energy = GameDataManager.Instance.ChessDynamicHardSave.EnergyValue;
+        // 时长已在"最后一词连词成功"时定格；这里只在异常情况下兜底重新取值
+        float duration = FinishedStageSeconds >= 0f
+            ? FinishedStageSeconds
+            : GameDataManager.Instance.UserData.SealAndGetStageSeconds();
+
         if (!isJump)
         {
             // ★ 前期难度分层：用与动态难度同一套 t（SealAndGetStageSeconds 已排除暂停/商店/广告时段）。
@@ -660,8 +733,8 @@ public partial class ChessStageController
 
             GameDataManager.Instance.UserData.MaxComboCount =
                 Mathf.Max(GameDataManager.Instance.UserData.MaxComboCount, MaxComboCount);
-            AnalyticMgr.LevelCompleted(duration, energy, CurrentTotalScore, MaxComboCount,
-                CurrStageInfo != null ? CurrStageInfo.PackVariant : 0);
+            // level_completed 已前移到「最后一词连词成功」时上报（ReportStageCompletedOnLastWord），
+            // 这里不再重复上报，避免同一关产生两条通关事件。
             if (ChessDynamicHardManager.Instance.IsOpenDynamicHard())
                 CheckDynamicDifficultyIntervention(stageNumber, ComboErrorCount, duration);
         }
@@ -865,6 +938,10 @@ public partial class ChessStageController
     /// </summary>
     public void ClearCurrentLevelSave()
     {
+        // ★ 本局进度被丢弃（通关结算完成 / 失败强退 / 超时 / 重开本关）：
+        //   计时累计必须一并清零，否则存档里保留的 elapsed 会被下一局继承，时长越滚越大。
+        GameDataManager.Instance.UserData.ResetStageTime();
+
         //  获取当前关卡对应的存档文件名并物理删除
         int currentStage = CurrentStage;
         string saveFileName = ChessStageProgressData.CreateLevelIdentifier(currentStage);

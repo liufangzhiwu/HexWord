@@ -461,7 +461,8 @@ public class HexGamePlayArea : UIWindow
         UpdateSelectablePuzzles();
 
         // 关卡完成检查
-        if (CheckStageComplete())
+        bool stageCompleted = CheckStageComplete();
+        if (stageCompleted)
         {
             EventDispatcher.instance.TriggerChangeTopRaycast(false);
             StartCoroutine(HandleStageCompletion());
@@ -476,6 +477,12 @@ public class HexGamePlayArea : UIWindow
 
         UpdateLeftPuzzles();
         RecordPuzzleAnalytics(puzzle);
+
+        // ★ 最后一词的 level_progress 落完之后，立刻定格本局时长并上报 level_completed，
+        //   不再等结算流程里的 0.7s 等待与动画（那时长会被拉长，中途杀进程还会丢事件）。
+        if (stageCompleted)
+            StageHexController.Instance.ReportStageCompletedOnLastWord();
+
         wordErrorCount = 0;
         usetoolCount = 0;
     }
@@ -510,7 +517,10 @@ public class HexGamePlayArea : UIWindow
         
         AnalyticMgr.LevelProgress(puzzleId, puzzle, secondsValue,
             wordErrorCount,StageHexController.Instance.PuzzleComboCount,usetoolCount, energy);
-        
+
+        // ★ 同棋盘玩法：每答对一个词落一次账，避免结算时长只依赖通关那一次封存
+        GameDataManager.Instance.UserData.SealStageTime();
+
         StartTime = DateTime.Now;
     }
 

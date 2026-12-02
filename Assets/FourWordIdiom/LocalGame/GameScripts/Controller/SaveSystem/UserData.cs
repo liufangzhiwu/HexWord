@@ -235,9 +235,13 @@ public class UserData
 
     // ---- 关卡时长计时（毫秒 + 可暂停窗口）----
     public long curStageElapsedMs;        // 已封存的累计时长(毫秒)
-    public long curStageWindowStartTicks; // 计时窗口起点(本地时间 Ticks)，0 表示窗口关闭（暂停中）
-    public bool curStageTimerActive;      // 计时窗口当前是否打开
-    public bool curStageSessionOpen;      // 本局计时会话是否已开始且未结束
+    // ★ 窗口起点/开关状态一律不落存档：这两个字段把"进程内单调时钟"的瞬时值写进了存档，
+    //   重启后被当成新进程的起点参与差值计算，直接把上一局时长又加了一遍（表现为重启后时长翻倍）。
+    //   跨重启只保留 elapsed 累计 + 关卡号，由 BeginStageTime 续算。
+    [JsonIgnore] public long curStageWindowStartMs;    // 计时窗口起点(单调时钟毫秒，非墙钟)，0 表示窗口关闭（暂停中）
+    [JsonIgnore] public bool curStageTimerActive;      // 计时窗口当前是否打开
+    [JsonIgnore] public bool curStageSessionOpen;      // 本局计时会话是否已开始且未结束
+    public int curStageTimerStageId = -1; // 本次计时会话对应的关卡号，用于识别"同一关被重复进关"
 
     // 关卡对应通关时长
     public Dictionary<int, int> passLevelUseTime = new Dictionary<int, int>();
@@ -519,9 +523,10 @@ public class UserData
         curStageStartTime = null;
         curStageOnlineTime = 0;
         curStageElapsedMs = 0;
-        curStageWindowStartTicks = 0;
+        curStageWindowStartMs = 0;
         curStageTimerActive = false;
         curStageSessionOpen = false;
+        curStageTimerStageId = -1;
         curIsEnter = false;
         zenCount = 0;
         overallZenScore = 0;
@@ -847,16 +852,32 @@ public class UserData
             }
         }
        
-        curStageStartTime = user.curStageStartTime;
-        curStageOnlineTime = user.curStageOnlineTime;
-        // 老存档迁移：只有旧的整型秒数时折算成毫秒累计
-        curStageElapsedMs = user.curStageElapsedMs;
-        if (curStageElapsedMs <= 0 && user.curStageOnlineTime > 0)
-            curStageElapsedMs = user.curStageOnlineTime * 1000L;
-        // 冷启动后窗口一律从关闭态开始，由玩法层在恢复关卡时重新开窗
-        curStageWindowStartTicks = 0;
-        curStageTimerActive = false;
-        curStageSessionOpen = false;
+        // ★ 存档覆盖保护：若此刻正处于关卡计时中（玩家正在关内），外部存档（云档 / 服务器拉取）
+        //   不能覆盖计时字段——否则本局累计会被旧值顶掉、计时会话被强行关闭，通关时长直接报废。
+        //   判据只看"计时会话是否开启"，不附加 elapsed > 0：
+        //   刚进关还没答对任何词、或刚进关就暂停时 elapsed 仍为 0，附加该条件会漏掉这一段。
+        //   冷启动时本地实例是新建的（sessionOpen=false），不影响首次读档。
+        if (curStageSessionOpen)
+        {
+            TraceStageTimer($"InitData(跳过计时覆盖：关卡进行中，保留本地 {curStageElapsedMs}ms，" +
+                            $"存档值 {user.curStageElapsedMs}ms)", true);
+        }
+        else
+        {
+            curStageStartTime = user.curStageStartTime;
+            curStageOnlineTime = user.curStageOnlineTime;
+            // 老存档迁移：只有旧的整型秒数时折算成毫秒累计
+            curStageElapsedMs = user.curStageElapsedMs;
+            if (curStageElapsedMs <= 0 && user.curStageOnlineTime > 0)
+                curStageElapsedMs = user.curStageOnlineTime * 1000L;
+            // 冷启动后窗口一律从关闭态开始，由玩法层在恢复关卡时重新开窗
+            curStageWindowStartMs = 0;
+            curStageTimerActive = false;
+            curStageSessionOpen = false;
+            curStageTimerStageId = -1;
+            // 审计流水：存档覆盖也会改写累计时长，这里必须留痕
+            TraceStageTimer($"InitData(存档覆盖 旧累计={user.curStageElapsedMs}ms)", true);
+        }
         //显示奖励数据
         timerePuzzleid = user.timerePuzzleid;
         limitOpenTime = user.limitOpenTime;
@@ -1498,49 +1519,188 @@ public class UserData
     // 单段计时上限：防止用户篡改系统时间导致关卡时长出现天文数字
     private const long MaxSingleSegmentMs = 30 * 60 * 1000;
 
-    /// <summary>
-    /// 校验计时窗口起点是否可信。
-    /// 无效情形：起点在未来（系统时间被回拨）、起点距今超过单段上限（旧存档里存的是 UTC ticks、
-    /// 或长时间挂机未封存）。无效窗口直接丢弃，不参与累计。
-    /// </summary>
-    private bool IsStageWindowValid(long nowTicks)
-    {
-        if (curStageWindowStartTicks <= 0) return false;
+    #region 单调时钟（关卡时长的唯一时间源）
 
-        long deltaMs = (nowTicks - curStageWindowStartTicks) / TimeSpan.TicksPerMillisecond;
+    // ★ 关卡时长只认单调时钟：Stopwatch 不受系统改时间 / NTP 校时 / 时区切换 / 休眠唤醒影响。
+    //   历史实现用 DateTime.Now.Ticks 做窗口起点，任何一次墙钟跳变都会让该段被判定为非法而整段丢弃，
+    //   表现为"一局 57 秒最后只上报 0.1~0.2 秒"。
+    private static readonly System.Diagnostics.Stopwatch StageClock = System.Diagnostics.Stopwatch.StartNew();
+
+    /// <summary>
+    /// 单调时钟当前毫秒（只用于计时差值，不可当日期时间使用）。
+    /// +1 是边界修正：进程启动后第 0 毫秒取到的是 0，而 0 在本模块里表示"窗口关闭"，
+    /// 若玩家在冷启动后 1 毫秒内进关，窗口会被误判为未打开，导致该局时长整段为 0。
+    /// </summary>
+    /// <summary>
+    /// 测试专用时钟偏移（毫秒）：仅编辑器 / Development Build 存在，正式运行恒为 0。
+    /// 自动化用例（StageTimerAutoTest）靠它模拟"过了 N 秒"，无需真实等待；
+    /// 不要在任何业务代码里写入。
+    /// </summary>
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+    internal static long StageClockOffsetMs;
+#endif
+
+    private static long StageNowMs()
+    {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        return StageClock.ElapsedMilliseconds + 1 + StageClockOffsetMs;
+#else
+        return StageClock.ElapsedMilliseconds + 1;
+#endif
+    }
+
+    #endregion
+
+    #region 关卡计时审计（线上可用的流水，定位"时长被清零"的调用者）
+
+    // 只保留最近若干次计时状态变更；私有字段不参与存档序列化
+    private const int StageTimerTraceCapacity = 24;
+    private readonly List<string> stageTimerTrace = new List<string>(StageTimerTraceCapacity);
+
+    // 本局是否已上报过计时异常（同一局只报一次，避免重复打扰数据后台）
+    private bool stageTimerAbnormalReported;
+
+    /// <summary>记录一次计时状态变更（含调用方），结算发现时长异常时整段倒出</summary>
+    private void TraceStageTimer(string evt, bool withStack = false)
+    {
+        long winMs = curStageWindowStartMs > 0 ? StageNowMs() - curStageWindowStartMs : -1;
+        string line = $"{DateTime.Now:HH:mm:ss.fff} {evt} | 累计={curStageElapsedMs}ms 窗口={winMs}ms " +
+                      $"session={curStageSessionOpen} active={curStageTimerActive} 关卡={curStageTimerStageId} 起点={curStageStartTime}";
+        if (withStack)
+            line += "\n    " + FirstExternalStackFrame();
+        if (stageTimerTrace.Count >= StageTimerTraceCapacity)
+            stageTimerTrace.RemoveAt(0);
+        stageTimerTrace.Add(line);
+    }
+
+    /// <summary>取第一个不属于 UserData 自身的调用帧，日志里一眼能看出是谁改的</summary>
+    private static string FirstExternalStackFrame()
+    {
+        try
+        {
+            var st = new System.Diagnostics.StackTrace(true);
+            for (int i = 1; i < st.FrameCount; i++)
+            {
+                var m = st.GetFrame(i)?.GetMethod();
+                if (m == null) continue;
+                if (m.DeclaringType == typeof(UserData)) continue;
+                return $"{m.DeclaringType?.Name}.{m.Name}";
+            }
+        }
+        catch { }
+        return "unknown";
+    }
+
+    /// <summary>倒出计时流水（仅在时长异常时调用，正常通关不产生日志）</summary>
+    private void DumpStageTimerTrace(float reportedSeconds)
+    {
+        Debug.LogWarning($"[关卡计时][审计] 上报时长仅 {reportedSeconds:F2}s，倒出本局计时流水共 {stageTimerTrace.Count} 条：\n" +
+                         string.Join("\n", stageTimerTrace));
+    }
+
+    /// <summary>
+    /// 取本局计时流水的可上报文本（按行数截取最近的若干条，并压缩到埋点可接受的长度）。
+    /// 供埋点侧在时长异常时随 Bug_record 一起上报，线上也能拿到"谁把累计清零"的现场。
+    /// </summary>
+    public string BuildStageTimerTraceText(int maxLines = 10, int maxChars = 1500)
+    {
+        int total = stageTimerTrace.Count;
+        int from = Mathf.Max(0, total - Mathf.Max(1, maxLines));
+        var sb = new System.Text.StringBuilder();
+        for (int i = from; i < total; i++)
+        {
+            if (i > from) sb.Append('\n');
+            // 每条只保留单行（调用帧那行以换行+缩进开头，压成空格）
+            sb.Append(stageTimerTrace[i].Replace("\n", " "));
+        }
+        string text = sb.ToString();
+        return text.Length <= maxChars ? text : text.Substring(text.Length - maxChars);
+    }
+
+    /// <summary>
+    /// 标记"本局计时异常已上报"，同一局只允许上报一次。
+    /// 返回 true 表示本次调用者负责上报。
+    /// </summary>
+    public bool TryMarkStageTimerAbnormalReported()
+    {
+        if (stageTimerAbnormalReported) return false;
+        stageTimerAbnormalReported = true;
+        return true;
+    }
+
+    #endregion
+
+    /// <summary>
+    /// 校验计时窗口起点是否可信：起点合法且距现在不超过单段上限。
+    /// 单调时钟下不会出现"起点在未来"（除非整块逻辑被改写），负值仅代表数据异常。
+    /// </summary>
+    private bool IsStageWindowValid(long nowMs)
+    {
+        if (curStageWindowStartMs <= 0) return false;
+
+        long deltaMs = nowMs - curStageWindowStartMs;
         return deltaMs >= 0 && deltaMs <= MaxSingleSegmentMs;
     }
 
     /// <summary>
-    /// 确保计时窗口可用：起点异常时丢弃该段、以此刻重开窗口，不把异常时长计入本局。
+    /// 确保计时窗口可用：起点异常（数据被改写 / 超过单段上限）时丢弃该段、以此刻重开窗口。
     /// </summary>
-    private void EnsureStageWindow(long nowTicks)
+    private void EnsureStageWindow(long nowMs)
     {
-        if (IsStageWindowValid(nowTicks)) return;
+        if (IsStageWindowValid(nowMs)) return;
 
-        long badStartTicks = curStageWindowStartTicks;
-        curStageWindowStartTicks = nowTicks;
+        long badStartMs = curStageWindowStartMs;
+        curStageWindowStartMs = nowMs;
 
-        // badStartTicks > 0 说明确实是"有窗口但不可信"，此时打日志便于排查（重开后下一帧即合法，不会刷屏）
-        if (badStartTicks > 0)
+        // badStartMs > 0 说明确实是"有窗口但不可信"，重开后下一帧即合法，不会刷屏
+        if (badStartMs > 0)
         {
-            long deltaMs = (nowTicks - badStartTicks) / TimeSpan.TicksPerMillisecond;
-            string startText = new DateTime(badStartTicks).ToString("yyyy-MM-dd HH:mm:ss");
-            Debug.Log($"[关卡计时] 窗口起点异常，已重置且不累加：起点={startText}，偏差={deltaMs / 1000f:F1}s（上限{MaxSingleSegmentMs / 1000}s）");
+            long deltaMs = nowMs - badStartMs;
+            Debug.LogWarning($"[关卡计时] 窗口起点异常，已重置且不累加：偏差={deltaMs / 1000f:F1}s" +
+                             $"（上限{MaxSingleSegmentMs / 1000}s）");
+            TraceStageTimer($"EnsureStageWindow(丢弃异常窗口 偏差={deltaMs}ms)", true);
         }
     }
 
     /// <summary>
-    /// 新开一局：累计清零并开窗
+    /// 新开一局：累计清零并开窗。
+    /// <paramref name="stageId"/> 用于识别"同一关被重复进关"：这种情况必须保留累计，
+    /// 否则一局时长会被中途清零（历史 bug：通关上报 0.1~0.2s）。
     /// </summary>
-    public void BeginStageTime()
+    public void BeginStageTime(int stageId = -1)
     {
+        // 同一关的另一种进关：进程重启后重新进本关续玩。
+        // 此时会话是关闭的（sessionOpen 不落存档），但 elapsed 与关卡号从存档里带回来了，
+        // 必须接着算，不能清零——否则重启一次就丢掉重启前已玩的时长。
+        bool resumeAfterRestart = !curStageSessionOpen && stageId >= 0 &&
+                                  stageId == curStageTimerStageId && curStageElapsedMs > 0;
+
+        if ((curStageSessionOpen || resumeAfterRestart) && stageId >= 0 && stageId == curStageTimerStageId)
+        {
+            // 同一关的重复进关（UI 重入 / 结算流程里又拉了一次 SetStageData / 重启后续局）：
+            // 不清零、不改起点，只把窗口重新打开，保证本局时长连续。
+            Debug.LogWarning($"[关卡计时][保护] 第 {stageId} 关被重复进关，保留已累计 {curStageElapsedMs}ms 不清零" +
+                             (resumeAfterRestart ? "（重启后续局）" : ""));
+            TraceStageTimer($"BeginStageTime(同一关重复进关·不清零 stage={stageId}" +
+                            (resumeAfterRestart ? "·重启续局" : "") + ")", true);
+            EnsureStageWindow(StageNowMs());
+            curStageTimerActive = true;
+            curStageSessionOpen = true;
+            return;
+        }
+
+        // 审计流水：这里是"关卡开始时间被改写"的唯一入口
+        TraceStageTimer(curStageSessionOpen
+            ? $"BeginStageTime(换关清零 stage={stageId})"
+            : $"BeginStageTime(新开一局 stage={stageId})", true);
         curStageElapsedMs = 0;
         curStageOnlineTime = 0;
         curStageStartTime = DateTime.Now.ToString();
-        curStageWindowStartTicks = DateTime.Now.Ticks;
+        curStageWindowStartMs = StageNowMs();
+        curStageTimerStageId = stageId;
         curStageTimerActive = true;
         curStageSessionOpen = true;
+        stageTimerAbnormalReported = false; // 新的一局，允许再上报一次计时异常
     }
 
     /// <summary>
@@ -1548,10 +1708,10 @@ public class UserData
     /// </summary>
     public void ReopenStageTime()
     {
+        TraceStageTimer("ReopenStageTime(回关)", true);
         curStageSessionOpen = true;
-        long nowTicks = DateTime.Now.Ticks;
-        // 窗口起点异常（旧存档 UTC ticks / 系统时间回拨 / 超单段上限）→ 视为无效窗口，直接以此刻重开
-        EnsureStageWindow(nowTicks);
+        // 窗口异常（数据被改写 / 超单段上限）→ 视为无效窗口，直接以此刻重开
+        EnsureStageWindow(StageNowMs());
         if (string.IsNullOrEmpty(curStageStartTime))
             curStageStartTime = DateTime.Now.ToString();
         curStageTimerActive = true;
@@ -1564,9 +1724,7 @@ public class UserData
     public void ResumeStageTime()
     {
         if (!curStageSessionOpen) return;
-        long nowTicks = DateTime.Now.Ticks;
-        // 同上：异常窗口丢弃，不累加，避免旧存档 UTC ticks 造成 +时区差 的假时长
-        EnsureStageWindow(nowTicks);
+        EnsureStageWindow(StageNowMs());
         if (string.IsNullOrEmpty(curStageStartTime))
             curStageStartTime = DateTime.Now.ToString();
         curStageTimerActive = true;
@@ -1578,14 +1736,27 @@ public class UserData
     /// </summary>
     public void SealStageTime()
     {
-        if (curStageWindowStartTicks > 0)
+        if (curStageWindowStartMs > 0)
         {
-            long nowTicks = DateTime.Now.Ticks;
-            long deltaMs = (nowTicks - curStageWindowStartTicks) / TimeSpan.TicksPerMillisecond;
-            // 只累加合法区间：负数（时间回拨）与超单段上限（旧存档 UTC ticks / 长时间挂机）都不计入
+            long nowMs = StageNowMs();
+            long deltaMs = nowMs - curStageWindowStartMs;
+            // 只累加合法区间：负数与超单段上限（数据异常 / 长时间挂机）都不计入
             if (deltaMs > 0 && deltaMs <= MaxSingleSegmentMs)
+            {
                 curStageElapsedMs += deltaMs;
-            curStageWindowStartTicks = nowTicks;
+            }
+            else
+            {
+                TraceStageTimer($"Seal(丢弃本段 delta={deltaMs}ms)", true);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+                Debug.LogWarning($"[关卡计时][Seal丢弃] delta={deltaMs}ms 超出合法区间(0,{MaxSingleSegmentMs}]，本段不计入，" +
+                                 $"当前累计={curStageElapsedMs}ms");
+#endif
+            }
+            curStageWindowStartMs = nowMs;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            Debug.Log($"[关卡计时][Seal] delta={deltaMs}ms → 累计={curStageElapsedMs}ms | sessionOpen={curStageSessionOpen} | timerActive={curStageTimerActive}");
+#endif
         }
         curStageOnlineTime = (int)(curStageElapsedMs / 1000);
     }
@@ -1597,7 +1768,7 @@ public class UserData
     {
         if (!curStageTimerActive) return;
         SealStageTime();
-        curStageWindowStartTicks = 0;
+        curStageWindowStartMs = 0;
         curStageTimerActive = false;
     }
 
@@ -1606,11 +1777,30 @@ public class UserData
     /// </summary>
     public void EndStageTime()
     {
+        TraceStageTimer("EndStageTime(结束本局)", true);
         if (curStageSessionOpen)
             SealStageTime();
-        curStageWindowStartTicks = 0;
+        curStageWindowStartMs = 0;
         curStageTimerActive = false;
         curStageSessionOpen = false;
+        curStageTimerStageId = -1;
+    }
+
+    /// <summary>
+    /// 放弃本局 / 重开本关：累计、窗口、会话与关卡号全部清零，下一次进关从 0 开始。
+    /// 用于「失败强退」「倒计时归零」「退出关卡」「重开本关」等会丢弃本局进度的场景，
+    /// 避免存档里的累计被下一局继承（累计是跨重启保留的，不清就会越滚越多）。
+    /// </summary>
+    public void ResetStageTime()
+    {
+        TraceStageTimer("ResetStageTime(放弃本局·清零)", true);
+        curStageElapsedMs = 0;
+        curStageOnlineTime = 0;
+        curStageWindowStartMs = 0;
+        curStageTimerActive = false;
+        curStageSessionOpen = false;
+        curStageTimerStageId = -1;
+        stageTimerAbnormalReported = false;
     }
 
     /// <summary>
@@ -1630,9 +1820,9 @@ public class UserData
     public long GetStageElapsedMs()
     {
         long ms = curStageElapsedMs;
-        if (curStageWindowStartTicks > 0)
+        if (curStageWindowStartMs > 0)
         {
-            long deltaMs = (DateTime.Now.Ticks - curStageWindowStartTicks) / TimeSpan.TicksPerMillisecond;
+            long deltaMs = StageNowMs() - curStageWindowStartMs;
             // 与 SealStageTime 口径一致：异常窗口不计入，避免读到"假"时长
             if (deltaMs > 0 && deltaMs <= MaxSingleSegmentMs)
                 ms += deltaMs;
@@ -1646,6 +1836,14 @@ public class UserData
     public float SealAndGetStageSeconds()
     {
         float seconds = GetStageElapsedMs() / 1000f;
+        // 时长异常（不到 1 秒）时把本局计时流水整段打出来，直接指认是谁把累计清零/把窗口挪到"现在"
+        if (seconds < 1f)
+            DumpStageTimerTrace(seconds);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        long winMs = curStageWindowStartMs > 0 ? StageNowMs() - curStageWindowStartMs : -1;
+        Debug.Log($"[关卡计时][结算] 上报={seconds:F2}s | 已封存={curStageElapsedMs}ms | 当前窗口={winMs}ms | " +
+                  $"sessionOpen={curStageSessionOpen} | timerActive={curStageTimerActive} | 关卡={curStageTimerStageId} | 本局起点={curStageStartTime}");
+#endif
         SealStageTime();
         return seconds;
     }

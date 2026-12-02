@@ -24,6 +24,12 @@ Unity 每次导出 OpenHarmony 工程都会重建 `tuanjieLib/`，手改的 .ets
      - onResume(): 后台状态下拒绝唤醒引擎
 3. tuanjieLib/exported.ets                                   导出 EngineLifecycleGuard / TuanjieLog
 4. entry/src/main/ets/ability/TuanjiePlayerAbility.ets       前后台打印 ISO 时间戳，供与崩溃日志对时
+5. TuanjiePlayerAbilityBase.onDestroy()                      退出死锁修复：
+     - 删除 `while (!AppStorage.get("PlayerPrefsSaved")) {}` 同步空转
+     - 改为有上限（300ms）的 setTimeout 异步轮询，超时后无条件 nativeOnDestroy()
+   背景见 workspace/崩溃定位_鸿蒙FreezeSampler与退出死锁_20261202.md：
+   该 while 在 worker VM 置位的标志上永远等不到 true，主线程永久冻结，
+   下游同时喂出两条系统 DFX 崩溃（libunwinder ~DfxFrame 野指针、altstack 爆栈）。
 """
 
 import os
@@ -117,6 +123,10 @@ def verify(root, lay):
         ("base 缺少 canResumeEngine 闸门",
          "if (!EngineLifecycleGuard.canResumeEngine()) {" in btext),
         ("base 缺少无条件 nativeOnPause", "Tuanjie.nativeOnPause();" in btext),
+        ("base 缺少 onDestroy 异步销毁",
+         "scheduleDestroyAfterPrefsSaved" in btext),
+        ("base 仍残留 onDestroy 同步忙等（退出死锁未修）",
+         "while (!AppStorage.get(\"PlayerPrefsSaved\") as boolean) {}" not in btext),
         ("entry 缺少 onForeground 时间戳", "[TuanjiePlayerAbility] onForeground at " in etext),
         ("entry 缺少 onBackground 时间戳", "[TuanjiePlayerAbility] onBackground at " in etext),
     ]
@@ -210,6 +220,53 @@ def main():
             "    }\n"
             "    if (VideoPlayerProxy.getInstance().IsPlaying()) {",
             "if (!EngineLifecycleGuard.canResumeEngine()) {",
+        ),
+        # 2.6 onDestroy 退出死锁：删除同步忙等，改为有上限的异步轮询
+        (
+            "    // wait for PlayerPrefs save.\n"
+            "    while (!AppStorage.get(\"PlayerPrefsSaved\") as boolean) {}\n"
+            "\n"
+            "    Tuanjie.nativeOnDestroy();\n"
+            "  }",
+            "    // [退出加固] 严禁在此同步空转等待 PlayerPrefsSaved。\n"
+            "    // 该标志由 HostProxy.PlayerPrefsLocalSave 在 TuanjieMain worker 的 VM 内置 true,\n"
+            "    // 与主线程 AppStorage 不是同一个实例, 主线程永远读到 false; 而且主线程一旦阻塞,\n"
+            "    // worker 的回包也永远排不上队。历史上这句 while 导致进程退出时主线程永久冻结,\n"
+            "    // 进而触发系统 DFX 的两条独立崩溃路径:\n"
+            "    //   1) 冻结采样器采样主线程 -> libunwinder ~DfxFrame() 读到被填充的指针 -> SEGV_MAPERR\n"
+            "    //   2) 引擎崩溃转储遍历模块 -> 备用信号栈爆栈 -> open64+8 SEGV_ACCERR\n"
+            "    // 改为有上限的异步轮询: onDestroy 立即返回, 最多等 300ms, 到时无条件销毁引擎。\n"
+            "    this.scheduleDestroyAfterPrefsSaved(300);\n"
+            "  }\n"
+            "\n"
+            "  /**\n"
+            "   * 等待 PlayerPrefsSaved 落地后再销毁引擎。\n"
+            "   * 必须用 setTimeout 轮询而不是同步 while: 主线程一旦阻塞, worker 的回包永远排不上队,\n"
+            "   * 必然死锁。超时后照样销毁, 绝不无限等待。\n"
+            "   */\n"
+            "  private scheduleDestroyAfterPrefsSaved(timeoutMs: number): void {\n"
+            "    const deadline: number = Date.now() + timeoutMs;\n"
+            "    setTimeout(() => {\n"
+            "      this.pollPlayerPrefsSaved(deadline);\n"
+            "    }, 0);\n"
+            "  }\n"
+            "\n"
+            "  private pollPlayerPrefsSaved(deadline: number): void {\n"
+            "    const saved: boolean = AppStorage.get<boolean>(\"PlayerPrefsSaved\") === true;\n"
+            "    if (saved || Date.now() >= deadline) {\n"
+            "      try {\n"
+            "        TuanjieLog.info('%{public}s', '[TuanjiePlayerAbility] nativeOnDestroy at ' + new Date().toISOString());\n"
+            "        Tuanjie.nativeOnDestroy();\n"
+            "      } catch (e) {\n"
+            "        TuanjieLog.error('%{public}s', '[TuanjiePlayerAbility] nativeOnDestroy threw');\n"
+            "      }\n"
+            "      return;\n"
+            "    }\n"
+            "    setTimeout(() => {\n"
+            "      this.pollPlayerPrefsSaved(deadline);\n"
+            "    }, 16);\n"
+            "  }",
+            "scheduleDestroyAfterPrefsSaved",
         ),
     ])
 

@@ -54,6 +54,15 @@ public class StageHexController
 
     // 游戏配置参数
     public float ActiveTileSize { get; set; }  // 字块显示尺寸
+
+    /// <summary>
+    /// 「最后一个词连词成功」那一刻定格的关卡时长（秒），-1 表示本局还没定格。
+    /// level_completed 已前移到通关瞬间上报，结算流程复用这个值，保证两处口径一致。
+    /// </summary>
+    public float FinishedStageSeconds { get; private set; } = -1f;
+
+    // 本局是否已经上报过 level_completed，防止重复触发发出两条通关事件
+    private bool _stageCompletedReported;
     #endregion
 
     #region 运行时数据
@@ -173,6 +182,8 @@ public class StageHexController
         ResetStageState(StageIndex);
         
         AnalyticMgr.SetCommonProperties();
+        FinishedStageSeconds = -1f; // 新的一次进关，清掉上一局定格的通关时长
+        _stageCompletedReported = false;
 
         // 首次进入关卡的特殊处理
         if (!GameDataManager.Instance.UserData.curIsEnter)
@@ -181,8 +192,8 @@ public class StageHexController
             GameDataManager.Instance.UserData.GetWordVocabulary().LevelWords.Clear();
             PuzzleComboCount = 0;
             PuzzleZenCount = 0;
-            // 新开一局：累计清零并开窗
-            GameDataManager.Instance.UserData.BeginStageTime();
+            // 新开一局：累计清零并开窗（同一关被重复进关时不会清零，见 UserData.BeginStageTime）
+            GameDataManager.Instance.UserData.BeginStageTime(StageIndex);
             // 可在此处添加分析事件...
             float energy = GameDataManager.Instance.ChessDynamicHardSave.EnergyValue;
             AnalyticMgr.LevelStart(energy);
@@ -286,6 +297,21 @@ public class StageHexController
     }
 
     /// <summary>
+    /// 最后一个词连词成功时调用：立刻定格本局时长并上报 level_completed。
+    /// 以前这一步在 0.7s 等待 + 结算动画之后，时长被结算流程拉长、玩家中途退出还会丢事件。
+    /// </summary>
+    public void ReportStageCompletedOnLastWord()
+    {
+        // 先取值再封存：此刻即"最后一词连词成功"的瞬间
+        FinishedStageSeconds = GameDataManager.Instance.UserData.SealAndGetStageSeconds();
+        if (_stageCompletedReported) return;
+        _stageCompletedReported = true;
+
+        float energy = GameDataManager.Instance.ChessDynamicHardSave.EnergyValue;
+        AnalyticMgr.LevelCompleted(FinishedStageSeconds, energy, 0, 0);
+    }
+
+    /// <summary>
     /// 播放关卡完成效果
     /// </summary>
     private IEnumerator PlayCompletionEffects(int StageNumber)
@@ -295,17 +321,17 @@ public class StageHexController
 
         yield return new WaitForSeconds(0.7f);
 
-        // 结算：先取值再封存。暂停页 / 商店 / 广告期间的时长已在计时窗口中被排除
-        float duration = GameDataManager.Instance.UserData.SealAndGetStageSeconds();
+        // 时长已在「最后一词连词成功」时定格；这里只在异常情况下兜底重新取值
+        float duration = FinishedStageSeconds >= 0f
+            ? FinishedStageSeconds
+            : GameDataManager.Instance.UserData.SealAndGetStageSeconds();
         if (duration <= 0.01f)
         {
             // 不再把 start 兜底成"现在"（那必然产 0），改为交给 LevelCompleted 用词耗时兜底并打标
             Debug.LogError("关卡id:" + StageNumber + " 关卡时长异常(<=0)，将使用本局词耗时兜底");
         }
 
-        float energy = GameDataManager.Instance.ChessDynamicHardSave.EnergyValue;
-        AnalyticMgr.LevelCompleted(duration,energy,0,0);
-        
+        // level_completed 已前移到通关瞬间上报，这里不再重复上报
         GameDataManager.Instance.UserData.UpdateLevelUseTimes(StageNumber,(int)duration);
         GameDataManager.Instance.UserData.EndStageTime();
         
