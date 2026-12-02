@@ -350,13 +350,7 @@ public class ChessLearningGuide : UIWindow
                 BowlView clickedBowl = ChessGuideSystem.Instance.activeToolObject.GetComponent<BowlView>();
                 if (clickedBowl != null)
                 {
-                    // ：玩家点击后，立刻销毁该字块身上的提层组件，让它瞬间失去高亮！
-                    if (clickedBowl.GetComponent<GraphicRaycaster>() != null)
-                        Destroy(clickedBowl.GetComponent<GraphicRaycaster>());
-
-                    if (clickedBowl.GetComponent<Canvas>() != null)
-                        Destroy(clickedBowl.GetComponent<Canvas>());
-                    
+                    RestoreBowlSorting(clickedBowl);
                     // 从目标追踪列表中移除它
                     bowlViews.Remove(clickedBowl);
                     ChessGuideSystem.Instance.TargetPuzzle.Remove(clickedBowl);
@@ -402,7 +396,11 @@ public class ChessLearningGuide : UIWindow
                 if (ChessGuideSystem.Instance.activeToolObject != null)
                 {
                     BowlView clickedBowl = ChessGuideSystem.Instance.activeToolObject.GetComponent<BowlView>();
-                    if (clickedBowl != null) bowlViews.Remove(clickedBowl);
+                    if (clickedBowl != null)
+                    {
+                        RestoreSortingComponents(clickedBowl.gameObject);
+                        bowlViews.Remove(clickedBowl);
+                    }
                 }
            
                 if (bowlViews.Count > 0)
@@ -522,36 +520,47 @@ public class ChessLearningGuide : UIWindow
         // 将移动物体直接设置到目标位置
         DianShouTable.transform.position = targetBottomRight;
     }
+    
+    /// <summary>
+    /// 还原单个物体的独立层级组件
+    /// </summary>
+    private void RestoreSortingComponents(GameObject target)
+    {
+        if (target == null) return;
+
+        GraphicRaycaster gr = target.GetComponent<GraphicRaycaster>();
+        if (gr != null) Destroy(gr);
+
+        Canvas canvas = target.GetComponent<Canvas>();
+        if (canvas != null) Destroy(canvas);
+    }
+    private void RestoreBowlSorting(BowlView bowl)
+    {
+        if (bowl == null) return;
+        Canvas cv = bowl.GetComponent<Canvas>();
+        if (cv != null)
+        {
+            cv.overrideSorting = false;
+            cv.sortingLayerName = UIPanelLayer.BasePanel;
+            cv.sortingOrder = 0;
+        }
+        GraphicRaycaster gr = bowl.GetComponent<GraphicRaycaster>();
+        if (gr != null) gr.enabled = !bowl.isPlaceholder;
+    }
     private void CleanChessViews(bool keepCollectionPoint = false)
     {
-        List<ChessView> tempChessViews = new List<ChessView>(chessViews);
-        foreach (ChessView chessView in tempChessViews)
+        foreach (ChessView chessView in chessViews)
         {
-            // if (chessView.GetComponent<GraphicRaycaster>() != null)
-            //     chessView.GetComponent<GraphicRaycaster>().enabled = true;
-            //
-            // if (chessView.GetComponent<Canvas>() != null)
-            //     chessView.GetComponent<Canvas>().sortingLayerName = UIPanelLayer.BasePanel;
-            if (chessView.GetComponent<GraphicRaycaster>() != null)
-                Destroy(chessView.GetComponent<GraphicRaycaster>());
-
-            if (chessView.GetComponent<Canvas>() != null)
-                Destroy(chessView.GetComponent<Canvas>());
-
-            // Debug.Log("关闭时清理格子 " + chessView.Answer);
+            if (chessView == null) continue;
+            // 如果 SetChoose 内部改了子物体层级，这里也建议调用 chessView.SetChoose(false, UIPanelLayer.BasePanel);
+            RestoreSortingComponents(chessView.gameObject);
+            chessView.SetChoose(chessView.CurrState == TileState.Check, UIPanelLayer.BasePanel);
         }
 
         chessViews.Clear();
         foreach (BowlView bowlview in bowlViews)
         {
-           
-            if (bowlview.GetComponent<GraphicRaycaster>() != null)
-                Destroy(bowlview.GetComponent<GraphicRaycaster>());
-
-            if (bowlview.GetComponent<Canvas>() != null)
-                Destroy(bowlview.GetComponent<Canvas>());
-            
-            // Debug.Log("关闭时清理词块 " + bowlview.letter);
+            RestoreBowlSorting(bowlview);
         }
         bowlViews.Clear();
         
@@ -580,6 +589,7 @@ public class ChessLearningGuide : UIWindow
     
     private void OnCloseBtn()
     {
+        ChessBowlGrid.IsTutorialBlocking = false;
         if (_hasSavedTipTextParentPos && TipText != null && TipText.transform.parent != null)
         {
             RectTransform tipRect = TipText.transform.parent.GetComponent<RectTransform>();

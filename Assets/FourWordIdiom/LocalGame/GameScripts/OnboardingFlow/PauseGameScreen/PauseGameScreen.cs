@@ -25,6 +25,10 @@ public class PauseGameScreen : UIWindow
     [SerializeField] private Text musicText; // 音乐文本显示
     [SerializeField] private Text soundText; // 音效文本显示
     [SerializeField] private Text vibrateText; // 震动文本显示
+    [Header("大字模式设置")]
+    [SerializeField] private Toggle largeTextToggle;     // 大字模式开关
+    [SerializeField] private GameObject ltHandle;        // 大字模式开关手柄
+    [SerializeField] private Text largeTextTitle;        // "大字模式" 文本显示
     
     [Header("主暂停界面按钮")]
     [SerializeField] private Text titleText;
@@ -67,10 +71,13 @@ public class PauseGameScreen : UIWindow
         musicText.text = MultilingualManager.Instance.GetString("Music").ToUpper(); // 音乐文本
         soundText.text = MultilingualManager.Instance.GetString("Sounds").ToUpper(); // 音效文本
         vibrateText.text = MultilingualManager.Instance.GetString("Vibrate").ToUpper(); // 音效文本
+        largeTextTitle.text = MultilingualManager.Instance.GetString("Aa"); 
+        
         musicToggle.onValueChanged.AddListener(ToggleMusic); // 绑定音乐开关变更事件
         soundsToggle.onValueChanged.AddListener(ToggleSounds); // 绑定音效开关变更事件
         vibrateToggle.onValueChanged.AddListener(ToggleVibrate); // 绑定音效开关变更事件
         if (emojiToggle != null) emojiToggle.onValueChanged.AddListener(ToggleEmoji); // emoji 开关（预制体没挂节点时跳过）
+        if (largeTextToggle != null) largeTextToggle.onValueChanged.AddListener(ToggleLargeText); // 大字体开关（同上）
         
         titleText.text = MultilingualManager.Instance.GetString("Pause");
         if (_jumpBtnText != null) _jumpBtnText.text = MultilingualManager.Instance.GetString("SkipLevel");
@@ -119,11 +126,15 @@ public class PauseGameScreen : UIWindow
             emojiToggle.isOn = GameDataManager.Instance.UserData.IsEmojiOn; // 同步 emoji 开关状态
             SetToggleVisuals(emojiHandle, emojiToggle.isOn);                // 打开面板时先把手柄摆到正确位置
         }
+        if (largeTextToggle != null)
+        {
+            largeTextToggle.isOn = GameDataManager.Instance.UserData.IsLargeTextOn; // 同步大字体开关状态
+            SetToggleVisuals(ltHandle, largeTextToggle.isOn);
+        }
         
         SetToggleVisuals(muHandle, musicToggle.isOn);
         SetToggleVisuals(soHandle, soundsToggle.isOn);
         SetToggleVisuals(viHandle, vibrateToggle.isOn);
-
         // ★ 玩家点开暂停 = 随时可能被杀的存档检查点：立刻把本局进度（棋盘 / 字盘 / 词本 / 剩余时间）落盘，
         //   这样暂停后关进程再进来，能恢复到暂停那一刻。
         //   注意：这里【不能】把 IsPausedOrFailed 置 true —— 那个标记代表「在失败界面强退」，
@@ -250,6 +261,15 @@ public class PauseGameScreen : UIWindow
         
         // 通知局内棋盘/字块实时切换 emoji 与文字显示
         EventDispatcher.instance.TriggerEmojiStateChanged(isOn);
+    }
+    
+    private void ToggleLargeText(bool isOn)
+    {
+        GameDataManager.Instance.UserData.IsLargeTextOn = isOn; // 保存状态到存档
+        UpdateToggleVisuals(ltHandle, isOn);
+        AudioManager.Instance.TriggerVibration(40, 50);
+        
+        EventDispatcher.instance.TriggerLargeTextStateChanged(isOn); 
     }
     
     private void UpdateToggleVisuals(GameObject handle, bool isOn, float time = 0.2f)

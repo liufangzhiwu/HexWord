@@ -17,6 +17,7 @@ public class ZenPathData
     public int Id;
     public string NameKey;
     public ZenPathState State;
+    public bool ShowLockIcon; // 是否需要显示🔒代替名字
 }
 
 public class OverallRankingNames : UIWindow // 假设 UIWindow 是你的基类
@@ -92,7 +93,7 @@ public class OverallRankingNames : UIWindow // 假设 UIWindow 是你的基类
         foreach (var realm in realmList)
         {
             ZenPathState state = ZenPathState.Locked;
-            
+            bool showLock = false;
             if (realm.Level < currentLevel) 
             {
                 state = ZenPathState.Completed; // 等级比我低，已完成
@@ -104,13 +105,15 @@ public class OverallRankingNames : UIWindow // 假设 UIWindow 是你的基类
             else 
             {
                 state = ZenPathState.Locked;    // 等级比我高，未解锁
+                showLock = true; 
             }
 
             realData.Add(new ZenPathData 
             { 
                 Id = realm.Level, 
                 NameKey = realm.NameKey, // 传入配置表里的 ZL01 等字段
-                State = state 
+                State = state ,
+                ShowLockIcon = showLock
             });
         }
 

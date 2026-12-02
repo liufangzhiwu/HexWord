@@ -107,7 +107,7 @@ public class LevelWordDetail : UIWindow
     {
         wordBookBtn.gameObject.SetActive(GameDataManager.Instance.UserData.isShowVocabulary);
     }
-
+    
     private void ShowWordVocabulary()
     {
         // if (GameDataManager.Instance.UserData.levelMode == 1)
@@ -121,6 +121,20 @@ public class LevelWordDetail : UIWindow
 
     private void ShowVocabularyWords()
     {
+        words.Clear();
+        if (GameDataManager.Instance.UserData.levelMode == 2)
+        {
+            // 检查我们刚才在 LevelWordScreen 中看的是哪一关
+            int targetStage = LevelWordScreen.LastGeneratedStage;
+
+            // 重要：如果 targetStage 大于0，且不是当前玩家正在挑战的这一关，说明玩家在看历史关卡
+            if (targetStage > 0 && targetStage != ChessStageController.Instance.CurrStageInfo.StageNumber)
+            {
+                words.AddRange(LevelWordScreen.LastGeneratedWords);
+                return; // 数据灌入完毕，直接返回，阻断下方逻辑
+            }
+        }
+
         List<string> wordsss = GameDataManager.Instance.UserData.GetWordVocabulary().LevelWords;
         Debug.Log("是否有值" + JsonConvert.SerializeObject(wordsss));
         // 与关内熟语列表同序（按字数升序），保证点击卡片翻页定位正确
@@ -231,8 +245,9 @@ public class LevelWordDetail : UIWindow
     protected override void OnDisable()
     {
         words.Clear();
-        base.OnDisable();
+      
         // EventDispatcher.OnWordVocabularyStatus -= UpdateWordVocabularyStatus;
+        LevelWordScreen.LastGeneratedStage = -1;
         StageHexController.Instance.IsEnterPuzzle = false;
     }
 

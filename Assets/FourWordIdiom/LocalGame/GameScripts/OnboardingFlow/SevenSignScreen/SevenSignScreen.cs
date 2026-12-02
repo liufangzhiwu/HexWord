@@ -344,7 +344,8 @@ public class SevenSignScreen : UIWindow
 
     public override void Close()
     {
-        base.Close();
+        // base.Close();
+       base.CloseImmediately();
     }
 
     public override void OnHideAnimationEnd()

@@ -225,7 +225,7 @@ public partial class ChessPlayArea
             pupaObj.transform.localScale = Vector3.one; 
         }
         // ==========================================
-        // 🌟 金币收集栏：记录原坐标，并瞬间移动到屏幕外
+        // 金币收集栏：记录原坐标，并瞬间移动到屏幕外
         // ==========================================
         if (ColdTable != null)
         {
@@ -1500,7 +1500,7 @@ public partial class ChessPlayArea
     }
 
     #region 填词成功局内鼓励
-
+    
     [Header("局内鼓励反馈 (Praise) 状态管理")]
     // 独立的预制体缓存池：Key 为预制体名称，Value 为实例化的 GameObject
     private readonly Dictionary<string, GameObject> _praiseCachePool = new Dictionary<string, GameObject>();
@@ -1743,17 +1743,37 @@ public partial class ChessPlayArea
             _praiseDisplayRoutine = null;
         }
        
+    }/// <summary>
+    /// 根据 IQ 图标样式获取对应的音效名
+    /// </summary>
+    private string GetIQSoundEffectName(string iconStyle)
+    {
+        switch (iconStyle)
+        {
+            case "IQ01": // 单拇指
+                return "EncourageCombo1";
+            case "IQ02": // 双拇指
+                return "EncourageCombo2";
+            case "IQ03": // 鼓掌
+                return "EncourageCombo3";
+            case "IQ04": // 博士鼓掌（若 IQ04 与 IQ05 均为博士图标，直接合并分支共用）
+            case "IQ05":
+                return "EncourageCombo4";
+            default:
+                return "HandGestureBanner"; // 异常兜底音效
+        }
     }
     
     /// <summary>
     /// 从池子中获取或加载预制体 (通用封装)
     /// </summary>
-    private GameObject GetFromPraisePool(string prefabName)
+    private GameObject GetFromPraisePool(string prefabName, bool activeImmediately = true)
     {
         if (_praiseCachePool.TryGetValue(prefabName, out GameObject obj) && obj != null)
         {
-            obj.SetActive(true);
-            RestartParticles(obj);   // 池实例上次可能停在播到一半，取用时强制从头播
+            obj.SetActive(activeImmediately);
+            // 池实例上次可能停在播到一半，取用时强制从头播（仅在立即激活时重启，延迟激活由调用方自行处理）
+            if (activeImmediately) RestartParticles(obj);
             return obj;
         }
 
@@ -1761,6 +1781,7 @@ public partial class ChessPlayArea
         if (prefab != null)
         {
             obj = Instantiate(prefab, this.transform);
+            obj.SetActive(activeImmediately);
             _praiseCachePool[prefabName] = obj;
             RestartParticles(obj);   // 首次实例化同样统一走一次，避免 Play On Awake 与代码播放撞车
             return obj;
@@ -1894,6 +1915,168 @@ public partial class ChessPlayArea
             cg.alpha = 1f; // 恢复透明度，以备下一次从对象池中拿出来用
         });
         yield return seq.WaitForCompletion();
+    }
+    
+    /// <summary>
+    /// 对外接口：触发局内 IQ 图标激励 UI 动效
+    /// </summary>
+    public void ShowIQIncentiveUI(IQTriggerResult result)
+    {
+        if (!gameObject.activeInHierarchy)
+        {
+            Debug.LogWarning($"[IQ激励跳过] ChessPlayArea 未激活，跳过展示 IQID:{result.IQID}");
+            return;
+        }
+        
+        // IQ 激励优先级整体高于普通局内反馈 (我们将 IQ 的等效优先级映射为负数 -100 + Priority，确保一定能抢占普通反馈)
+        int mappedPriority = -100 + result.Priority;
+
+        if (_isPraiseShowing)
+        {
+            if (mappedPriority <= _currentActivePriority)
+            {
+                Debug.Log($"<color=#00FF00>[IQ激励抢占] 触发 IQID:{result.IQID}，打断当前正在展示的反馈！</color>");
+                InterruptCurrentPraiseUI();
+            }
+            else
+            {
+                Debug.Log($"<color=#FFA500>[IQ激励忽略] 当前正在播放更高优先级反馈({_currentActivePriority})，忽略 IQID:{result.IQID}</color>");
+                return;
+            }
+        }
+
+        _isPraiseShowing = true;
+        _currentActivePriority = mappedPriority;
+        _praiseDisplayRoutine = StartCoroutine(PlayIQIncentiveUISequence(result));
+    }
+
+  /// <summary>
+    /// 播放一体化 IQ 预制体动效（图标 + 美术字贴图）
+    /// </summary>
+    private IEnumerator PlayIQIncentiveUISequence(IQTriggerResult result)
+    {
+        yield return new WaitForSeconds(0.1f);
+
+        // 1. 获取棋盘中心偏上的世界坐标并转换为当前面板的局部坐标
+        Vector3 targetLocalPos = Vector3.zero;
+        if (CurrentIQTargetPos.HasValue)
+        {
+            targetLocalPos = CurrentIQTargetPos.Value;
+            targetLocalPos.z = 0f;
+            CurrentIQTargetPos = null; // 消费后立刻清空
+        }
+        else
+        {
+            // 兜底坐标：如果异常，回到居中偏上
+            RectTransform gridRect = chessboardGrid.GetComponent<RectTransform>();
+            Vector3[] corners = new Vector3[4];
+            gridRect.GetWorldCorners(corners);
+            Vector3 centerWorld = (corners[0] + corners[3]) / 2f;
+            targetLocalPos = transform.InverseTransformPoint(centerWorld);
+            targetLocalPos.z = 0f;
+            targetLocalPos.y += 55f;
+        }
+        // 2. 加载对应的预制体（如 "UIEffect_IQ04"）
+        string prefabName = $"UIEffect_{result.IconStyle}";
+        GameObject iqPrefabObj = GetFromPraisePool(prefabName, false);
+        if (iqPrefabObj == null)
+        {
+            // 兜底直接按 IQ01 ~ IQ05 加载
+            iqPrefabObj = GetFromPraisePool(result.IconStyle, false);
+        }
+
+        if (iqPrefabObj == null)
+        {
+            Debug.LogError($"🚨 [IQ激励] 加载预制体失败: {prefabName}");
+            _isPraiseShowing = false;
+            _currentActivePriority = int.MaxValue;
+            _praiseDisplayRoutine = null;
+            yield break;
+        }
+
+        try
+        {
+            iqPrefabObj.transform.DOKill(true);
+            iqPrefabObj.transform.localPosition = targetLocalPos;
+            iqPrefabObj.transform.SetAsLastSibling(); // 置于最顶层
+            if (iqPrefabObj.transform.localScale.sqrMagnitude < 0.001f)
+            {
+                iqPrefabObj.transform.localScale = Vector3.one;
+            }
+            // 3. 替换美术字切图 (根据截图，层级路径为 "Text/Text01")
+            Transform text01Trans = iqPrefabObj.transform.Find("Text/Text01");
+            if (text01Trans == null)
+            {
+                // 容错搜索根目录下的所有子节点
+                text01Trans = iqPrefabObj.transform.GetComponentsInChildren<Transform>(true)
+                    .FirstOrDefault(t => t.name == "Text01");
+            }
+
+            if (text01Trans != null)
+            {
+                // 从图集中获取本次命中的美术字切图 (如 Artistic01 ~ Artistic10)
+                // 💡 若你的美术字切图在专门的图集（如 "ArtisticAtlas" 或 "useritems"），替换图集名即可
+                Sprite artSprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas(result.ArtisticKey);
+                if (artSprite == null)
+                {
+                    artSprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas(result.ArtisticKey);
+                }
+
+                if (artSprite != null)
+                {
+                    // 兼容 SpriteRenderer (截图所示) 与 UGUI Image
+                    if (text01Trans.TryGetComponent<SpriteRenderer>(out var sr))
+                    {
+                        sr.sprite = artSprite;
+                    }
+                    else if (text01Trans.TryGetComponent<Image>(out var img))
+                    {
+                        img.sprite = artSprite;
+                        img.SetNativeSize();
+                    }
+                }
+                else
+                {
+                    Debug.LogWarning($"⚠️ [IQ激励] 未找到美术字切图: {result.ArtisticKey}");
+                }
+            }
+            foreach (var sr in iqPrefabObj.GetComponentsInChildren<SpriteRenderer>(true))
+            {
+                sr.sortingLayerName = UIPanelLayer.TipsPanel;
+                if (sr.sortingOrder < 20) sr.sortingOrder = 20;
+            }
+            foreach (var psr in iqPrefabObj.GetComponentsInChildren<ParticleSystemRenderer>(true))
+            {
+                psr.sortingLayerName = UIPanelLayer.TipsPanel;
+                if (psr.sortingOrder < 20) psr.sortingOrder = 20;
+            }
+            
+            string sfxName = GetIQSoundEffectName(result.IconStyle);
+            Debug.LogError($"播放音效{sfxName}");
+            if (!string.IsNullOrEmpty(sfxName))
+            {
+                // 参数 0, 1 用于对齐你项目中其他 PlaySoundEffect 的调用传参
+                AudioManager.Instance.PlaySoundEffect(sfxName, 0, 1); 
+            }
+            iqPrefabObj.SetActive(true);
+            // 6. 重置 Animator 到第 0 帧，防止池化复用停在最后一帧透明状态
+            var anim = iqPrefabObj.GetComponentInChildren<Animator>(true);
+            if (anim != null)
+            {
+                anim.Rebind();
+                anim.Update(0f);
+            }
+            // 严格对齐时间轴：从出现到完全消失的总时长约为 1.45s (0.1+0.15+1+0.05+0.15)
+            // 加上 0.1s 的安全冗余，等待 1.55 秒后回收进对象池
+            yield return new WaitForSeconds(1.55f);
+        }
+        finally
+        {
+            if (iqPrefabObj != null) iqPrefabObj.SetActive(false);
+            _isPraiseShowing = false;
+            _currentActivePriority = int.MaxValue;
+            _praiseDisplayRoutine = null;
+        }
     }
     #endregion
 

@@ -8,7 +8,7 @@ using UnityEngine.UI;
 public class ChessBowlGrid : MonoBehaviour
 {
     [SerializeField] private GameObject PuzzleItemObj; // 预制体
-    private ObjectPool LetterTilePool;
+    public ObjectPool LetterTilePool { get; private set; }
     // 🌟 专门用来存放飞行幻影的对象池
     public ObjectPool PhantomPool { get; private set; }
     private ChessStageProgressData CurrStageData
@@ -19,7 +19,7 @@ public class ChessBowlGrid : MonoBehaviour
     public ChessPlayArea GamePlayArea { get; private set; }
 
     [SerializeField] public List<BowlView> GridList = new(); // 存放词语的字块堆
-    
+    public PuzzleReorganizeManager ReorganizeManager { get; private set; }
     public static bool IsTutorialBlocking = false; // 🌟 引导拦截闸门
 
     public void Initialize(ChessPlayArea play)
@@ -32,6 +32,8 @@ public class ChessBowlGrid : MonoBehaviour
         LetterTilePool = new ObjectPool(PuzzleItemObj.gameObject, transform, 3, PoolBehaviour.CanvasGroup);
         PhantomPool = new ObjectPool(PuzzleItemObj.gameObject, ObjectPool.CreatePoolContainer(transform.parent.parent, "PhantomPool"), 5, PoolBehaviour.CanvasGroup);
         GamePlayArea = play;
+        
+        ReorganizeManager = GetComponent<PuzzleReorganizeManager>();
     }
 
     public void CreatePuzzle()
@@ -62,6 +64,14 @@ public class ChessBowlGrid : MonoBehaviour
             view.OnClickHandler += OnPuzzleSelected;
             GridList.Add(view);
         }
+        yield return null;
+        // 如果等待期间界面已经关闭，则停止刷新。
+        if (!isActiveAndEnabled)
+            yield break;
+        Canvas.ForceUpdateCanvases();
+        LayoutRebuilder.ForceRebuildLayoutImmediate(GetComponent<RectTransform>());
+        bool isLargeTextOn = GameDataManager.Instance.UserData.IsLargeTextOn;
+        OnLargeTextStateChanged(isLargeTextOn);
     }
 
     /// <summary>
@@ -96,6 +106,7 @@ public class ChessBowlGrid : MonoBehaviour
                 archiveBowl.status = 0;
                 BowlView view = LetterTilePool.GetObject<BowlView>();
                 view.Setup(archiveBowl, this);
+                view.ApplyFontSize(GameDataManager.Instance.UserData.IsLargeTextOn); // 补充这一行
                 view.OnClickHandler -= OnPuzzleSelected;
                 view.OnClickHandler += OnPuzzleSelected;
                 GridList.Add(view);
@@ -111,13 +122,14 @@ public class ChessBowlGrid : MonoBehaviour
             {
                 hit.bowl.status = 2;
                 hit.bowl.count = 0;
-                if (hit.GetComponent<Canvas>() != null)
-                {
-                    Destroy(hit.GetComponent<GraphicRaycaster>());
-                    Destroy(hit.GetComponent<Canvas>());
-                }
-                GridList.Remove(hit);
-                LetterTilePool.ReturnObjectToPool(hit.GetComponent<PoolObject>());
+                hit.TurnIntoPlaceholder();
+            //     if (hit.GetComponent<Canvas>() != null)
+            //     {
+            //         Destroy(hit.GetComponent<GraphicRaycaster>());
+            //         Destroy(hit.GetComponent<Canvas>());
+            //     }
+            //     GridList.Remove(hit);
+            //     LetterTilePool.ReturnObjectToPool(hit.GetComponent<PoolObject>());
             }
             else if (hit != null)
             {
@@ -174,9 +186,25 @@ public class ChessBowlGrid : MonoBehaviour
         PhantomPool?.ReturnAllObjectsToPool();
         IsTutorialBlocking = false;
     }
+    
+    private void OnEnable()
+    {
+        EventDispatcher.instance.OnLargeTextStateChanged += OnLargeTextStateChanged;
+    }
+    
     private void OnDisable()
     {
+        EventDispatcher.instance.OnLargeTextStateChanged -= OnLargeTextStateChanged;
         // 🌟 修复点 2：隐藏界面时必定开闸！
         IsTutorialBlocking = false;
+    }
+    
+    private void OnLargeTextStateChanged(bool isLargeTextOn)
+    {
+        foreach (var bowl in GridList)
+        {
+            if (bowl != null)
+                bowl.ApplyFontSize(isLargeTextOn);
+        }
     }
 }

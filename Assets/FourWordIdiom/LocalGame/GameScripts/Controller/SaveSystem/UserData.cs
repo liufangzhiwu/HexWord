@@ -119,6 +119,8 @@ public class UserData
     public bool IsAutoPush =false;    // 自动提醒是否开启
     // 同步自 WT 1.9.8（emoji 开关）
     public bool IsEmojiOn = true;      // emoji开关
+    // 同步自 WT 1.9.9（大字体开关）
+    public bool IsLargeTextOn = false; // 大字体开关
     public bool HasUnclaimedUpdateJoin;       // 是否升级版本
     public string LanguageCode; // 当前语言代码
     public bool IsAgreePrivacy; // 同意用户隐私协议
@@ -490,6 +492,7 @@ public class UserData
         abilityGateState = AbilityTierManager.GateStateNone;
         abilityFailCount = 0;
 
+        IsLargeTextOn = false;
         // 游戏进度
         TutorialProgress = 0;
         ChessTutorialProgress = new Dictionary<int, bool>
@@ -713,6 +716,7 @@ public class UserData
         hasUsedGoldRevive = user.hasUsedGoldRevive;
         // 同步自 WT 1.9.8（其余设置项 HexWord 侧已在上方拷贝）
         IsEmojiOn = user.IsEmojiOn;
+        IsLargeTextOn = user.IsLargeTextOn; // 同步自 WT 1.9.9（大字体开关）
         GoldLeaf=user.GoldLeaf;
         
         ThemeSaveItems=user.ThemeSaveItems.Count<=0?new List<ThemeSaveItem>{

@@ -50,6 +50,16 @@ public class ChessboardGrid : MonoBehaviour
     [HideInInspector] public bool hasPlayedComboSoundThisChain = false;
     // 🌟 新增：全局输入阻断锁（当协程、道具动画播放时，绝对禁止玩家物理交互）
     [HideInInspector] public bool IsBlockInput = false;
+    // ================= 🌟 新增：IQ 激励状态追踪字段 (放入 ChessboardGrid.cs) =================
+    // 记录玩家主动点击切换光标后锁定的目标词组集合（用于 ID 7）
+    private readonly HashSet<string> _manualSwitchedPhrases = new HashSet<string>();
+    // 记录曾经填错过、且被玩家手动撤回过错字的词组集合（用于 ID 8，中间答对其他词时清空）
+    private readonly HashSet<string> _withdrawnErrorPhrases = new HashSet<string>();
+    // 记录当前词组在填入前是否发生过报错（辅助 ID 8 判定）
+    private readonly HashSet<string> _phrasesThatHadError = new HashSet<string>();
+
+    // 当前这步操作是否是使用道具触发的
+    private bool _isCurrentMoveFromTool = false;
     
     [HideInInspector] public string currentFailingPhrase = "";      // 当前正在连续答错的成语
     [HideInInspector] public int currentPhraseConsecutiveErrors = 0; // 该成语的连续答错次数
@@ -77,192 +87,13 @@ public class ChessboardGrid : MonoBehaviour
     }
 
     #region 词语操作
-
-    /// <summary>
-    /// 直接完成选中的成语, 道具操作
-    /// </summary>
-    public IEnumerator CompletedPhrase2()
-    {
-        Dictionary<Chesspiece, List<PhraseGroup>> friendGroups = new();
-        HashSet<string> handledIds = new HashSet<string>();
-        HashSet<string> previouslyCompletedIds = new HashSet<string>();
-        var targetGroup = GetChessGroups(selecteTile.Row, selecteTile.Col)
-            .Where(g => !g.chesspieces.Any(p => 
-                GridList.TryGetValue((p.row, p.col), out var v) && v.chesspiece.hasIce))
-            .OrderByDescending(g => g.direction) // 1 优先
-            .FirstOrDefault(); // 只取一
-
-        if (targetGroup == null)
-        {
-            MessageSystem.Instance.ShowTip("该成语被冰块冻住了，请先破冰！");
-            GameDataManager.Instance.UserData.UpdateTool(LimitRewordType.AutoComplete, 1, "冰块拦截退还");
-            GamePlayArea.InitToolUI();
-            yield break; // 彻底斩断后续逻辑
-        }
-        if (targetGroup.chesspieces.All(p => GridList.TryGetValue((p.row, p.col), out var v) && v.CurrState == TileState.Success))
-        {
-            previouslyCompletedIds.Add(targetGroup.id);
-        }
-        for (int i = 0; i < targetGroup.chesspieces.Count; i++)
-        {
-            var piece = targetGroup.chesspieces[i];
-            var fGroups = GetChessGroups(piece.row, piece.col).ToList();
-            
-            // 存入交叉字典
-            friendGroups.TryAdd(piece, fGroups);
-
-            foreach (var fg in fGroups)
-            {
-                if (fg.chesspieces.All(p => GridList.TryGetValue((p.row, p.col), out var v) && v.CurrState == TileState.Success))
-                {
-                    previouslyCompletedIds.Add(fg.id);
-                }
-            }
-        }
-        // ==========================================
-        // 🔥 新增：收集目标词组的所有格子，准备跳跃！
-        // ==========================================
-        List<ChessView> jumpTargets = new List<ChessView>();
-        foreach (var p in targetGroup.chesspieces)
-        {
-            if (GridList.TryGetValue((p.row, p.col), out ChessView v))
-                jumpTargets.Add(v);
-        }
-        bool isJumping = true;
-        // 屏蔽点击，呼叫 UI 播放跳跃光效
-        EventDispatcher.instance.TriggerChangeTopRaycast(false);
-        GamePlayArea.PlayAutoCompleteJumpEffect(jumpTargets, () => {
-            isJumping = false; // 跳跃结束，放行协程
-        });
-        yield return new WaitUntil(() => !isJumping);
-        
-        // ==========================================
-        
-        selectedPuzzle.Clear();
-        List<ChessView> mainGroupViews = new List<ChessView>();
-        
-        for (int i = 0; i < targetGroup?.chesspieces.Count; i++)
-        {
-            var piece = targetGroup.chesspieces[i];
-            if (GridList.TryGetValue((piece.row, piece.col), out ChessView view2))
-            {
-                if (view2.CurrState != TileState.Success)
-                {
-                    if (view2.chesspiece?.bowl != null)
-                    {
-                        GamePlayArea.puzzleTileTable.OnNotifyResult(view2.chesspiece.bowl, 0);
-                        view2.chesspiece.bowl = null;
-                    }
-                    else if (view2.CurrState == TileState.Fill || view2.CurrState == TileState.Error)
-                    {
-                        GamePlayArea.puzzleTileTable.OnNotifyResult(new Bowl { letter = view2.chesspiece?.letter }, 0);
-                    }
-
-                    if (view2.CurrState != TileState.Default)
-                    {
-                        // Bowl rb = GamePlayArea.puzzleTileTable.CleanBowlView(view2.chesspiece);
-                        BowlView targetBowlView = GamePlayArea.puzzleTileTable.GridList.FirstOrDefault(b => b.letter == view2.chesspiece.letter);
-                        if (targetBowlView != null) 
-                        {
-                            Bowl rb = targetBowlView.bowl;
-                            view2.chesspiece!.bowl = rb;
-                        
-                            // 🌟 第一步：发 1，模拟扣除一个库存 (count--)
-                            GamePlayArea.puzzleTileTable.OnNotifyResult(rb, 1);
-                            // 🌟 第二步：发 2，彻底销毁 (如果 count <= 0)
-                            GamePlayArea.puzzleTileTable.OnNotifyResult(rb, 2);
-                        }
-                    }
-
-                    if (view2.CurrState is not TileState.Default and not TileState.Success)
-                        GamePlayArea.AddCompleteCount(view2);
-                    
-                    if (view2.chesspiece?.bowl != null)
-                    {
-                        view2._isGoldLeaf=view2.chesspiece.bowl.isGoldLeaf;
-                    }
-
-                    view2.SetTileState(TileState.Success, false);
-                }
-                if (view2.chesspiece != null && view2.chesspiece.hasLeaf)
-                {
-                    view2.isPendingLeafFlight = true;
-                    view2.chesspiece.hasLeaf = false; // 瞬间解绑，防重刷
-                    ChessStageController.Instance.CurrStageData.CollectedLeaves++;
-                }
-                mainGroupViews.Add(view2);
-                selectedPuzzle.Append(view2.chesspiece?.letter);
-            }
-
-            handledIds.Add(targetGroup.id);
-        }
-        List<List<ChessView>> correctGroups = new List<List<ChessView>>();
-        List<List<ChessView>> errorGroups = new List<List<ChessView>>(); // 道具不会出错，留空备用
-        if (!previouslyCompletedIds.Contains(targetGroup.id))
-        {
-            // checkGroup.Add(mainGroupViews); 
-            correctGroups.Add(mainGroupViews);
-            // GamePlayArea.AddFoundPuzzle(selectedPuzzle.ToString());
-        }
-        // 处理组内其他词的相关词组
-        foreach (var kvp in friendGroups)
-        {
-            // 循环检查朋友在其组内是错误的
-            // 此处如何跳过selecteTile所关联的组， 因为上面已经处理了
-            foreach (PhraseGroup group in kvp.Value)
-            {
-                if (handledIds.Contains(group.id)) continue;
-                if (previouslyCompletedIds.Contains(group.id)) continue;
-                // 是否都正确，正确就设置素材success,
-                bool groupSuccess = group.chesspieces.All(p =>
-                    GridList.TryGetValue((p.row, p.col), out ChessView v) && v.Correct);
-                bool hasIceInFriendGroup = group.chesspieces.Any(p => 
-                    GridList.TryGetValue((p.row, p.col), out ChessView v) && v.chesspiece.hasIce);
-                if (!groupSuccess || hasIceInFriendGroup) // 最高优先级
-                {
-                    continue;
-                }
-                selectedPuzzle.Clear();
-                List<ChessView> friendViews = new List<ChessView>();
-              
-                group.chesspieces.ForEach(g =>
-                {
-                    if (GridList.TryGetValue((g.row, g.col), out ChessView v))
-                    {
-                        if (v.CurrState != TileState.Success)
-                        {
-                            if (v.chesspiece.bowl != null)
-                            {
-                                GamePlayArea.puzzleTileTable.OnNotifyResult(v.chesspiece.bowl, 2);
-                            }
-                            v.SetTileState(TileState.Success, false);
-                        }
-                        
-                        if (v.chesspiece.hasLeaf)
-                        {
-                            v.isPendingLeafFlight = true;
-                            v.chesspiece.hasLeaf = false;
-                            ChessStageController.Instance.CurrStageData.CollectedLeaves++;
-                        }
-                        friendViews.Add(v); 
-                    }
-                    selectedPuzzle.Append(g.letter);
-                });
-                // checkGroup.Add(friendViews);
-                correctGroups.Add(friendViews);
-                // GamePlayArea.AddFoundPuzzle(selectedPuzzle.ToString());
-                handledIds.Add(group.id);
-            }
-        }
-        yield return PlayGroupSuccessSequence(correctGroups, errorGroups);
-        EventDispatcher.instance.TriggerChangeTopRaycast(true);
-        // SearchNextTile();
-    }
+    
     /// <summary>
     /// 直接完成选中的成语 (直接物理填入 + 5秒扫光 + 完美交叉判定)
     /// </summary>
     public IEnumerator CompletedPhrase()
     {
+        _isCurrentMoveFromTool = true;
         // ========================================================================
         // 步骤一：提取关卡所有成语词组并检索当前盘面的实时空格数与冰块状态
         // ========================================================================
@@ -391,6 +222,7 @@ public class ChessboardGrid : MonoBehaviour
                     {
                         GamePlayArea.AddCompleteCount(targetTile);
                     }
+                    ChessStageController.Instance.MarkTileAssistedByTool(targetTile.chesspiece.row, targetTile.chesspiece.col);
                     // 3. 设为成功并处理树叶
                     targetTile.SetTileState(TileState.Success, false);
                     // if (targetTile.chesspiece != null && targetTile.chesspiece.hasLeaf)
@@ -480,6 +312,7 @@ public class ChessboardGrid : MonoBehaviour
             if (fallbackGroupRank.Count == 0)
             {
                 MessageSystem.Instance.ShowTip("全盘已全部解答完毕，无符合要求的词组！");
+                _isCurrentMoveFromTool = false;
                 yield break;
             }
 
@@ -488,6 +321,7 @@ public class ChessboardGrid : MonoBehaviour
                 MessageSystem.Instance.ShowTip("其余成语均被冰块冻住了，请先破冰！");
                 GameDataManager.Instance.UserData.UpdateTool(LimitRewordType.AutoComplete, 1, "冰块拦截退还");
                 GamePlayArea.InitToolUI();
+                _isCurrentMoveFromTool = false;
                 yield break; 
             }
 
@@ -566,8 +400,11 @@ public class ChessboardGrid : MonoBehaviour
                         }
 
                         if (view2.CurrState is not TileState.Default and not TileState.Success)
+                        {
                             GamePlayArea.AddCompleteCount(view2);
-
+                            ChessStageController.Instance.MarkTileAssistedByTool(view2.chesspiece.row, view2.chesspiece.col);
+                        }
+                        
                         if (view2.chesspiece?.bowl != null)
                         {
                             view2._isGoldLeaf = view2.chesspiece.bowl.isGoldLeaf;
@@ -644,6 +481,7 @@ public class ChessboardGrid : MonoBehaviour
             EventDispatcher.instance.TriggerChangeTopRaycast(true);
             IsBlockInput = false;
         }
+        _isCurrentMoveFromTool = false;
     }
     /// <summary>
     /// 是否已经提示过
@@ -662,6 +500,16 @@ public class ChessboardGrid : MonoBehaviour
         // 0. 解锁被点格子
         if (data.CurrState == TileState.Fill || data.CurrState == TileState.Error)
         {
+            // 获取该格子所属的词组，如果该词组之前报过错，或者当前格本身并非正确答案，标记为已主动撤回错字
+            foreach (var g in GetChessGroups(data.Row, data.Col))
+            {
+                string phraseStr = string.Join("", g.chesspieces.Select(p => p.letter));
+                if (_phrasesThatHadError.Contains(phraseStr) || !data.Correct)
+                {
+                    _withdrawnErrorPhrases.Add(phraseStr);
+                }
+            }
+            
             Bowl dummyBowl = data.chesspiece.bowl ?? new Bowl { letter = data.chesspiece.letter };
             GamePlayArea.puzzleTileTable.OnNotifyResult(dummyBowl, 0);
             data.chesspiece.bowl = null;
@@ -671,8 +519,18 @@ public class ChessboardGrid : MonoBehaviour
             GamePlayArea.puzzleTileTable.OnNotifyResult(data.chesspiece.bowl, 0);
             data.chesspiece.bowl = null;
         }
-        UpdateDirectionOnManualClick(data);
+        // 检测玩家是否主动切换了光标位置 (辅助 ID 7)
+        if (selecteTile != data)
+        {
+            _manualSwitchedPhrases.Clear();
+            foreach (var g in GetChessGroups(data.Row, data.Col))
+            {
+                string phraseStr = string.Join("", g.chesspieces.Select(p => p.letter));
+                _manualSwitchedPhrases.Add(phraseStr);
+            }
+        }
         
+        UpdateDirectionOnManualClick(data);
         GamePlayArea.HandleGamePlayCall(data.gameObject, "ClickChess"); // 设置字块事件
         SetCheckView(data);
         CheckChessGroupState(data);
@@ -878,6 +736,15 @@ public class ChessboardGrid : MonoBehaviour
         }
         if (view != null)
         {
+            // 玩家通过点击下方已灰掉的字块主动撤回 (辅助 ID 8)
+            foreach (var g in GetChessGroups(view.Row, view.Col))
+            {
+                string phraseStr = string.Join("", g.chesspieces.Select(p => p.letter));
+                if (_phrasesThatHadError.Contains(phraseStr) || !view.Correct)
+                {
+                    _withdrawnErrorPhrases.Add(phraseStr);
+                }
+            }
             // 填入的旧词恢复正常
             view.chesspiece.bowl = null;
             SetCheckView(view);
@@ -989,6 +856,8 @@ public class ChessboardGrid : MonoBehaviour
                        // selectedPuzzle.Append(v.Answer);
                     });
                 errorGroups.Add(chessViews);
+                string errPhrase = string.Join("", phraseGroup.chesspieces.Select(p => p.letter));
+                _phrasesThatHadError.Add(errPhrase);
             }
         }
         if (hasErrorInThisMove)
@@ -1070,22 +939,42 @@ public class ChessboardGrid : MonoBehaviour
         const float padding = 15f;
         
         List<int> groupActualScores = new List<int>();
-        
+        // 预先检查本次消除是否震碎了棋盘上的任何冰块 (用于 ID 6)
+        bool anyIceBrokenThisMove = GridList.Values.Any(v => v.iceLogicBroken) || _pendingDeadlockGroup != null;
         // ========================================================================
         // 🟢 【时序净化核心】：在没有任何格子状态被篡改前，第一帧先发加分、先起飞树叶！
         // ========================================================================
         foreach (var viewsInGroup in correctGroups)
         {
             StringBuilder sb = new StringBuilder();
+            bool groupCollectedLeaf = false;
+            bool groupHadFlowerCover = false;
             foreach (var view in viewsInGroup)
             {
                 sb.Append(view.Answer);
+                // 检测 ID 1：该词中是否有花骨朵遮住 (PreBreakFlowerLogic 刚刚将其标记为 flowerLogicBroken)
+                if (view.flowerLogicBroken || (view.chesspiece != null && view.chesspiece.hasFlower))
+                {
+                    groupHadFlowerCover = true;
+                }
+                // 检测 ID 5：本次答对该词是否伴随收集到树叶
                 if (view.isPendingLeafFlight)
                 {
+                    groupCollectedLeaf = true;
                     GamePlayArea.PlayLeafFlyToCollectionPoint(view.transform);
                     view.isPendingLeafFlight = false; // 飞完复位清空
                 }
             }
+            string completedWord = sb.ToString();
+            // 检测 ID 7 & ID 8
+            bool isManualSwitchSolve = _manualSwitchedPhrases.Contains(completedWord);
+            bool isWithdrawErrorSolve = _withdrawnErrorPhrases.Contains(completedWord);
+
+            // 只要答对了任何词，根据 ID 8 规则“中间没有答对其他成语”，清理历史撤回集合与切光标集合
+            _manualSwitchedPhrases.Remove(completedWord);
+            _withdrawnErrorPhrases.Clear(); 
+            _phrasesThatHadError.Remove(completedWord);
+            
             // 1. 🎯 【补齐加分漏判】：计算本次消除应得的纯正禅意分与连击加成
             int baseScore = ChessStageController.Instance.GetBaseScore();
             int comboBonus = ChessStageController.Instance.GetComboScoreReward(ChessStageController.Instance.PuzzleComboCount);
@@ -1100,11 +989,21 @@ public class ChessboardGrid : MonoBehaviour
                 bool hasNeighbor = (groupDirection == 1) ? GridList.ContainsKey((v.Row, v.Col + 1)) : GridList.ContainsKey((v.Row + 1, v.Col));
                 if (!hasNeighbor) { bestScoreOriginView = v; break; }
             }
-
+            GamePlayArea.CurrentIQTargetPos = CalculateIQTargetPosition(viewsInGroup);
             // 3. 🎯 爆发加分机制：设置指定起飞坐标，发射向右上角的黄色飞行动画与老虎机滚动！
             GamePlayArea.ScoreFlyPos = bestScoreOriginView.transform.position;
             // ChessStageController.Instance.CurrentTotalScore += scoreDiff; // 物理加分数据沉淀
-            GamePlayArea.AddFoundPuzzle(sb.ToString()); // 触发总加分事件
+            // GamePlayArea.AddFoundPuzzle(sb.ToString()); // 触发总加分事件
+            GamePlayArea.AddFoundPuzzle(
+                puzzle: completedWord,
+                timeSpent: 0f,
+                isFromTool: _isCurrentMoveFromTool,
+                hadFlower: groupHadFlowerCover,
+                collectedLeaf: groupCollectedLeaf,
+                brokeIce: anyIceBrokenThisMove,
+                isManualSwitch: isManualSwitchSolve,
+                isWithdrawSolve: isWithdrawErrorSolve
+            );
         }
         
         // ==========================================
@@ -2130,7 +2029,11 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
             //SetCellPosition(cell.TileTransform, cell.row, cell.col);
         }
         GameOver = false;
-        
+        yield return null;
+        Canvas.ForceUpdateCanvases();
+        LayoutRebuilder.ForceRebuildLayoutImmediate(GetComponent<RectTransform>());
+        bool isLargeTextOn = GameDataManager.Instance.UserData.IsLargeTextOn;
+        OnLargeTextStateChanged(isLargeTextOn);
         if (isSetDefault == false)
         {
             ChessView topLeftCell = FindLeftTopCursor();
@@ -2172,6 +2075,11 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
     /// </summary>
     public void Clear()
     {
+        _manualSwitchedPhrases.Clear();
+        _withdrawnErrorPhrases.Clear();
+        _phrasesThatHadError.Clear();
+        _isCurrentMoveFromTool = false;
+        
         GridList.Clear();
         TileErrorCounts.Clear(); // 🌟 清理错误记录
         LetterTilePool.ReturnAllObjectsToPool();
@@ -2248,6 +2156,7 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
 
     private void OnDisable()
     {
+        EventDispatcher.instance.OnLargeTextStateChanged -= OnLargeTextStateChanged;
         Clear();
     }
 
@@ -2566,15 +2475,15 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
         }
         return hasBlooming;
     }
-        /// <summary>
-    /// 🌟 大厂规范重构：提示/蝴蝶道具独立核心填入与寻路驱动流水线
+    /// <summary>
+    /// 大厂规范重构：提示/蝴蝶道具独立核心填入与寻路驱动流水线
     /// 完整解决：1. 下方字块未能同步消除扣除；2. 智能寻路引擎失效，光标无法自动跳转至下一个有效空格。
     /// </summary>
     public IEnumerator ExecuteHintFillFlow(ChessView targetTile)
     {
         if (targetTile == null) targetTile = selecteTile;
         if (targetTile == null || GameOver) yield break;
-
+        _isCurrentMoveFromTool = true;
         // ------------------------------------------------------------------
         // 流程一：安全回滚目标格子已存在的临时/错误字块
         // ------------------------------------------------------------------
@@ -2631,6 +2540,7 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
         // 流程三：物理状态转产与单格华丽粒子爆发
         // ------------------------------------------------------------------
         // 强制变更为绝对绿色的 Success 状态（此状态在 ChessView 中天然具备不可点击、不可撤回权）
+        ChessStageController.Instance.MarkTileAssistedByTool(targetTile.chesspiece.row, targetTile.chesspiece.col);
         targetTile.SetTileState(TileState.Success, false);
         
         // 唤醒单格常驻绿色底板、Q弹缩放及完成粒子爆发
@@ -2667,6 +2577,7 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
 
         yield return null;
         yield return CheckCompleted();
+        _isCurrentMoveFromTool = false;
     }
     
      #region 金箔相关逻辑
@@ -3094,5 +3005,167 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
             GamePlayArea.SlideOutColdTableAnim(); // 滑出屏幕外
         }
         _coldTableHideRoutine = null;
+    }
+    /// <summary>
+    /// 严格遵守美术规则图：根据词组所在象限、方向，计算 IQ 激励的最佳展示本地坐标
+    /// </summary>
+    private Vector3 CalculateIQTargetPosition(List<ChessView> groupViews)
+    {
+        if (groupViews == null || groupViews.Count == 0) return Vector3.zero;
+
+        int dir = groupViews[0].Direction; // 1横向，0纵向
+        var stageData = ChessStageController.Instance.CurrStageData;
+        
+        // 计算棋盘中轴线
+        float centerX = (stageData.MaxRow + stageData.MinRow) / 2f;
+        float centerY = (stageData.MaxCol + stageData.MinCol) / 2f;
+
+        // 计算该词组的平均坐标
+        float avgX = (float)groupViews.Average(v => v.Row);
+        float avgY = (float)groupViews.Average(v => v.Col);
+
+        // ==========================================
+        // 1. 象限判定 (包含中轴词的特殊归属规则)
+        // ==========================================
+        int quadrant = 1; 
+        if (dir == 1) // 横向词
+        {
+            if (avgY > centerY) quadrant = (avgX < centerX) ? 2 : 1;
+            else if (avgY < centerY) quadrant = (avgX < centerX) ? 3 : 4;
+            else // 二、三象限中间的中轴词算三象限；一、四中间算四象限
+                quadrant = (avgX < centerX) ? 3 : 4;
+        }
+        else // 纵向词
+        {
+            if (avgX < centerX) quadrant = (avgY > centerY) ? 2 : 3;
+            else if (avgX > centerX) quadrant = (avgY > centerY) ? 1 : 4;
+            else // 一、二象限中间的中轴词算一象限；三、四中间算四象限
+                quadrant = (avgY > centerY) ? 1 : 4;
+        }
+
+        // ==========================================
+        // 2. 遍历顺序与偏移量判定
+        // ==========================================
+        List<ChessView> sortedViews;
+        Vector2 offset = Vector2.zero;
+        // 偏移量，通常为一个字块的尺寸大小（可根据实际 UI 微调，160f 是相对安全的距离）
+        float offsetAmount = 160f; 
+
+        if (dir == 1) // 横向词
+        {
+            if (quadrant == 1)
+            {
+                sortedViews = groupViews.OrderBy(v => v.Row).ToList(); // 从前往后
+                offset = new Vector2(0, -offsetAmount); // 下方
+            }
+            else if (quadrant == 2)
+            {
+                sortedViews = groupViews.OrderByDescending(v => v.Row).ToList(); // 从后往前
+                offset = new Vector2(0, -offsetAmount); // 下方
+            }
+            else if (quadrant == 3)
+            {
+                sortedViews = groupViews.OrderByDescending(v => v.Row).ToList(); // 从后往前
+                offset = new Vector2(0, offsetAmount); // 上方
+            }
+            else // 象限 4
+            {
+                sortedViews = groupViews.OrderBy(v => v.Row).ToList(); // 从前往后
+                offset = new Vector2(0, offsetAmount); // 上方
+            }
+        }
+        else // 纵向词
+        {
+            if (quadrant == 2)
+            {
+                sortedViews = groupViews.OrderBy(v => v.Col).ToList(); // 从下向上
+                offset = new Vector2(offsetAmount, 0); // 右侧
+            }
+            else if (quadrant == 3)
+            {
+                sortedViews = groupViews.OrderByDescending(v => v.Col).ToList(); // 从上向下
+                offset = new Vector2(offsetAmount, 0); // 右侧
+            }
+            else if (quadrant == 1)
+            {
+                sortedViews = groupViews.OrderBy(v => v.Col).ToList(); // 从下向上
+                offset = new Vector2(-offsetAmount, 0); // 左侧
+            }
+            else // 象限 4
+            {
+                sortedViews = groupViews.OrderByDescending(v => v.Col).ToList(); // 从上向下
+                offset = new Vector2(-offsetAmount, 0); // 左侧
+            }
+        }
+
+        // ==========================================
+        // 3. 寻找优先目标：第一个非交叉字
+        // ==========================================
+        ChessView targetView = null;
+        foreach (var v in sortedViews)
+        {
+            // 如果该格子只属于当前1个词组，说明是非交叉字
+            if (GetChessGroups(v.Row, v.Col).Count() == 1)
+            {
+                targetView = v;
+                break;
+            }
+        }
+        
+        // 极端兜底：如果全是交叉字，取排序后的第一个字
+        if (targetView == null) targetView = sortedViews.First();
+
+        // ==========================================
+        // 4. 计算最终的本地坐标并返回
+        // ==========================================
+        Vector3 worldPos = targetView.transform.position;
+        Vector3 localPos = GamePlayArea.transform.InverseTransformPoint(worldPos);
+        localPos += (Vector3)offset; // 叠加偏移量
+        
+        return localPos;
+    }
+    private void OnEnable()
+    {
+        // 注册事件
+        EventDispatcher.instance.OnLargeTextStateChanged += OnLargeTextStateChanged;
+    }
+    
+    // 接收到大字模式切换时，遍历当前盘面上活着的格子进行下发
+    private void OnLargeTextStateChanged(bool isLargeTextOn)
+    {
+        foreach (var cell in GridList.Values)
+        {
+            if (cell != null)
+                cell.ApplyFontSize(isLargeTextOn);
+        }
+    }
+    
+    /// <summary>
+    /// 🌟 蝴蝶道具专属：检测蝴蝶飞行轨迹并沿途撒金币
+    /// </summary>
+    public void CheckButterflyGoldDrop(Vector3 butterflyWorldPos)
+    {
+        foreach (var tile in GridList.Values)
+        {
+            // 1. 策划要求：必须是成语待填空格 (None 或 Check)
+            if (tile.CurrState != TileState.None && tile.CurrState != TileState.Check) continue;
+            
+            // 2. 策划要求：空格上没有冰块、叶子，并且还没有金币
+            if (tile.chesspiece.hasIce || tile.chesspiece.hasLeaf || tile.chesspiece.hasGold) continue;
+
+            // 3. 几何判定：将蝴蝶的世界坐标转换到该格子的本地坐标系
+            Vector3 localPos = tile.TileTransform.InverseTransformPoint(butterflyWorldPos);
+            
+            // “只要蝴蝶中心点和空格有过重合，即判定为经过”
+            if (tile.TileTransform.rect.Contains(localPos))
+            {
+                // 触发生成金币！
+                // (注意：ShowGold 只修改内存状态，不调用 SaveToFile()，满足“离开关卡就消失”的需求)
+                tile.ShowGold(true);
+                
+                // 🌟 音效 (可选)：如果觉得经过时需要声音反馈可以打开
+                // AudioManager.Instance.PlaySoundEffect("ui_coin_add_eff");
+            }
+        }
     }
 }

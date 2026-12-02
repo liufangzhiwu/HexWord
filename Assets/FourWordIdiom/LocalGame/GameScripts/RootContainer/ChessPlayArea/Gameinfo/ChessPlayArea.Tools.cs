@@ -597,7 +597,15 @@ public partial class ChessPlayArea
                 });
             });
 
-            Effect_Butterfly.transform.DOPath(MovePoints, 1.2f).SetEase(Ease.Linear).OnComplete(() =>
+            Effect_Butterfly.transform.DOPath(MovePoints, 1.2f).SetEase(Ease.Linear)
+                .OnUpdate(() =>
+                {
+                    if (Effect_Butterfly != null && Effect_Butterfly.gameObject.activeInHierarchy)
+                    {
+                        chessboardGrid.CheckButterflyGoldDrop(Effect_Butterfly.transform.position);
+                    }
+                })
+                .OnComplete(() =>
             {
                 Effect_Butterfly.transform.DOLocalRotate(new Vector3(0f, 150f, 20f), 0f);
                 Effect_Butterfly.transform.DOScale(new Vector3(40, 40, 40), 0.1f);
