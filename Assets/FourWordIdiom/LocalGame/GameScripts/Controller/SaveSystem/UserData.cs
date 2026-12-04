@@ -587,7 +587,7 @@ public class UserData
             {
                 105, new ToolInfo{
                     // TODO: 接入配置表后改为 AppGameSettings.ShopItems.RestartCost
-                    cost = AppGameSettings.ShopItems.AutoCompleteCost, type = "Restart",
+                    cost = AppGameSettings.ShopItems.ReStartCost, type = "Restart",
                     count = 0 } }
         };
 

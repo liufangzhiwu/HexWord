@@ -419,7 +419,7 @@ namespace Middleware
         
         // ===== 自动过关（DebugMenu「自动过关」开关）倍速档位 =====
         /// <summary>第 1、2 关（新手期）用的倍速</summary>
-        private const float AutoPassTimeScaleFrontLevel = 5f;
+        private const float AutoPassTimeScaleFrontLevel = 3f;
         /// <summary>第 3 关及以后用的倍速</summary>
         private const float AutoPassTimeScaleNormalLevel = 2f;
         /// <summary>仍走 AutoPassTimeScaleFrontLevel 的关卡上限（含本关）</summary>

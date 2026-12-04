@@ -665,13 +665,13 @@ private void ResetUIForReplay()
                 myRect.SetAsLastSibling(); // 提升到最顶层，绝对覆盖其他人
             });
             // 先放大，产生飞起来超越的感觉
-            currentSequence.Append(myRect.DOScale(1.15f, 0.35f).SetEase(Ease.OutBack));
+            currentSequence.Append(myRect.DOScale(1.15f, 0.2f).SetEase(Ease.OutBack));
             currentSequence.AppendInterval(0.1f);
 
             // [阶段 3]: 获取此时时间轴点，开始同步滚动换位
             // currentSequence.AppendInterval(0.2f);
             float moveStartTime = currentSequence.Duration();
-            float moveDuration = 1.3f; // 干脆的超越速度
+            float moveDuration = 1.1f; // 干脆的超越速度
 
             if (isUp)
             {
@@ -729,7 +729,7 @@ private void ResetUIForReplay()
             // 核心修改：等待 0.2 秒后落下
             // [阶段 4]: 落位并缩回原始尺寸
             currentSequence.Insert(moveStartTime + moveDuration + 0.2f, myRect.DOScale(1f, 0.3f).SetEase(Ease.InBack));
-            currentSequence.InsertCallback(moveStartTime + moveDuration + 0.4f, () =>
+            currentSequence.InsertCallback(moveStartTime + moveDuration + 0.3f, () =>
             {
                 for (int i = 0; i < totalOthers; i++) {
                     ZenRankState p = surpassedPlayers[i];
@@ -765,17 +765,17 @@ private void ResetUIForReplay()
             currentSequence.Insert(moveStartTime, myRect.DOScale(1.12f, 0.35f).SetEase(Ease.OutBack));
 
             // 原地等待 0.2s 之后落下
-            float dropTime = moveStartTime + 0.35f + 0.2f;
+            float dropTime = moveStartTime + 0.3f + 0.2f;
             currentSequence.InsertCallback(dropTime - 0.05f, () => {
                 if (myRankItem.RankText != null) myRankItem.RankText.text = newRank <= 0 ? "-" : newRank.ToString();
                 myRankItem.UpdateRankVisual(newRank, true);
             });
             // 落下
-            currentSequence.Insert(dropTime, myRect.DOAnchorPosY(origY, 0.3f).SetEase(Ease.InCubic));
-            currentSequence.Insert(dropTime, myRect.DOScale(1f, 0.3f).SetEase(Ease.InBack));
+            currentSequence.Insert(dropTime, myRect.DOAnchorPosY(origY, 0.2f).SetEase(Ease.InCubic));
+            currentSequence.Insert(dropTime, myRect.DOScale(1f, 0.2f).SetEase(Ease.InBack));
 
             // 落下后播放发光框特效
-            currentSequence.InsertCallback(dropTime + 0.3f, () => {
+            currentSequence.InsertCallback(dropTime + 0.2f, () => {
                 if (glowFrame != null) {
                     glowFrame.transform.SetParent(myRect, false);
                     // glowFrame.anchoredPosition = new Vector2(0, origY);
@@ -789,7 +789,7 @@ private void ResetUIForReplay()
             });
 
             // 填充序列长度
-            currentSequence.InsertCallback(dropTime + 0.3f + 0.4f, () => {});
+            currentSequence.InsertCallback(dropTime + 0.2f + 0.3f, () => {});
         }
         // else if (isKeep)
         // {
@@ -905,14 +905,15 @@ private void ResetUIForReplay()
                 int rankDiff =  oldRank - newRank;
                 topBannerText.text = string.Format(desc, rankDiff); // 展示提升了几个名次
             }
-            currentSequence.Append(topBanner.DOAnchorPosY(0f, 0.4f).SetEase(Ease.OutBack));
+            currentSequence.Append(topBanner.DOAnchorPosY(0f, 0.3f).SetEase(Ease.OutBack));
         }
-        yield return currentSequence.WaitForCompletion();
-
-        yield return new WaitForSeconds(0.2f);
-        continueBtn.DOFade(1f, 0.3f);
+        
+        
+        continueBtn.DOFade(1f, 0.2f);
         continueBtn.interactable = true;
         continueBtn.transform.DOScale(1.05f, 0.8f).SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine);
+        
+        yield return currentSequence.WaitForCompletion();
 
         isAnimating = false;
 

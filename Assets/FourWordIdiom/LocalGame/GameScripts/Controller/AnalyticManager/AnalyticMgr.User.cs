@@ -961,6 +961,33 @@ public partial class AnalyticMgr
     /// <summary>本局所有词的耗时之和，用于关卡时长异常时的兜底</summary>
     private static float _levelWordDurationSum;
 
+    /// <summary>
+    /// 本局词耗时之和（秒）。来自 Time.deltaTime（单调、暂停不计），是本局真实游玩时长的可靠下界。
+    /// 埋点、能力分层、动态难度都用它做关卡时长的兜底值，不要各自另算一套。
+    /// </summary>
+    public static float LevelWordDurationSum => _levelWordDurationSum;
+
+    /// <summary>
+    /// 关卡时长兜底判据（埋点 / 能力分层 / 动态难度共用同一口径）：
+    /// 计时时长约等于 0，或明显小于词耗时之和（&lt; wordSum × 0.6）→ 判定为计时窗口丢段，
+    /// 用词耗时之和顶上。典型场景：上一关结算协程迟到的 EndStageTime 把本关刚开的计时会话关掉，
+    /// 本关上报只剩几十毫秒，而词耗时之和是正常值。
+    /// <para>本方法幂等：返回值再次传入不会二次放大。</para>
+    /// </summary>
+    /// <param name="fellBack">true 表示本次返回的是兜底值（调用方自行决定要不要打日志/上报）</param>
+    public static float ResolveAbnormalStageDuration(float duration, out bool fellBack)
+    {
+        fellBack = false;
+
+        float wordSum = _levelWordDurationSum;
+        bool obviouslyTooShort = wordSum >= 3f && duration < wordSum * 0.6f;
+        if (duration > 0.01f && !obviouslyTooShort) return duration;
+        if (wordSum <= 0.01f) return duration;
+
+        fellBack = true;
+        return Mathf.Max(wordSum, duration);
+    }
+
     public static void LevelStart(float energy, bool isResume = false)
     {
         _levelWordDurationSum = 0f;
@@ -1035,18 +1062,15 @@ public partial class AnalyticMgr
         bool durationFallback = false;
         // 兜底判据必须是"相对"的：词耗时之和来自 Time.deltaTime（单调、暂停不计），
         // 是本局真实游玩时长的可靠下界。关卡时长明显小于它 → 计时窗口丢段，用词耗时顶上。
+        // 判据抽到 ResolveAbnormalStageDuration，能力分层 / 动态难度共用同一套（见 ChessStageController）。
         float wordSum = _levelWordDurationSum;
         float rawDuration = duration;
-        bool obviouslyTooShort = wordSum >= 3f && duration < wordSum * 0.6f;
-        if (duration <= 0.01f || obviouslyTooShort)
+        bool obviouslyTooShort = wordSum >= 3f && rawDuration < wordSum * 0.6f;
+        duration = ResolveAbnormalStageDuration(duration, out durationFallback);
+        if (durationFallback)
         {
-            if (wordSum > 0.01f)
-            {
-                Debug.LogWarning($"[埋点][关卡时长] 上报值 {duration:F2}s 明显异常（词耗时合计 {wordSum:F2}s），" +
-                                 $"改用词耗时之和兜底");
-                duration = Mathf.Max(wordSum, duration);
-                durationFallback = true;
-            }
+            Debug.LogWarning($"[埋点][关卡时长] 上报值 {rawDuration:F2}s 明显异常（词耗时合计 {wordSum:F2}s），" +
+                             $"改用词耗时之和兜底");
         }
 
         // 时长异常 → 随 Bug_record 上报（每局最多一次），把本局计时流水带回数据后台，

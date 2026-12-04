@@ -715,6 +715,21 @@ public partial class ChessStageController
             ? FinishedStageSeconds
             : GameDataManager.Instance.UserData.SealAndGetStageSeconds();
 
+        // ★ 与埋点共用同一套兜底判据（AnalyticMgr.ResolveAbnormalStageDuration）：
+        //   计时窗口丢段时（例：上一关结算协程迟到的 EndStageTime 把本关刚开的会话关掉，
+        //   上报只剩 0.06s），能力分层 / 动态难度不能吃这个脏值。
+        //   词耗时之和是本局真实游玩的可靠下界，直接顶上；并回写 FinishedStageSeconds，
+        //   让后续任何消费者读到同一个修正值。
+        float rawDuration = duration;
+        duration = AnalyticMgr.ResolveAbnormalStageDuration(duration, out bool durationFellBack);
+        if (durationFellBack)
+        {
+            FinishedStageSeconds = duration;
+            Debug.LogWarning($"<color=#FFB300>[能力分层]</color> 第 {stageNumber} 关计时时长异常" +
+                             $"（原始 {rawDuration:F2}s，词耗时合计 {AnalyticMgr.LevelWordDurationSum:F2}s），" +
+                             $"已改用词耗时之和兜底");
+        }
+
         if (!isJump)
         {
             // ★ 前期难度分层：用与动态难度同一套 t（SealAndGetStageSeconds 已排除暂停/商店/广告时段）。
@@ -774,7 +789,9 @@ public partial class ChessStageController
 
         SystemManager.Instance.ShowPanel(PanelType.ChessFinishView);
         SystemManager.Instance.ShowPanel(PanelType.HeaderSection);
-
+        // ---- 结算完成：结束本次计时会话，避免结算页停留被计入下一局 ----
+        GameDataManager.Instance.UserData.EndStageTime();
+        
         // ★ 结算页礼包弹窗：破冰 → 复购（需求 C-STRAT-08/09/12），等结算页展示 1.2s 后再弹预登记好的那一个
         yield return new WaitForSeconds(1.2f);
         if (ShopManager.shopManager != null)
@@ -788,9 +805,6 @@ public partial class ChessStageController
                     ?.GetComponent<ChessFinishView>()?.RefreshSettlementGiftButtons();
             }
         }
-
-        // ---- 结算完成：结束本次计时会话，避免结算页停留被计入下一局 ----
-        GameDataManager.Instance.UserData.EndStageTime();
     }
 
     /// <summary>

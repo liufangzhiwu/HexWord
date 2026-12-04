@@ -32,8 +32,62 @@ public class TaskTable : MonoBehaviour
         AchievementManager.Instance.DisableFinishAchieveTable();
     }
     
+    /// <summary>
+    /// 叶子飞入动效的播放窗口（结算页插屏据此延后，避免插屏把叶子动效盖住）
+    /// </summary>
+    private bool _taskAnimPlaying;
+    private float _taskAnimHardDeadline;
+    private float _taskAnimEndTime;
+    private const float TaskAnimHardLimit = 10f;
+
+    /// <summary>
+    /// 本次叶子动效的起播等待（秒）。-1 = 用默认 1s；
+    /// ≥0 = 由结算页传入，用来对齐到「灯笼动效显示进度条」的那一刻。
+    /// </summary>
+    private float _pendingAlignDelay = -1f;
+
+    /// <summary>叶子飞入动效是否仍在播放</summary>
+    public bool IsTaskAnimPlaying
+    {
+        get
+        {
+            if (!_taskAnimPlaying) return false;
+            if (Time.time >= _taskAnimEndTime || Time.realtimeSinceStartup >= _taskAnimHardDeadline)
+                _taskAnimPlaying = false;
+            return _taskAnimPlaying;
+        }
+    }
+
+    /// <summary>等叶子飞入动效播完（带超时自愈，动效被打断时不会把插屏永久拖住）</summary>
+    public IEnumerator WaitForTaskAnimDone()
+    {
+        if (!IsTaskAnimPlaying) yield break;
+        while (IsTaskAnimPlaying)
+            yield return null;
+    }
+
+    private void MarkTaskAnimPlaying(float startDelay)
+    {
+        _taskAnimPlaying = true;
+        _taskAnimEndTime = Time.time + startDelay + 1.4f; // 本体最长约 1.2s（淡入0.3+飞行0.5/缩放0.3+缩回0.2）
+        _taskAnimHardDeadline = Time.realtimeSinceStartup + TaskAnimHardLimit;
+    }
+
     public void CheckTasksScreen()
     {
+        CheckTasksScreen(-1f);
+    }
+
+    /// <summary>
+    /// </summary>
+    /// <param name="alignToLanternDelay">
+    /// ≥0：叶子动效先等这么多秒再起手，用于和灯笼动效「显示进度条」同步出现；
+    /// -1：沿用默认 1s 节奏（原来行为）。
+    /// </param>
+    public void CheckTasksScreen(float alignToLanternDelay)
+    {
+        _pendingAlignDelay = alignToLanternDelay;
+
         if (!DailyTaskManager.Instance.IsOpen()) return;
         
             DailyTaskManager.Instance.OnDailyTaskBtnUI += InitTaskBtnUI;                
@@ -87,7 +141,14 @@ public class TaskTable : MonoBehaviour
     /// </summary>
     IEnumerator ShowTaskWordAnim()
     { 
-        yield return new WaitForSeconds(1f);
+        // ★ 起播时机：结算页会传「距灯笼进度条显示还有多少秒」，让叶子飞入与灯笼进度条同一刻出现；
+        //   没传就沿用原来的固定 1s。
+        float startDelay = _pendingAlignDelay >= 0f ? _pendingAlignDelay : 1f;
+        _pendingAlignDelay = -1f;
+
+        MarkTaskAnimPlaying(startDelay);
+
+        yield return new WaitForSeconds(startDelay);
         GameObject taskye = Instantiate(taskyezi.gameObject,taskyezi.transform);
         taskye.transform.localScale=new Vector3(0.8f,0.8f,0.8f);
         taskye.transform.SetAsLastSibling();
@@ -117,7 +178,7 @@ public class TaskTable : MonoBehaviour
                 taskyezi.transform.DOScale(new Vector3(1.2f,1.15f,1.15f), 0.3f).OnComplete(() =>
                 {
                     taskEffect.gameObject.SetActive(false);
-                    taskyezi.transform.DOScale(Vector3.one, 0.2f);
+                    taskyezi.transform.DOScale(Vector3.one, 0.2f).OnComplete(() => _taskAnimPlaying = false);
                 });
             });
         });

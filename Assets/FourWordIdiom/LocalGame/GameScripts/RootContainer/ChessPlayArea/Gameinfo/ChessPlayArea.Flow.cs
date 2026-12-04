@@ -241,6 +241,11 @@ public partial class ChessPlayArea
 
     public IEnumerator SetupGame()
     {
+        // ★ 关键顺序：必须在生成棋盘/字块视图之前复核存档里的金箔标记。
+        //   旧版本按「进度值」判定尾数，曾把 isGoldLeaf 写进了本不该出金箔的关卡（如 52），
+        //   而该标记会整包落盘并在读档时原样还原，导致之后即使规则改了也一直出金箔。
+        ClearResidualGoldLeafIfStageMismatch();
+
         chessboardGrid.ClearAllGoldLeafOnBowls();
         chessboardGrid.CreateChess();
         puzzleTileTable.CreatePuzzle();
@@ -259,7 +264,12 @@ public partial class ChessPlayArea
                 }
             }
 
-            if (!hasGoldLeaf && ThemeManager.Instance.CanShowGoldLeaf())
+            if (hasGoldLeaf)
+            {
+                // 续局里沿用存档金箔：这里只做记录，便于区分"规则生成"和"存档还原"两种来源
+                Debug.Log($"[Theme][金箔] 关卡={CurrStageData.StageId} 沿用存档金箔标记（不重新随机） 数量={CurrStageData.GoldLeafCount}");
+            }
+            else if (ThemeManager.Instance != null && ThemeManager.Instance.CanShowGoldLeaf())
             {
                 //显示金箔
                 int showGoldLeafCount =
@@ -273,6 +283,24 @@ public partial class ChessPlayArea
         {
             Debug.Log(string.Format("{0} 关，金箔生成数量 {1}", CurrStageData.StageId, CurrStageData.GoldLeafCount));
         }
+    }
+
+    /// <summary>
+    /// 存档里的金箔标记与「本关是否有金箔资格」不一致时，清掉残留。
+    /// 只影响不该有金箔的关卡；合法关卡（尾数命中且非 Emoji、首开关卡之后）读档时保持原样，续局金箔体验不变。
+    /// </summary>
+    private void ClearResidualGoldLeafIfStageMismatch()
+    {
+        if (CurrStageData == null || !CurrStageData.HasGoldLeafResidue()) return;
+
+        var theme = ThemeManager.Instance;
+        if (theme == null) return;                 // 还没初始化就不动数据，避免误清
+        // 用存档里的实际关卡号判定（不能用进度值：进度 53 打 52 关时旧逻辑会误判成尾数 3）
+        if (theme.IsGoldLeafStageEligible(CurrStageData.StageId)) return; // 本关规则允许金箔 → 正常续局，保留
+
+        int cleared = CurrStageData.ClearResidualGoldLeaf();
+        Debug.LogWarning($"[Theme][金箔] 关卡={CurrStageData.StageId} 存档里有金箔残留（{cleared} 个标记 / GoldLeafCount 已归零），" +
+                         $"但按当前规则本关不出金箔 → 已清理。若这是合法关卡请检查尾数配置 levelGeNums=[{string.Join(",", theme.levelGeNums)}] golfFirstLevel={theme.golfFirstLevel}");
     }
 
     /// <summary>

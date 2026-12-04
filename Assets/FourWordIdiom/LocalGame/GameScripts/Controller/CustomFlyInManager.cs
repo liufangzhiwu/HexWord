@@ -33,6 +33,12 @@ public class CustomFlyInManager : MonoBehaviour
     [Tooltip("按飞行距离换算时长的除数。越大越慢（参考分辨率下的像素/秒）")]
     [SerializeField] private float CoinFlyDistanceDivisor = 2000f;
 
+    [Header("金币飞入尺寸")]
+    [Tooltip("FlyInGold 默认起飞缩放（count>=5 时）")]
+    [SerializeField] private float CoinFlyStartScale = 0.85f;
+    [Tooltip("FlyInGold 默认落点缩放（飞行结束时收缩到的尺寸）。商店领取传 0.6")]
+    [SerializeField] private float CoinFlyEndScale = 0.78f;
+
     // ======================= 金币音效 =======================
     /// <summary>金币入袋音效名（ui_coin_add_eff，0.18s）</summary>
     private const string CoinAddSound = "ui_coin_add_eff";
@@ -97,21 +103,64 @@ public class CustomFlyInManager : MonoBehaviour
         call?.Invoke();
     }
     
-    public void FlyInGold(Transform start,Action call=null,int count=5)
+    /// <summary>
+    /// 通用金币飞入（飞到 GoldObj）。
+    /// </summary>
+    /// <param name="start">起飞点</param>
+    /// <param name="call">全部金币飞完后的回调</param>
+    /// <param name="count">金币枚数（&gt;=5 用 0.85 起飞，=1 用 0.65 起飞）</param>
+    /// <param name="endScale">落点缩放：飞行结束时收缩到的尺寸；&lt;=0 时用默认值 CoinFlyEndScale</param>
+    public void FlyInGold(Transform start,Action call=null,int count=5,float endScale=-1f)
     {
         Vector3 scale = start.localScale;
         bool isaudio=true;
-        if(count>=5) scale=new Vector3(0.85f,0.85f,0.85f);
+        if(count>=5) scale=new Vector3(CoinFlyStartScale,CoinFlyStartScale,CoinFlyStartScale);
         if (count == 1)
         {
             scale=new Vector3(0.65f,0.65f,0.65f);
             isaudio = false;
         }
+
+        // ★ 落点尺寸：商店「免费领取 / 看视频领取」原来写死收缩到 0.78，比资源栏金币图标（68×64）大不少；
+        //   现在改成由调用方指定（商店传 0.6），其它调用方不传则保持原来的 0.78。
+        if (endScale <= 0f) endScale = CoinFlyEndScale;
+
         //BizerValue = Random.Range(1.3f, 4.5f);
-        StartCoroutine(FlyInValueGold(start,count,scale,call,isaudio));
+        StartCoroutine(FlyInValueGold(start,count,scale,call,isaudio,endScale));
     }
 
-    IEnumerator FlyInValueGold(Transform start,int count,Vector3 scale,Action call,bool isaudio)
+    /// <summary>
+    /// 按「落点金币图标的屏幕高度」反算飞入金币应使用的 localScale，让飞入的金币与金币图标视觉等高。
+    /// 返回 &lt;= 0 表示算不出来（缺预制体 / 落点不是 UI 对象）。
+    /// 说明：商店领取现在改用固定 0.85→0.6，不再依赖此方法，保留给需要精确对齐图标的场景调用。
+    /// </summary>
+    /// <param name="target">落点图标（一般是金币栏 / 商店资源栏的金币图标）</param>
+    public float GetScaleMatchedToCoinIcon(Transform target)
+    {
+        if (target == null || GoldPrefab == null) return -1f;
+
+        RectTransform coinRt = GoldPrefab.transform as RectTransform;
+        RectTransform targetRt = target as RectTransform;
+        if (coinRt == null || targetRt == null) return -1f;
+
+        float coinH = coinRt.rect.height;
+        float targetH = targetRt.rect.height;
+        if (coinH <= 0.001f || targetH <= 0.001f) return -1f;
+
+        // 金币克隆体挂在 _uiRoot 下：世界高度 = rect.height × localScale × uiRoot 的 lossyScale
+        float rootScale = 1f;
+        if (SystemManager.Instance != null && SystemManager.Instance._uiRoot != null)
+            rootScale = Mathf.Abs(SystemManager.Instance._uiRoot.lossyScale.y);
+        if (rootScale <= 0.001f) rootScale = 1f;
+
+        // 落点图标的世界高度已包含 UI 层级缩放（含分辨率适配），直接用世界尺寸对齐
+        float targetWorldH = targetH * Mathf.Abs(targetRt.lossyScale.y);
+        float scale = targetWorldH / (coinH * rootScale);
+
+        return Mathf.Clamp(scale, 0.05f, 3f);
+    }
+
+    IEnumerator FlyInValueGold(Transform start,int count,Vector3 scale,Action call,bool isaudio,float endScale)
     {
         // ★ 金币上移悬浮：整批只播一次"出现"音效
         PlayCoinShowSound();
@@ -121,7 +170,7 @@ public class CustomFlyInManager : MonoBehaviour
             float s = 0.55f - i * 0.01f;
             yield return new WaitForSeconds(0.085f);
             // 入袋音效只由第一个金币触发
-            StartCoroutine(FlyInGoldCoroutine(start,GoldObj.transform,GoldPrefab,true,null,scale,s, i == 0));
+            StartCoroutine(FlyInGoldCoroutine(start,GoldObj.transform,GoldPrefab,true,null,scale,s, i == 0, endScale));
         }
         yield return new WaitForSeconds(0.35f);
         call?.Invoke();
@@ -194,11 +243,11 @@ public class CustomFlyInManager : MonoBehaviour
 
         // 4. 缩放
         effecttemp.transform.localScale = new Vector3(0.6f, 0.6f, 0.6f);
-       
+        call?.Invoke();
         StartCoroutine(FlyAwardVectorToEnd(start, endGameObject, effecttemp, Vector3.left, () =>
         {
              Destroy(effecttemp.gameObject);
-             call?.Invoke();
+            
         },0.55f));
     }
     
@@ -487,7 +536,7 @@ public class CustomFlyInManager : MonoBehaviour
         call?.Invoke();
     }
     
-    private IEnumerator FlyInGoldCoroutine(Transform start,Transform target,GameObject gold,bool isCurve,Action call,Vector3 scale,float duration=0.45f,bool playLandSound=false)
+    private IEnumerator FlyInGoldCoroutine(Transform start,Transform target,GameObject gold,bool isCurve,Action call,Vector3 scale,float duration=0.45f,bool playLandSound=false,float endScale=0.78f)
     {
         GameObject Gold = Instantiate(gold,SystemManager.Instance._uiRoot);
         Gold.transform.position = start.position; // 设置起始位置
@@ -535,7 +584,8 @@ public class CustomFlyInManager : MonoBehaviour
             });
         }
         
-        Gold.transform.DOScale(new Vector3(0.78f,0.78f,1f), duration);
+        // ★ 飞行过程中收缩到落点尺寸（默认 0.85→0.78；商店领取传 0.6，落下时明显小一圈、不再糊脸）
+        Gold.transform.DOScale(new Vector3(endScale, endScale, 1f), duration);
         yield return new WaitForSeconds(duration);
 
         // ★ 金币与金币栏接触的瞬间：连播 3 次入袋音效（只由本批第一枚金币触发）

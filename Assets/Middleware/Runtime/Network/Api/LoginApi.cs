@@ -58,7 +58,7 @@ public class LoginApi
         try
         {
             string platform = Application.platform.ToString();
-            string openId = GameDataManager.Instance.UserData.UserId;
+            string openId = GameDataManager.GetCurrentAccountId();
             string factory = GetCurrentFactory();
             //  获取稳定设备ID，优先使用你写的 GetUniqueId()
             string stableDeviceId = Game.self.GetUniqueId();
@@ -70,7 +70,7 @@ public class LoginApi
 
             if (string.IsNullOrEmpty(openId))
             {
-                openId = Game.self.GetUniqueId();
+                openId = stableDeviceId;
                 Debug.LogError(string.Format("[{0}] - {1} OpenId为空！请检查登录逻辑。", factory, openId));
             }
 

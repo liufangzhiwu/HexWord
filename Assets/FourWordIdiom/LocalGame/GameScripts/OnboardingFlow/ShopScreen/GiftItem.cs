@@ -296,7 +296,7 @@ public class GiftItem : MonoBehaviour
                 CreateTipsBtn(pointdes);
 
                 
-                SetCountAnchoredPosition(new Vector2(0f, -89f));
+                SetCountAnchoredPosition(new Vector2(0f, -55f));
                
                 break;
         }
@@ -422,7 +422,7 @@ public class GiftItem : MonoBehaviour
                 CreateTipsBtn(pointdes);
 
                 
-                SetCountAnchoredPosition(new Vector2(0f, -89f));
+                SetCountAnchoredPosition(new Vector2(0f, -55f));
                
                 break;
         }

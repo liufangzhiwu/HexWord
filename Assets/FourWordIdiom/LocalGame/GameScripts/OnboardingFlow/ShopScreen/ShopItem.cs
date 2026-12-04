@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using Coffee.UIEffects;
@@ -277,7 +277,8 @@ public class ShopItem : ShopItemBase
         int reward = ShopManager.ShopGoldFreeReward;
 
         // ★ 同上：先到账（不刷 UI），等金币飞入粒子播完再由回调刷新数字
-        CustomFlyInManager.Instance.FlyInGold(shopIcon.transform, () => RefreshGoldUIAfterFlyIn(reward));
+        //   末参 0.5f = 飞入金币的落点缩放（起飞 0.85 → 落下 0.5，原来固定收缩到 0.78，比资源栏金币图标大不少）
+        CustomFlyInManager.Instance.FlyInGold(shopIcon.transform, () => RefreshGoldUIAfterFlyIn(reward), 5, 0.5f);
         GameDataManager.Instance.UserData.UpdateGold(reward, true, false, "商店免费金币","商店免费金币");
 
         GameDataManager.Instance.UserData.isDayFreeGet = true;
@@ -354,7 +355,7 @@ public class ShopItem : ShopItemBase
                 GameDataManager.Instance.UserData.UpdateGold(count, true, false, string.Empty,
                     "GoldGoods", ResReason.Iap);
                 CustomFlyInManager.Instance.FlyInGold(shopIcon.transform,
-                    () => EventDispatcher.instance.TriggerChangeGoldUI(0, false));
+                    () => EventDispatcher.instance.TriggerChangeGoldUI(0, false), 5, 0.5f);
             }
             else
             {
@@ -416,7 +417,7 @@ public class ShopItem : ShopItemBase
             // ★ 金币飞入粒子：数据先到账，数字等金币落袋（粒子播完）后再刷新。
             //   原来 OnShopGoldClaimed 里是 UpdateGold(..., updateui:false)，发完金币没人刷 UI，
             //   顶部/商店的金币数量一直停在旧值。
-            CustomFlyInManager.Instance.FlyInGold(shopIcon.transform, () => RefreshGoldUIAfterFlyIn(reward));
+            CustomFlyInManager.Instance.FlyInGold(shopIcon.transform, () => RefreshGoldUIAfterFlyIn(reward), 5, 0.5f);
 
             // ★ 商店金币视频发放统一走 OnShopGoldClaimed（单次 100 金币 + 当日次数累计 + C 阈值兜底，C-STRAT-03）。
             //   注意：这里不能再自己 UpdateGold 一次——原来两处都发，看一次视频实际到手 200。

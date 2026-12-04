@@ -332,6 +332,79 @@ public class ChessStageProgressData
     {
         this.GoldLeafCount += gold;
     }
-    
+
+    /// <summary>
+    /// 该存档里是否还残留金箔标记（字堆 / 棋盘快照 / 金箔计数）。
+    /// </summary>
+    public bool HasGoldLeafResidue()
+    {
+        if (GoldLeafCount > 0) return true;
+
+        if (Puzzles != null)
+        {
+            foreach (var bowl in Puzzles)
+            {
+                if (bowl != null && bowl.isGoldLeaf) return true;
+            }
+        }
+
+        if (BoardSnapshot != null)
+        {
+            foreach (var piece in BoardSnapshot)
+            {
+                if (piece == null) continue;
+                if (piece.isGoldLeaf) return true;
+                if (piece.bowl != null && piece.bowl.isGoldLeaf) return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 清掉存档里残留的金箔标记。
+    /// 背景：旧版本用「进度值」判定尾数，曾把金箔标记写进了本不该有金箔的关卡（例如 52），
+    /// 而 isGoldLeaf 会随 JsonConvert 整包落盘、读档时原样还原，于是之后无论规则怎么改都一直出金箔。
+    /// 现在进关时按「本关是否有金箔资格」复核，不合法的残留统一在这里清掉。
+    /// </summary>
+    /// <returns>被清掉的金箔字块数量（用于日志核对）</returns>
+    public int ClearResidualGoldLeaf()
+    {
+        int cleared = 0;
+
+        if (Puzzles != null)
+        {
+            foreach (var bowl in Puzzles)
+            {
+                if (bowl != null && bowl.isGoldLeaf)
+                {
+                    bowl.isGoldLeaf = false;
+                    cleared++;
+                }
+            }
+        }
+
+        if (BoardSnapshot != null)
+        {
+            foreach (var piece in BoardSnapshot)
+            {
+                if (piece == null) continue;
+
+                if (piece.isGoldLeaf)
+                {
+                    piece.isGoldLeaf = false;
+                    cleared++;
+                }
+                if (piece.bowl != null && piece.bowl.isGoldLeaf)
+                {
+                    piece.bowl.isGoldLeaf = false;
+                }
+            }
+        }
+
+        GoldLeafCount = 0;
+        return cleared;
+    }
+
     #endregion
 }

@@ -63,7 +63,7 @@ public class ChessDynamicHardManager : MonoBehaviour
     int DynamicHardIsOpen = 0;
     [Tooltip("动态难度启动关卡：低于该关不介入（成语消 2611 改进二：11 → 90，前期改由 AbilityLayer 分层）")]
     // ★ 注意：这是序列化字段，GameLobby 场景里也存了一份旧值 11，改这里必须同步改场景，否则不生效
-    public int StartLevel = 90;
+    public int StartLevel = 100;
     
     [Tooltip("关卡开启配置")]
     public Dictionary<int, CheckOpen>  CheckLevelOpen = new Dictionary<int, CheckOpen>();

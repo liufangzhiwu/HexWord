@@ -30,6 +30,7 @@ public class ZenSettlementScreen : UIWindow
     [Header("奖励生成区域")]
     [SerializeField] private Transform rewardsContainer; // 🌟 动画目标2：下方的奖励列表容器
     [SerializeField] private GameObject rewardTemplate;  // 🌟 将容器里的第一个子物体拖给这个变量！
+    [SerializeField] private Transform wordAppear;  // 粒子
     
     [Header("交互控件")]
     [SerializeField] private Button nextBtn;
@@ -53,6 +54,13 @@ public class ZenSettlementScreen : UIWindow
     {
         base.Awake();
         _step1Btn = step1CanvasGroup != null ? step1CanvasGroup.GetComponent<Button>() : null;
+        // ★ 预制体里 WordAppear 还没挂到字段上（序列化数据缺失，运行时为 null），按路径兜底查找
+        if (wordAppear == null)
+        {
+            Transform t = step2CanvasGroup != null ? step2CanvasGroup.transform.Find("WordAppear") : null;
+            if (t == null) t = transform.Find("Stage2Panel/WordAppear");
+            if (t != null) wordAppear = t;
+        }
     }
 
     // Start is called before the first frame update
@@ -100,6 +108,7 @@ public class ZenSettlementScreen : UIWindow
         targetLevelName = nextLevel; // 缓存传进来的新段位名称
         currentSettlementType = settlementType; // 记录结算状态
         currentStep = 1;
+        RefreshWordAppear(); // ★ 先按本次段位/奖励复位粒子，避免沿用上一次结算的显隐状态
         StartCoroutine(PlayStep1Anim());
         
     }
@@ -185,6 +194,7 @@ public class ZenSettlementScreen : UIWindow
         nextBtn.GetComponentInChildren<Text>().text = MultilingualManager.Instance.GetString("ADPopReceive");
         // 1. 设置宝箱ICON数据
         SetRankIcon(currentRank);
+        RefreshWordAppear(); // ★ 顶部是宝箱时藏掉 WordAppear 粒子，避免和宝箱叠在一起穿帮
         bool onlyHasGold = currentRewards.Count == 1 && currentRewards.ContainsKey(0);
         if (onlyHasGold)
         {
@@ -402,6 +412,33 @@ public class ZenSettlementScreen : UIWindow
             default: rewardChestIcon.GetComponent<Image>().sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("give_coin_0"); break;
         }
         rewardChestIcon.GetComponent<Image>().SetNativeSize();
+    }
+
+    /// <summary>
+    /// WordAppear 是第二步「恭喜获得」的装饰粒子，顶部大图是宝箱时叠在一起会穿帮 —— 发宝箱时把它藏掉。
+    /// 每次进结算都显式设置一次（面板实例会被复用），避免上一次隐藏/显示的状态残留到下一次。
+    /// </summary>
+    private void RefreshWordAppear()
+    {
+        if (wordAppear == null) return;
+
+        wordAppear.gameObject.SetActive(!HasChestReward());
+    }
+
+    /// <summary>
+    /// 本次结算顶部大图是否为宝箱：段位榜前 3 名用的是宝箱图（give_coin_1~3），4 名及以后是金币堆（give_coin_0）。
+    /// 兜底再看奖励里有没有金银铜奖牌（16/17/18），与月榜结算（OverallSettlementScreen）保持同一口径。
+    /// </summary>
+    private bool HasChestReward()
+    {
+        if (currentRank >= 1 && currentRank <= 3) return true;
+
+        if (currentRewards != null &&
+            (currentRewards.ContainsKey(16) || currentRewards.ContainsKey(17) || currentRewards.ContainsKey(18)))
+        {
+            return true;
+        }
+        return false;
     }
     
     /// <summary>

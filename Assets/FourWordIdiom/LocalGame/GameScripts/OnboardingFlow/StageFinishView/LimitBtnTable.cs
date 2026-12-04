@@ -178,12 +178,84 @@ public class LimitBtnTable : MonoBehaviour
         }
     }
     
+    // ======================= 灯笼加词动效的「播放中」窗口 =======================
+    // ★ 为什么需要：结算页（ChessFinishView.PlayRewardSequence）在 CheckAndShowLimitedTimeEvent
+    //   之后只等 LimitPanelGap(0.2s) 就拉起插屏，而灯笼动效整段约 2.0s。
+    //   插屏一盖上来，结算页被全屏遮住 + 焦点切换，DOTween 直接停住 → 玩家看到的就是「灯笼动效卡住」，
+    //   插屏关掉后才继续。这里对外暴露一个"动效是否还在播"的窗口，让插屏等它播完再出。
+
+    /// <summary>协程起手到灯笼实例化之间的固定等待（与 ShowLimitWordAnim 里的 WordAnimLeadIn 保持一致）</summary>
+    private const float WordAnimLeadIn = 0.1f;
+
+    /// <summary>淡入 0.2 + 飘字 1.0 + 变色 0.5 + 淡出 0.2 = 1.9s，留 0.1s 余量（含前置 0.1s 共约 2.0s）</summary>
+    private const float WordAnimDuration = 2.0f;
+
+    /// <summary>realtime 硬上限：timeScale 被意外置 0 时也能放行，避免插屏被永久拖住</summary>
+    private const float WordAnimHardLimit = 10f;
+
+    private bool _wordAnimPlaying;
+    private float _wordAnimStartTime;    // 动效起播时刻（Time.time），供其它动效对齐出现时机
+    private float _wordAnimEndTime;      // 以 Time.time 计（与 DOTween 默认时间源一致）
+    private float _wordAnimHardDeadline; // 以 Time.realtimeSinceStartup 计
+
+    /// <summary>
+    /// 灯笼加词动效是否仍在播放。结算页插屏据此决定是否延后。
+    /// ★ 自己带超时自愈：动效对象被隐藏时 DOTween 会暂停、回调永远不来，
+    ///   只靠「播完回调置 false」会把插屏永久卡住，所以这里按时间窗判定。
+    /// </summary>
+    public bool IsWordAnimPlaying
+    {
+        get
+        {
+            if (!_wordAnimPlaying) return false;
+
+            if (Time.time >= _wordAnimEndTime || Time.realtimeSinceStartup >= _wordAnimHardDeadline)
+                _wordAnimPlaying = false;
+
+            return _wordAnimPlaying;
+        }
+    }
+
+    /// <summary>等灯笼加词动效播完（含前置共约 2.0s，异常时由自身超时放行）</summary>
+    public IEnumerator WaitForWordAnimDone()
+    {
+        if (!IsWordAnimPlaying) yield break;
+
+        while (IsWordAnimPlaying)
+            yield return null;
+    }
+
+    /// <summary>
+    /// 返回「从现在到灯笼动效显示进度条的那一刻」还需等待的秒数。
+    /// 进度条是在动效起播后 <see cref="WordAnimLeadIn"/> + 淡入 0.2s 时由 InitLimtBtnUI() 刷新的，
+    /// 其它动效（每日任务叶子飞入）用这个值把出现时机对齐到同一刻。
+    /// 动效没在播、或该时刻已经过去 → 返回 -1，调用方沿用默认节奏。
+    /// </summary>
+    public float GetDelayToProgressShow()
+    {
+        if (!IsWordAnimPlaying) return -1f;
+
+        float target = _wordAnimStartTime + WordAnimLeadIn + 0.2f;
+        float wait = target - Time.time;
+        return wait > 0.05f ? wait : -1f;
+    }
+
+    private void MarkWordAnimPlaying()
+    {
+        _wordAnimPlaying = true;
+        _wordAnimStartTime = Time.time;
+        _wordAnimEndTime = Time.time + WordAnimLeadIn + WordAnimDuration;
+        _wordAnimHardDeadline = Time.realtimeSinceStartup + WordAnimHardLimit;
+    }
+
      /// <summary>
     /// 播放连词更新动画
     /// </summary>
     IEnumerator ShowLimitWordAnim(Transform parent)
     { 
-        yield return new WaitForSeconds(1f);
+        MarkWordAnimPlaying();
+
+        yield return new WaitForSeconds(WordAnimLeadIn);
         GameObject dengObj = Instantiate(lantern.gameObject,parent);
         AddCount.transform.SetParent(parent);
         AddCount.transform.localPosition=new Vector3(0f,0f,0f); 
@@ -192,43 +264,40 @@ public class LimitBtnTable : MonoBehaviour
         
         dengObj.transform.localScale=new Vector3(1.2f,1.2f,1.2f);
         dengObj.transform.SetAsLastSibling();
-        dengObj.transform.localPosition=new Vector3(165f,165f,0f);
+        // ★ 直接落在目标图标正中（原来的 (165,165) 是「从图标右上方外面飞进来」的起点，
+        //   不飞了还留在那个偏移上，看起来就是「凭空在图标外面冒出来」）。
+        dengObj.transform.localPosition=new Vector3(0f,0f,0f);
         CanvasGroup canvas = dengObj.GetComponent<CanvasGroup>();
         if (canvas == null)
         {
             canvas = dengObj.AddComponent<CanvasGroup>();
         }
         canvas.alpha = 0f;
-        var midPos = (lantern.transform.localPosition + dengObj.transform.localPosition) / 2;
-        var BezierMidPos = (midPos + dengObj.transform.localPosition) / 2 + Vector3.left * 50;
-        Vector3[] MovePoints = CustomFlyInManager.Instance.CreatTwoBezierCurve(dengObj.transform.localPosition,lantern.transform.localPosition,BezierMidPos).ToArray();
-        
+
+        // ★ 已按要求移除「沿贝塞尔曲线飞向灯笼图标 + 灯泡放大/缩回」这一段：
+        //   灯笼直接在图标位置淡入 0.2s，不再飞行、不再缩放目标图标；
+        //   淡入后原地淡出并销毁，避免切页/插屏时残留一个悬在半空的灯笼。
+        //   原来挂在飞行 OnComplete 上的「激活特效/飘字、InitLimtBtnUI」也一并挪到这里，
+        //   否则移除飞行后飘字和特效永远不会触发。
         canvas.DOFade(1, 0.2f).OnComplete(() =>
         {
-            dengObj.transform.DOLocalPath(MovePoints, 0.3f).OnComplete(() =>
+            Effect.gameObject.SetActive(true);
+            AddCount.color = Color.clear;
+            AddCount.gameObject.SetActive(true);
+            InitLimtBtnUI();
+            canvas.DOFade(0, 0.2f).OnComplete(() => Destroy(dengObj));
+
+            AudioManager.Instance.PlaySoundEffect("levelOverLimitwordAward");
+
+            AddCount.DOColor(Color.white, 0.2f);
+            // 「+N」飘字上移：1.3s → 1s
+            AddCount.transform.DOLocalMoveY(130, 1f).OnComplete(() =>
             {
-                Effect.gameObject.SetActive(true);
-                AddCount.color=Color.clear;
-                AddCount.gameObject.SetActive(true);
-                InitLimtBtnUI();   
-                Destroy(dengObj);
-            });
-            
-            canvas.DOFade(1, 0.3f).OnComplete(() =>
-            {
-                AudioManager.Instance.PlaySoundEffect("levelOverLimitwordAward");
-                lantern.transform.DOScale(new Vector3(1.2f,1.15f,1.15f), 0.3f).OnComplete(() =>
+                // 变色 0.5s + 淡出 0.2s（合计 0.7s，保持原节奏）
+                AddCount.DOColor(Color.white, 0.5f).OnComplete(() =>
                 {
-                    AddCount.DOColor(Color.white,0.2f);
-                    AddCount.transform.DOLocalMoveY(130, 1.3f).OnComplete(() =>
-                    {
-                        AddCount.DOColor(Color.white, 0.5f).OnComplete(() =>
-                        {
-                            AddCount.DOColor(Color.clear, 0.2f);
-                        });
-                    });
-                    lantern.transform.DOScale(Vector3.one, 0.2f);
-                    InitLimtBtnUI();
+                    // 动效真正收尾（飘字淡出）：立刻放出"可插屏"信号，不必等时间窗走完
+                    AddCount.DOColor(Color.clear, 0.2f).OnComplete(() => _wordAnimPlaying = false);
                 });
             });
         });

@@ -26,6 +26,7 @@ public class BeginnerBonusPanel : UIWindow, IBackGestureClosePanel
     {
         closeBtn.AddClickAction(OnCloseClicked);
         actionBtn.AddClickAction(OnActionClicked);
+        
     }
 
     protected override void OnEnable()
@@ -168,6 +169,7 @@ public class BeginnerBonusPanel : UIWindow, IBackGestureClosePanel
             EventDispatcher.instance.TriggerBeginnerBonusClaimed();
             DOVirtual.DelayedCall(0.3f, () =>
             {
+                actionBtn.interactable = true; // 按钮状态还原
                 SystemManager.Instance.HidePanel(PanelType.BeginnerBonusPanel);
             });
             return;

@@ -55,9 +55,24 @@ public class ThemeManager : Singleton<ThemeManager>
     /// </summary>
     public int golfFirstLevel;
     /// <summary>
-    /// 关卡个位数相同时出现金箔
+    /// 关卡个位数相同时出现金箔。
+    /// ★ 改成列表：配置表 LevelNo 列现在是 "1_3_6_8" 这种多位写法，
+    ///   原来用 Vector2Int 只取前两位，导致 6/8 永远不会出金箔。
     /// </summary>
-    public Vector2Int levelGeNum;
+    public List<int> levelGeNums = new List<int>();
+
+    /// <summary>
+    /// 兼容旧调用：取前两个个位数（不足补 -1）。新代码请直接用 <see cref="levelGeNums"/>。
+    /// </summary>
+    public Vector2Int levelGeNum
+    {
+        get
+        {
+            int a = levelGeNums.Count > 0 ? levelGeNums[0] : -1;
+            int b = levelGeNums.Count > 1 ? levelGeNums[1] : -1;
+            return new Vector2Int(a, b);
+        }
+    }
     /// <summary>
     /// 关卡内出现金箔个数范围
     /// </summary>
@@ -154,7 +169,7 @@ public class ThemeManager : Singleton<ThemeManager>
             {
                 int levelid = int.Parse(fields[0].Trim());
                 
-                string[] levelGeNums = fields[1].Split('_');
+                string[] levelGeNumParts = fields[1].Split('_');
                 string[] countRanges = fields[2].Split('_');
                 
                 // 第一阶段：fields[3] 格式 "OneRange 4;10"  → 主题 1~4，金箔 10
@@ -167,7 +182,7 @@ public class ThemeManager : Singleton<ThemeManager>
                 ParseSingleRange(fields[5], isFirstStage: false);
 
                 golfFirstLevel = levelid;
-                levelGeNum = new Vector2Int(int.Parse(levelGeNums[0]), int.Parse(levelGeNums[1]));
+                levelGeNums = ParseLevelDigits(levelGeNumParts);
                 CountRange =  new Vector2Int(int.Parse(countRanges[0]), int.Parse(countRanges[1]));
                 
             }
@@ -178,6 +193,27 @@ public class ThemeManager : Singleton<ThemeManager>
         }
     }
     
+    /// <summary>
+    /// 解析「每逢关卡个位数」配置列，支持任意多位（如 "1_3_6_8"），非法值忽略并去重。
+    /// </summary>
+    private static List<int> ParseLevelDigits(string[] parts)
+    {
+        var result = new List<int>();
+        if (parts == null) return result;
+
+        foreach (var part in parts)
+        {
+            if (!int.TryParse(part.Trim(), out int digit)) continue;
+            if (digit < 0 || digit > 9)
+            {
+                Debug.LogWarning($"[Theme] 金箔个位数配置越界，已忽略: {part}");
+                continue;
+            }
+            if (!result.Contains(digit)) result.Add(digit);
+        }
+        return result;
+    }
+
     private void ParseSingleRange(string rawData, bool isFirstStage)
     {
         if (string.IsNullOrWhiteSpace(rawData))
@@ -422,25 +458,79 @@ public class ThemeManager : Singleton<ThemeManager>
     /// <returns></returns>
     public bool CanShowGoldLeaf()
     {
+        // ★ 必须以「当前真正在打的关卡」判定个位数。
+        //   CurrentChessStage 是「进度值」：重玩旧关卡、或进度已经推进到下一关时，
+        //   它的个位数和屏幕上显示的关卡号并不一致（例如进度 53 却在打 52 关，
+        //   按 53 算就是个位数 3 → 误判出金箔）。优先取本局的实际关卡号。
+        int curlevel = GetPlayingLevel();
+        int digit;
+        bool isEmojiLevel;
+        bool eligible = EvaluateGoldLeafEligibility(curlevel, out digit, out isEmojiLevel);
+
+        // 金箔总量已经攒够就不再出（这一条只影响"本局是否新生成"，不影响读档复核）
+        bool notEnough = GameDataManager.Instance != null && GameDataManager.Instance.UserData != null
+                         && GameDataManager.Instance.UserData.GoldLeaf < CalculateTotalGoldLeafNeeded();
+        bool result = eligible && notEnough;
+
+        Debug.Log($"[Theme][金箔] 关卡={curlevel}(进度={GameDataManager.Instance.UserData.CurrentChessStage}) " +
+                  $"个位数={digit} 命中尾数=[{string.Join(",", levelGeNums)}] " +
+                  $"首开={golfFirstLevel} emoji={isEmojiLevel} 总量已够={!notEnough} → {(result ? "出金箔" : "不出")}");
+
+        return result;
+    }
+
+    /// <summary>
+    /// 关卡级金箔资格：只看「关卡本身该不该有金箔」（开关 / 首开关卡 / 尾数 / Emoji），
+    /// <b>不含</b>「金箔总量是否已攒够」。
+    /// 用途：读档时复核存档里的 isGoldLeaf 标记是否合法 —— 旧版本按错误关卡号判定过，
+    /// 会把金箔标记永久写进关卡存档，之后即使规则改了也一直出金箔。这里用于识别并清理这种残留。
+    /// </summary>
+    /// <param name="level">要判定的关卡号；传 &lt;= 0 时自动取「本局实际在打的关卡」。</param>
+    public bool IsGoldLeafStageEligible(int level = -1)
+    {
+        if (level <= 0) level = GetPlayingLevel();
+        int digit;
+        bool isEmojiLevel;
+        return EvaluateGoldLeafEligibility(level, out digit, out isEmojiLevel);
+    }
+
+    /// <summary>
+    /// 金箔资格判定核心（不含金箔总量判断）。
+    /// </summary>
+    private bool EvaluateGoldLeafEligibility(int curlevel, out int digit, out bool isEmojiLevel)
+    {
+        digit = curlevel % 10;
+        isEmojiLevel = false;
+
+        if (curlevel <= 0) return false;
         if (!IsOpen()) return false;
-        
-        bool isRightlevel=false;
-        
-        int curlevel=GameDataManager.Instance.UserData.CurrentChessStage;
-        int digit = curlevel % 10;
-        if ((digit == levelGeNum.x || digit == levelGeNum.y)&&GameDataManager.Instance.UserData.GoldLeaf<CalculateTotalGoldLeafNeeded())
-        {
-            isRightlevel = true;
-        }
-        bool isEmojiLevel = false;
-        ChessStageInfo currStageInfo = ChessStageController.Instance.CurrStageInfo;
-        if (currStageInfo != null && currStageInfo.StageNumber == curlevel)
+        if (curlevel < golfFirstLevel) return false;
+        if (!levelGeNums.Contains(digit)) return false;
+
+        var ctrl = ChessStageController.Instance;
+        ChessStageInfo currStageInfo = ctrl != null ? ctrl.CurrStageInfo : null;
+        if (currStageInfo != null && currStageInfo.StageNumber == curlevel && currStageInfo.Puzzles != null)
         {
             // 通过判断当前关卡的词堆或棋盘中是否包含 Emoji 元素
-            // （如果你的 ChessStageInfo 有暴露单独的 Emoji 标识字段，也可以直接用那个字段）
-            isEmojiLevel = currStageInfo.Puzzles.Any(p => p.isEmoji); 
+            isEmojiLevel = currStageInfo.Puzzles.Any(p => p != null && p.isEmoji);
         }
-        return GameDataManager.Instance.UserData.CurrentChessStage >=golfFirstLevel&&isRightlevel && !isEmojiLevel;
+
+        return !isEmojiLevel;
+    }
+
+    /// <summary>
+    /// 取「本局实际在打的关卡号」：优先用舞台控制器已装载的关卡号（屏幕顶栏显示的那个），
+    /// 拿不到（不在关卡内/未初始化）再回落到存档进度 CurrentChessStage。
+    /// </summary>
+    private int GetPlayingLevel()
+    {
+        int progress = GameDataManager.Instance.UserData.CurrentChessStage;
+
+        var ctrl = ChessStageController.Instance;
+        if (ctrl != null && ctrl.CurrStageInfo != null && ctrl.CurrStageInfo.StageNumber > 0)
+            return ctrl.CurrStageInfo.StageNumber;
+
+        return progress;
     }
     
     

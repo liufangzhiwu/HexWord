@@ -1235,6 +1235,7 @@ public class ChessFinishView : UIWindow
         {
             EventDispatcher.instance.TriggerUpdateLayerCoin(true, false, false);
         }
+
         // =========================================
         //  队列第二位：限时活动逻辑及面板
         // =========================================
@@ -1244,8 +1245,20 @@ public class ChessFinishView : UIWindow
             _isWordsExtracted = true; // 锁住预判文案
             yield return new WaitForSeconds(FinishFlowTiming.LimitPanelGap);
 
+            bool limitReached = IsLimitTimeReached();
+
+            // ★ 每日任务段提前到这里：不弹限时活动面板时，「任务进度更新 + 叶子飞入」与灯笼动效
+            //   「显示进度条」的那一刻对齐（灯笼起播 1s 后淡入 0.2s → InitLimtBtnUI 刷进度条）。
+            //   原来这段排在插屏之后，中间隔着一整个插屏的时长，叶子永远比灯笼晚好几秒。
+            if (!limitReached)
+            {
+                Showlimiticon.SetActive(false);
+                ChessStageController.Instance.LimitPuzzleCount = cachedLimitCount;
+                yield return StartCoroutine(RunDailyTaskSection(true));
+            }
+
             // 根据进度决定是否自动弹出限时活动面板
-            if (IsLimitTimeReached())
+            if (limitReached)
             {
                 Showlimiticon.SetActive(true);
                 int pupaBeforeLimit = GameDataManager.Instance.ButterflyData.currPupa;
@@ -1259,11 +1272,17 @@ public class ChessFinishView : UIWindow
                     // 从限时活动按钮(世界坐标)起飞向蝴蝶按钮
                     yield return StartCoroutine(PlayPupaFlyAnim(pupaEarnedFromLimit, _limitBtnTable._limitTimeEventButton.transform.position, true));
                 }
+
+                // 面板关掉后再跑任务段：此时灯笼动效早已播完，不再对齐，按自身节奏播放
+                ChessStageController.Instance.LimitPuzzleCount = cachedLimitCount;
+                yield return StartCoroutine(RunDailyTaskSection(false));
             }
-            else
-            {
-                Showlimiticon.SetActive(false);
-            }
+        }
+        else
+        {
+            // 本局没有限时活动入口（未解锁 / 不展示）：任务段照旧单独跑
+            ChessStageController.Instance.LimitPuzzleCount = cachedLimitCount;
+            yield return StartCoroutine(RunDailyTaskSection(false));
         }
         // ★ 本页礼包弹窗（破冰 / 复购）已经占住结算页 → 本页不插屏，避免两个全屏营销叠在一起。
         //   这里提前判断是为了不把「主动让位」记成一次插屏失败埋点（AnalyticMgr.InsetAdFail）。
@@ -1273,6 +1292,19 @@ public class ChessFinishView : UIWindow
         }
         else
         {
+            // ★ 灯笼加词动效（LimitBtnTable.ShowLimitWordAnim）在 CheckAndShowLimitedTimeEvent 里异步起播，
+            //   整段约 2.0s；而上面只等了 LimitPanelGap(0.2s)。
+            //   原来插屏就是在这一刻拉起的：全屏一盖，结算页的 DOTween 被冻住 → 玩家看到「灯笼动效卡住」，
+            //   插屏关掉后才接着播。这里先等动效播完再出插屏（动效自带超时自愈，最长约 2.2s，
+            //   LimitBtnTable 未展示 / 已播完时立即放行）。
+            if (_limitBtnTable != null)
+                yield return _limitBtnTable.WaitForWordAnimDone();
+
+            // ★ 叶子飞入动效也一起等：它现在与灯笼进度条同时起播（约 1.9s 收尾），
+            //   插屏只等灯笼的话，遇到节奏偏差就可能把叶子尾部盖住。
+            if (_tasktable != null)
+                yield return _tasktable.WaitForTaskAnimDone();
+
             AdRuleManager.Instance.TryShowInterstitial((issuccess) =>
             {
                 if (issuccess)
@@ -1288,17 +1320,9 @@ public class ChessFinishView : UIWindow
             });
         }
         // 将按钮显示逻辑提出来，并加一个安全判定。确保流程走到这里时，必定会展示按钮
-        if (!nextStageBtn.gameObject.activeSelf)
-        {
-            nextStageBtn.gameObject.SetActive(true);
-            
-            CanvasGroup btnCanvasGroup = nextStageBtn.gameObject.GetComponent<CanvasGroup>();
-            if (btnCanvasGroup != null)
-            {
-                btnCanvasGroup.alpha = 0;
-                btnCanvasGroup.DOFade(1, 0.3f);
-            }
-        }
+        // ★ 位置保持在插屏之后：按钮一旦可点就会直接进下一关并关掉结算页，
+        //   提前露出会把本页插屏跳过去，所以这里仍按「动效播完 → 插屏 → 按钮」的顺序。
+        ShowNextStageButton();
         // ==========================================
         // 🌟【新时序接入】：检查并弹出【新手奖励】
         // ==========================================
@@ -1400,13 +1424,9 @@ public class ChessFinishView : UIWindow
             yield return new WaitForSeconds(FinishFlowTiming.CoinFlyGap);
         }
 
-        ChessStageController.Instance.LimitPuzzleCount = cachedLimitCount;
-        if (!GameDataManager.Instance.UserData.isAllCompleteTask && _tasktable.TaskBtn.gameObject.activeSelf)
-        {
-            _tasktable.CheckTasksScreen();
-            yield return new WaitForSeconds(FinishFlowTiming.TaskPanelGap);
-        }
-
+        // ★ 每日任务段（进度更新 + 叶子飞入动效）已提前到限时活动段旁执行，
+        //   详见 RunDailyTaskSection()：这样叶子与灯笼进度条同一刻出现，而不是等插屏关掉后才飞。
+        //   这里只保留进度字段清零（捕鱼段之后不再使用）。
         ChessStageController.Instance.LimitPuzzleCount = 0;
         if (FishInfoController.Instance.IsOpen() &&
             FishInfoController.Instance.IsShowFishProgressAnim() && 
@@ -1428,7 +1448,52 @@ public class ChessFinishView : UIWindow
         }
 #endif
     }
-    
+
+    /// <summary>
+    /// 显示「下一关」按钮（首次显示时淡入）。
+    /// ★ 幂等：已显示则直接返回，因此可以在多个时点安全调用。
+    /// ★ 时点：在动效（灯笼 / 叶子）播完并拉起插屏之后，与原来的顺序一致 ——
+    ///   按钮一可点就会关掉结算页进下一关，过早露出会把本页插屏跳过去。
+    /// </summary>
+    private void ShowNextStageButton()
+    {
+        if (nextStageBtn == null) return;
+        if (nextStageBtn.gameObject.activeSelf) return;
+
+        nextStageBtn.gameObject.SetActive(true);
+
+        CanvasGroup btnCanvasGroup = nextStageBtn.gameObject.GetComponent<CanvasGroup>();
+        if (btnCanvasGroup != null)
+        {
+            btnCanvasGroup.alpha = 0f;
+            btnCanvasGroup.DOFade(1f, 0.3f);
+        }
+    }
+
+    /// <summary>
+    /// 结算页每日任务段：更新任务进度并起「叶子飞入每日任务按钮」动效。
+    /// ★ 位置被刻意提前到限时活动（灯笼）段旁边：叶子与灯笼进度条同一刻出现，
+    ///   而不是等插屏播完、页面回到结算后才飞（那样两者永远错开一整段插屏的时间）。
+    /// </summary>
+    /// <param name="alignToLantern">
+    /// true = 把叶子动效起播时刻对齐到灯笼「显示进度条」的那一刻（灯笼起播 1s + 淡入 0.2s）；
+    /// false = 按自身默认节奏（1s 后）播放。
+    /// </param>
+    private IEnumerator RunDailyTaskSection(bool alignToLantern)
+    {
+        if (GameDataManager.Instance.UserData.isAllCompleteTask || _tasktable == null
+            || !_tasktable.TaskBtn.gameObject.activeSelf)
+            yield break;
+
+        // 灯笼动效没在播、或进度条已经显示过 → 返回 -1，TaskTable 回落到默认 1s
+        float alignDelay = (alignToLantern && _limitBtnTable != null)
+            ? _limitBtnTable.GetDelayToProgressShow()
+            : -1f;
+
+        _tasktable.CheckTasksScreen(alignDelay);
+        yield return new WaitForSeconds(FinishFlowTiming.TaskPanelGap);
+    }
+
     private IEnumerator UpdateFishRankUI()
     {
         FishInfoController.Instance.RoundResultFishRank();

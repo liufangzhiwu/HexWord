@@ -130,9 +130,8 @@ public class MyThemeScreen : UIWindow
     {
         int curlevel = GameDataManager.Instance.UserData.CurrentChessStage;
 
-        // 目标个位数条件
-        int targetDigit1 = ThemeManager.Instance.levelGeNum.x;
-        int targetDigit2 = ThemeManager.Instance.levelGeNum.y;
+        // 目标个位数条件（★ 支持 "1_3_6_8" 这种多位配置，原来只取前两位会漏掉 6/8）
+        List<int> targetDigits = ThemeManager.Instance.levelGeNums;
 
         if (curlevel < ThemeManager.Instance.golfFirstLevel)
         {
@@ -150,7 +149,7 @@ public class MyThemeScreen : UIWindow
         for (int i = nextLevel; i <= nextLevel + 1000; i++)
         {
             int digit = i % 10;
-            if (digit == targetDigit1 || digit == targetDigit2)
+            if (targetDigits != null && targetDigits.Contains(digit))
             {
                 targetLevel = i;
                 break;

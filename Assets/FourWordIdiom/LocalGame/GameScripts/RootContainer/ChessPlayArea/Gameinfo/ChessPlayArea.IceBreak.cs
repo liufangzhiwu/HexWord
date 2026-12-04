@@ -281,7 +281,11 @@ public partial class ChessPlayArea
 
         if (icedTiles.Count == 0) return;
 
-        // AudioManager.Instance.PlaySoundEffect("ice_break"); // 播放冰块碎裂音效
+        // ★ 播放碎冰音效：与答题连带破冰（ChessboardGrid）口径一致，整批只播一次，
+        //   避免 N 个格子叠 N 声把音效炸成噪音。
+        //   资源是 Musics/IceBreak.MP3，AudioManager 按名字从 "musics" 包加载 —— 对大小写敏感，
+        //   原来这行是注释状态、且名字写成 "ice_break"（下划线 + 全小写），所以视频破冰一直没声音。
+        AudioManager.Instance.PlaySoundEffect("IceBreak", 0, 1);
 
         foreach (var tile in icedTiles)
         {
