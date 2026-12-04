@@ -180,11 +180,11 @@ public class GiftTable : MonoBehaviour
         {
             if (string.IsNullOrEmpty(shopItem.discount))
             {
-                discount.transform.parent.gameObject.SetActive(false);
+                discount.transform.parent.transform.parent.gameObject.SetActive(false);
             }
             else
             {
-                discount.transform.parent.gameObject.SetActive(true);
+                discount.transform.parent.transform.parent.gameObject.SetActive(true);
                 discount.text = shopItem.discount;
             }
         }

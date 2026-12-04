@@ -30,22 +30,32 @@ public static class FinishFlowTiming
     /// <summary>限时活动按钮动效播完后，等面板弹出的间隔（原 0.5）</summary>
     public const float LimitPanelGap = 0.2f;
 
-    /// <summary>禅意总分滚动结束后，进入下一段的缓冲（原 0.3）</summary>
-    public const float AfterZenRoll = 0.12f;
+    /// <summary>禅意总分滚动结束后，进入下一段的缓冲（原 0.3；20261204 收到 0.04 —— 分数加完莲花要立刻起飞）</summary>
+    public const float AfterZenRoll = 0.04f;
 
     /// <summary>金币起飞后进入下一段的缓冲（原 0.5）</summary>
     public const float CoinFlyGap = 0.2f;
 
     // ======================= 莲花飞榜 =======================
 
-    /// <summary>中心荷花点亮（淡入）时长（原 1.5）</summary>
-    public const float LotusLightFade = 0.6f;
+    /// <summary>
+    /// 中心荷花点亮（淡入）时长（原 1.5 → 0.35）。
+    /// ★ 20261204：点亮改为与起飞**并行**，不再阻塞。飞行的莲花会盖在中心荷花上，
+    ///   所以这里只决定"飞走后留下的那颗荷花多快变亮"，不占用总时长。
+    /// </summary>
+    public const float LotusLightFade = 0.35f;
 
-    /// <summary>荷花点亮后到起飞之间的停顿（原 1.75 的盲等）</summary>
-    public const float LotusLightHold = 0.2f;
+    /// <summary>飞行莲花在起点弹出的时长（原 0.3）</summary>
+    public const float LotusPopScale = 0.18f;
+
+    /// <summary>弹出后、起飞前的悬停展示（原 0.3；数字要让玩家看清，但不必久留）</summary>
+    public const float LotusFlyHold = 0.06f;
+
+    /// <summary>莲花沿弧线飞向禅修榜按钮的时长（原 1.0）</summary>
+    public const float LotusFlyDuration = 0.5f;
 
     /// <summary>莲花落位后的缓冲（原 0.3）</summary>
-    public const float AfterLotusLand = 0.12f;
+    public const float AfterLotusLand = 0.08f;
 
     // ======================= 任务 / 蝶蛹 =======================
 

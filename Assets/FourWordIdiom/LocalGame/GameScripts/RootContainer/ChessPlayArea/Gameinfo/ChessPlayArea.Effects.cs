@@ -285,6 +285,14 @@ public partial class ChessPlayArea
             });
         }
     }
+    // ======================= 通关横幅 / EndOne 起势节奏 =======================
+    // ★ 20261204：EndOne（Animator 状态速度 1.3→2.4、各粒子 simulationSpeed 1→2 / 3→5）整体提了近一倍，
+    //   这里的两拍等待必须同步减半，否则会出现"粒子已经演完了、画面还在空等"。
+    private const float ZenBannerEndOneLead = 0.26f;    // EndOne 起势 → 播开箱音（原 0.5）
+    private const float ZenBannerEndOneToShow = 0.32f;  // 开箱音 → 横幅弹出（原 0.6）
+    private const float ZenBannerHold = 0.9f;           // 横幅驻留（原 1.6）
+    private const float ZenBannerFadeOut = 0.1f;        // 横幅收场淡出（原为硬切 SetActive）
+
      /// <summary>
     /// 串联“禅意分位置起飞 ➔ 屏幕中心消失 ➔ 弹出常驻横幅”的视觉工作流
     /// </summary>
@@ -328,7 +336,7 @@ public partial class ChessPlayArea
             //
             // _bannerLiziCache.SetActive(true);
             // effectPointTrans.gameObject.SetActive(true);
-             yield return new WaitForSeconds(0.5f);
+             yield return new WaitForSeconds(ZenBannerEndOneLead);
             AudioManager.Instance.PlaySoundEffect("result_chest_open",0,1);
             // lightYeTrans.gameObject.SetActive(true);
             // effectPointTrans.gameObject.SetActive(false);
@@ -346,7 +354,7 @@ public partial class ChessPlayArea
             // liziRect.DOLocalMove(endLocal, 0.75f).SetEase(Ease.InOutSine).OnComplete(() => {
             //     isFlyDone = true;
             // });
-            yield return new WaitForSeconds(0.6f);
+            yield return new WaitForSeconds(ZenBannerEndOneToShow);
             // yield return new WaitUntil(() => isFlyDone);
             // DOVirtual.DelayedCall(0.5f, () => 
             // {
@@ -400,9 +408,18 @@ public partial class ChessPlayArea
                 _bannerCachePool[styleNumber] = activeBanner;
             }
         }
-            // 3. 赋值文本数据（请根据你预制体里的实际结构获取）
+            // 3. 赋值文本数据（请根据预制体里的实际结构获取）
             if (activeBanner != null)
             {        
+                // ★ 横幅是缓存复用的：上一轮收场淡出可能被打断（面板提前关闭），
+                //   这里开机前先把 alpha 复位，否则本次会以半透明状态出现。
+                CanvasGroup reuseCg = activeBanner.GetComponent<CanvasGroup>();
+                if (reuseCg != null)
+                {
+                    reuseCg.DOKill();
+                    reuseCg.alpha = 1f;
+                }
+
                 RectTransform bannerRect = activeBanner.GetComponent<RectTransform>();
                 if (bannerRect != null)
                 {
@@ -459,12 +476,14 @@ public partial class ChessPlayArea
                 }
                 AudioManager.Instance.PlaySoundEffect("BannerShow",0,1); 
                 
-                // 4. 控制横幅的生命周期 (假设停留 2.5 秒后自动销毁进入下一环节，或者你给预制体上的按钮绑点击事件)
-                DOVirtual.DelayedCall(1.6f, () => 
+                // 4. 控制横幅的生命周期（驻留缩短 + 快速淡出收场）
+                DOVirtual.DelayedCall(ZenBannerHold, () =>
                 {
-                    _bannerLiziCache.SetActive(false); // 抵达中心瞬间彻底消失
-                    activeBanner.SetActive(false);
-                    onComplete?.Invoke(); // 触发回调，允许流水线继续走阶段三
+                    HideBannerWithFade(activeBanner, () =>
+                    {
+                        if (_bannerLiziCache != null) _bannerLiziCache.SetActive(false); // 抵达中心瞬间彻底消失
+                        onComplete?.Invoke(); // 触发回调，允许流水线继续走阶段三
+                    });
                 });
             }
         else
@@ -475,6 +494,32 @@ public partial class ChessPlayArea
         }
     }
    
+    /// <summary>
+    /// 横幅收场：先快速淡出再失活，避免"啪"一下硬切。
+    /// ★ 横幅预制体本身没有 CanvasGroup，这里按需补一个；补之前先确认没有已存在的（有就复用，
+    ///   不能重复 Add，也不该覆盖掉预制体自己的 alpha 动画）。
+    /// ★ 淡出结束、失活之前必须把 alpha 复位成 1 —— 横幅是缓存复用的，否则下次出现是透明的。
+    /// </summary>
+    private void HideBannerWithFade(GameObject banner, Action onComplete)
+    {
+        if (banner == null)
+        {
+            onComplete?.Invoke();
+            return;
+        }
+
+        CanvasGroup cg = banner.GetComponent<CanvasGroup>();
+        if (cg == null) cg = banner.AddComponent<CanvasGroup>();
+
+        cg.DOKill();
+        cg.DOFade(0f, ZenBannerFadeOut).SetEase(Ease.OutQuad).OnComplete(() =>
+        {
+            cg.alpha = 1f;          // 复位，供下次 SetActive(true) 复用
+            banner.SetActive(false);
+            onComplete?.Invoke();
+        });
+    }
+
     /// <summary>
     /// 处理树叶关卡结束时，将收集到的奖励飞向对应的顶部目标
     /// </summary>
@@ -616,9 +661,30 @@ public partial class ChessPlayArea
         });
     }
 
+    // ======================= 剩余时间兑换禅意分 · 表现节奏 =======================
+    // ★ 20261204 整体提速：原来从高亮前摇到最后一颗粒子落点 ≈ 2.2~2.7s，通关后这段空转偏长。
+    //   下面每个常量对应原来那处魔法数字，后续调节奏只改这里。
+    private const float TimeBonusLeadIn = 0.12f;      // 前摇：时间 UI 高亮 + 轻微闪烁（原 0.3）
+    private const float TimeBonusRollMin = 0.45f;     // 倒计时滚到 00:00 的下限（原 1.0）
+    private const float TimeBonusRollMax = 0.65f;     // 倒计时滚到 00:00 的上限（原 1.5）
+    private const float TimeBonusFlyMin = 0.28f;      // 单颗粒子飞行下限（原 0.7）
+    private const float TimeBonusFlyMax = 0.5f;       // 单颗粒子飞行上限（原 1.1）
+    private const float TimeBonusTailBuffer = 0.06f;  // 最后一颗落点后的缓冲（原 0.1）
+
+    /// <summary>
+    /// 剩余时间兑换禅意分：单颗粒子的飞行时长。
+    /// ★ 真实起飞的 tween 与「还要等多久才弹横幅」的估算**必须共用这一个公式** ——
+    ///   旧代码估算写的是 Clamp(…, 0.6, 1.8)、实际飞行是 Clamp(…, 0.7, 1.1)，
+    ///   两个上限不一致，每关都会多等 0.7s 才出横幅。
+    /// </summary>
+    private float GetTimeBonusFlyDuration(float distance)
+    {
+        return Mathf.Clamp(distance * 0.5f, TimeBonusFlyMin, TimeBonusFlyMax);
+    }
+
     /// <summary>
     /// 剩余时间兑换禅意分表现流水线 
-    /// (1秒内清空时间 -> 原汁原味复刻 FlyToZenScore 的轨迹 -> 调用 UpdateZenScoreUI 结算)
+    /// (滚动清空时间 -> 复刻 FlyToZenScore 的轨迹 -> 调用 UpdateZenScoreUI 结算)
     /// </summary>
     private IEnumerator PlayTimeBonusToZenScoreFlow(int bonusScore)
     {
@@ -656,12 +722,12 @@ public partial class ChessPlayArea
         //     gameTimeBg.color = yellowGlow;
         // }
         
-        // 1. 动画前摇：时间文本轻微闪烁
+        // 1. 动画前摇：时间文本轻微闪烁（两下即可，原 4 下 0.6s 会拖到滚动阶段后面）
         if (_timerText != null)
         {
-            _timerText.transform.DOScale(1.2f, 0.15f).SetLoops(4, LoopType.Yoyo);
+            _timerText.transform.DOScale(1.2f, 0.08f).SetLoops(2, LoopType.Yoyo);
         }
-        yield return new WaitForSeconds(0.3f);
+        yield return new WaitForSeconds(TimeBonusLeadIn);
 
         // 动态计算粒子数量（防止分数太大导致粒子过多）
         float initialTime = Mathf.Max(0, _remainingTime);
@@ -673,7 +739,7 @@ public partial class ChessPlayArea
         int particleCount = Mathf.Clamp(Mathf.FloorToInt(initialTime / 15f), 2, 6);
         
         // 时间UI 滚动到 00:00 的总时长
-        float totalTimeRollDuration = Mathf.Clamp(initialTime / 100f, 1.0f, 1.5f);
+        float totalTimeRollDuration = Mathf.Clamp(initialTime / 100f, TimeBonusRollMin, TimeBonusRollMax);
         float emitInterval = totalTimeRollDuration / particleCount;
 
         int baseAdd = bonusScore / particleCount;
@@ -681,7 +747,7 @@ public partial class ChessPlayArea
         int currentVisualScore = _lastZenScore;
 
         Sequence mainSeq = DOTween.Sequence().SetLink(this.gameObject);
-        // 2. 时间 UI 在 1 秒内平滑滚动到 0
+        // 2. 时间 UI 平滑滚动到 0（0.45~0.65s，原 1.0~1.5s）
         mainSeq.Insert(0, DOVirtual.Float(initialTime, 0f, totalTimeRollDuration, (v) => 
         {
             int m = Mathf.FloorToInt(v) / 60;
@@ -724,7 +790,7 @@ public partial class ChessPlayArea
                     // ★ 飞入路径：先朝目标方向斜向上冲，再落到目标点（目标在倒计时左上方）。
                     //   注意不能用"起点正上方"做控制点：终点在左上，纯垂直上冲会把粒子带出屏幕。
                     float distance = Vector3.Distance(startPos, endPos);
-                    float duration = Mathf.Clamp(distance * 0.5f, 0.7f, 1.1f);
+                    float duration = GetTimeBonusFlyDuration(distance);
 
                     // 控制点 = 起点朝目标方向推进 55%，再整体抬高（抬高量按距离比例，避免出屏）
                     Vector3 toTarget = endPos - startPos;
@@ -771,14 +837,15 @@ public partial class ChessPlayArea
             currentVisualScore = stepEndScore;
             
             // 预测这颗粒子落地的时间点，找出整个循环里的最大值
-            float expectedDuration = Mathf.Clamp(Vector3.Distance(startPos, endPos) * 0.5f, 0.6f, 1.8f);
+            // ★ 与真实飞行共用 GetTimeBonusFlyDuration，避免估算大于实际而白等
+            float expectedDuration = GetTimeBonusFlyDuration(Vector3.Distance(startPos, endPos));
             if (emitTime + expectedDuration > maxFlightDuration)
             {
                 maxFlightDuration = emitTime + expectedDuration;
             }
         }
-        // 等待最晚到达的粒子飞完，再额外留 0.2 秒让老虎机动画滚完，然后再呼出横幅
-        yield return new WaitForSeconds(maxFlightDuration + 0.1f);
+        // 等待最晚到达的粒子飞完，再留一点缓冲让老虎机动画滚完，然后呼出横幅
+        yield return new WaitForSeconds(maxFlightDuration + TimeBonusTailBuffer);
         _remainingTime = 0f; 
         if (_timerText != null) 
         {

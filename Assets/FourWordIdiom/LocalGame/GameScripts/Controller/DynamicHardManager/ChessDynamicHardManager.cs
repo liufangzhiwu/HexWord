@@ -51,6 +51,74 @@ public  class LevelDifficultyData
         this.intervalE05 = intervalE05;
     }
 }
+
+/// <summary>
+/// 金币价值优化（H拼字V3.3 动态难度3优化）：
+/// 按玩家持有资产 V 分档，给出减E系数 P 与加E系数 Q。
+/// 数据来源：独立配置表 cypz_dynamicConfig_Pay（列：GoldValue 区间 / P / Q1 / Q2，区间左开右闭）
+/// </summary>
+[Serializable]
+public class PayEffectTier
+{
+    public int   minV;   // 区间下界（左开，仅用于日志与排序）
+    public int   maxV;   // 区间上界（右闭）；末档 999999999 视为无穷
+    public float p;      // 减E系数（用道具提示时，E - Cn×P）
+    public float q1;     // 加E系数：拼字进度 < QStage
+    public float q2;     // 加E系数：拼字进度 >= QStage
+
+    public PayEffectTier() { }   // Unity 序列化 / Inspector 增删项需要无参构造
+
+    public PayEffectTier(int minV, int maxV, float p, float q1, float q2)
+    {
+        this.minV = minV;
+        this.maxV = maxV;
+        this.p = p;
+        this.q1 = q1;
+        this.q2 = q2;
+    }
+
+    /// <summary>区间文本，如 "(1000, 6000]"；末档显示 "(10000, +∞)"</summary>
+    public string RangeText => maxV >= 999999999 ? $"({minV}, +∞)" : $"({minV}, {maxV}]";
+}
+
+/// <summary>
+/// P/Q 系数计算结果（含中间量 V，仅用于日志核对）
+/// </summary>
+public readonly struct PayEffectFactor
+{
+    public readonly float  P;
+    public readonly float  Q;
+    public readonly double V;
+    public readonly bool   Enabled;   // false = 走 1 倍（开关关 / 配置缺失 / 保护期内停用）
+
+    // ---- 以下为日志核对用的中间量，不参与计算 ----
+    public readonly string VDetail;      // V 的构成，如 “金币3200 + 灯泡3×80 + 火箭1×150 + 复活0×150”
+    public readonly int    TierMaxV;     // 命中档位的上界（999999999 = 无上界）
+    public readonly string TierRange;    // 命中档位区间文本，如 "(3000, 6000]"
+    public readonly float  PCfg;         // 档位配置里的 P（未做 P 下限保护）
+    public readonly float  Q1Cfg;        // 档位配置里的 Q1
+    public readonly float  Q2Cfg;        // 档位配置里的 Q2
+    public readonly int    Progress;     // 拼字关卡进度（CurrentChessStage）
+    public readonly bool   PForcedZero;  // true = V 超过最高有界档，P 被强制为 0
+    public readonly string DisabledReason; // Enabled=false 时的原因（开关关/分档空/保护期）
+
+    public PayEffectFactor(float p, float q, double v, bool enabled,
+                           string vDetail = "", int tierMaxV = 0, float pCfg = 1f,
+                           float q1Cfg = 1f, float q2Cfg = 1f, int progress = 0,
+                           bool pForcedZero = false, string disabledReason = "",
+                           string tierRange = "")
+    {
+        P = p; Q = q; V = v; Enabled = enabled;
+        VDetail = vDetail; TierMaxV = tierMaxV; PCfg = pCfg;
+        Q1Cfg = q1Cfg; Q2Cfg = q2Cfg; Progress = progress;
+        PForcedZero = pForcedZero; DisabledReason = disabledReason;
+        TierRange = tierRange;
+    }
+
+    public static PayEffectFactor Neutral(double v = 0, string reason = "", string vDetail = "")
+        => new PayEffectFactor(1f, 1f, v, false, vDetail, 0, 1f, 1f, 1f, 0, false, reason);
+}
+
 /// <summary>
 /// 拼字动态难度
 /// </summary>
@@ -107,6 +175,41 @@ public class ChessDynamicHardManager : MonoBehaviour
     
     [Tooltip("关卡区间的操作配置")]
     public List<LevelDifficultyData> LevelDifficultyDatas = new List<LevelDifficultyData>();
+
+    [Space(10)]
+    [Header("金币价值优化（P/Q 系数，H拼字V3.3）")]
+    public int PayEffectSwitch = 1;
+    /// <summary>主表里是否显式配了 cypz_payEffectSwitch（没配 = 默认开启）</summary>
+    private bool payEffectSwitchFromConfig;
+
+    /// <summary>
+    /// 内置默认分档表：与 cypz_dynamicConfig_Pay 策划表保持一致。
+    /// 该需求默认开启 —— 服务器表没建好 / 兜底包没打进 / 断网拉不到配置时，仍按这张表生效，
+    /// 不会因为配置缺失而静默变成 P=Q=1。策划要调档只需改表，无需发版。
+    /// 区间左开右闭，末档 999999999 视为无穷。
+    /// </summary>
+    private static readonly PayEffectTier[] DefaultPayEffectTiers =
+    {
+        new PayEffectTier(0,     1000,      1f,   1f,   1f),
+        new PayEffectTier(1000,  2000,      0.8f, 1.2f, 1.3f),
+        new PayEffectTier(2000,  3000,      0.5f, 1.4f, 1.5f),
+        new PayEffectTier(3000,  6000,      0.3f, 1.6f, 1.8f),
+        new PayEffectTier(6000,  10000,     0.1f, 1.8f, 2f),
+        new PayEffectTier(10000, 999999999, 0f,   2f,   2.5f),
+    };
+
+    [Tooltip("Q2 的拼字关卡进度门槛：CurrentChessStage >= 该值 用 Q2，否则用 Q1（表头固定写 ≥1000）")]
+    public int PayEffectQStage = 1000;
+
+    [Tooltip("已废弃：P 不再设下限，直接取 cypz_dynamicConfig_Pay 表里的值（末档 10000_999999999 的 P=0 即为需求）")]
+    public float PayEffectPMin = 0.1f;
+
+    [Tooltip("付费保护期内是否停用 P/Q（1=停用，P=Q=1）。避免与 cypz_payProtect 的降2档互相抵消")]
+    public int PayEffectProtectReset = 1;
+
+    [Tooltip("资产分档（由 cypz_dynamicConfig_Pay 解析：区间 左开右闭 / P / Q1 / Q2）")]
+    public List<PayEffectTier> PayEffectTiers = new List<PayEffectTier>();
+
     private void Awake()
     {
         if (Instance == null)
@@ -194,9 +297,11 @@ public class ChessDynamicHardManager : MonoBehaviour
     {
         string dynamicCsvData = null;
         string levelCsvData = null;
-        // 🌟 1. 定义两把锁
+        string payGoldCsvData = null;          // ★ 金币价值优化独立表 cypz_dynamicConfig_Pay
+        // 🌟 1. 定义三把锁
         bool isDynamicDone = false;
         bool isLevelDone = false;
+        bool isPayDone = false;
         // ==========================================
         // 1. 获取主配置 (dynamicConfig)
         // ==========================================
@@ -211,9 +316,16 @@ public class ChessDynamicHardManager : MonoBehaviour
             onSuccess: (response) => { levelCsvData = response.CsvString; isLevelDone = true;},
             onError:   (error) => {isLevelDone = true; Debug.Log("服务器拉取 cypz_levelDifficultyChange 难度配置失败，准备兜底"); }
         ));
-        
+        // ==========================================
+        // 3. 获取金币价值配置 (cypz_dynamicConfig_Pay)：按 V 区间给出 P/Q1/Q2
+        // ==========================================
+        StartCoroutine(  APIGateway.Instance.GameConfigApi.GetGameConfig("cypz_dynamicConfig_Pay",
+            onSuccess: (response) => { payGoldCsvData = response.CsvString; isPayDone = true; },
+            onError:   (error) => { isPayDone = true; Debug.Log("服务器拉取 cypz_dynamicConfig_Pay 配置失败，准备兜底"); }
+        ));
+
         float timeout = 5f;
-        while (!(isDynamicDone && isLevelDone) && timeout > 0)
+        while (!(isDynamicDone && isLevelDone && isPayDone) && timeout > 0)
         {
             timeout -= Time.deltaTime;
             yield return null;
@@ -237,6 +349,16 @@ public class ChessDynamicHardManager : MonoBehaviour
             TextAsset levelCsvFile = AdvancedBundleLoader.SharedInstance.LoadTextFile("gameinfo", "cypz_levelDifficultyChange");
             levelCsvData = levelCsvFile?.text;
         }
+        if (string.IsNullOrEmpty(payGoldCsvData))
+        {
+            TextAsset payCsvFile = AdvancedBundleLoader.SharedInstance.LoadTextFile("gameinfo", "cypz_dynamicConfig_Pay");
+            payGoldCsvData = payCsvFile?.text;
+            PayConfigSource = payCsvFile != null ? "本地gameinfo包" : "缺失";
+        }
+        else
+        {
+            PayConfigSource = "服务器";
+        }
         
         // ==========================================
         // 4. 解析生效
@@ -251,6 +373,12 @@ public class ChessDynamicHardManager : MonoBehaviour
         else
             Debug.LogError("Failed to load cypz_levelDifficultyChange csv data.");
 
+        // ★ 金币价值表：必须在 ConverCSVToJSON 之后解析（主表里若残留旧格式 cypz_payEffect，以独立表为准）
+        if (!string.IsNullOrEmpty(payGoldCsvData))
+            ParsePayTable(payGoldCsvData);
+        else
+            Debug.LogWarning("未读到 cypz_dynamicConfig_Pay，金币价值 P/Q 将按 1 倍处理（等同于关闭）");
+
         // 配置装载结果自检：开关是否真的打开、两张表的解析结果是否齐全
         string gateLog = "";
         if (CheckLevelOpen.TryGetValue(1, out var g1))
@@ -260,8 +388,12 @@ public class ChessDynamicHardManager : MonoBehaviour
         Debug.Log($"<color=#00FFFF>[动态难度-装载完成]</color> 来源:{(string.IsNullOrEmpty(NowConfigSource) ? "未知" : NowConfigSource)} | " +
                   $"开关(DynamicHardIsOpen):<b>{DynamicHardIsOpen}</b> | " +
                   $"提前激活门槛:{CheckLevelOpen.Count}条{(gateLog.Length > 0 ? $"（{gateLog}）" : "（缺失）")} | " +
-                  $"难度档位:{LevelDifficultyDatas.Count}档 | 关卡区间:{LevelBounds.Count}段 | 每日减负:E≥{dayEValue}/{dayDecrLevel}关");
+                  $"难度档位:{LevelDifficultyDatas.Count}档 | 关卡区间:{LevelBounds.Count}段 | 简单模式配置:{difficultyModes.Count}项 | 每日减负:E≥{dayEValue}/{dayDecrLevel}关 | " +
+                  $"金币价值:档位={(PayEffectTiers.Count > 0 ? PayEffectTiers.Count.ToString() : "0(用内置默认表6档)")}(来源:{(string.IsNullOrEmpty(PayConfigSource) ? "未读到" : PayConfigSource)})/开关={(payEffectSwitchFromConfig ? (PayEffectSwitch == 1 ? "1(显式)" : "0(显式关闭)") : "默认开启")}/Q门槛={PayEffectQStage}关/保护期停用={PayEffectProtectReset}");
     }
+
+    /// <summary>金币价值表来源（服务器 / 本地包），仅用于日志</summary>
+    private string PayConfigSource;
 
     /// <summary>本次配置来源（服务器 / 本地包），仅用于日志</summary>
     private string NowConfigSource;
@@ -309,9 +441,11 @@ public class ChessDynamicHardManager : MonoBehaviour
     
     private void ConverCSVToJSON(string data)
     {
-        string[] lines =  data.Split(new[] { '\n', '\r' }, System.StringSplitOptions.RemoveEmptyEntries);
+        // ★ 必须按「CSV 逻辑行」切分：描述列里可能含换行（如 cypz_difficultChange 的说明文字），
+        //   直接 Split('\n') 会把这个参数行劈成两半，导致整行 paramId 对不上、参数静默丢失。
+        List<string> lines = SplitCsvRecords(data);
 
-        for (int i = 2; i < lines.Length; i++)
+        for (int i = 2; i < lines.Count; i++)
         {
             string[] fields = ToolUtil.ParseCsvLineKeepQuotes(lines[i]);
             if (fields.Length >= 3)
@@ -368,12 +502,86 @@ public class ChessDynamicHardManager : MonoBehaviour
                             difficultyModes.Add(num);
                     });
                 }
+                // ===== 金币价值优化（H拼字V3.3 动态难度3优化）=====
+                // 档位数据已拆到独立表 cypz_dynamicConfig_Pay（见 ParsePayTable）；
+                // 主表这里只保留"可选"的开关/门槛覆盖项，配了就生效，不配就用默认。
+                else if (paramId == "cypz_payEffectSwitch")
+                {
+                    if (int.TryParse(valueStr, out int sw)) { PayEffectSwitch = sw; payEffectSwitchFromConfig = true; }
+                }
+                else if (paramId == "cypz_payEffectQStage")
+                {
+                    if (int.TryParse(valueStr, out int qStage)) PayEffectQStage = qStage;
+                }
+                else if (paramId == "cypz_payEffectPMin")
+                {
+                    if (float.TryParse(valueStr, out float pMin)) PayEffectPMin = pMin;
+                }
+                else if (paramId == "cypz_payEffectProtectReset")
+                {
+                    if (int.TryParse(valueStr, out int pr)) PayEffectProtectReset = pr;
+                }
+                // 兼容旧配置：若主表里还留着 cypz_payEffect 分档行，也能解析（格式：上界V,P,Q1,Q2_...）
+                else if (paramId == "cypz_payEffect")
+                {
+                    ParseLegacyPayEffectTiers(valueStr);
+                }
             }
             else
             {
                 Debug.LogWarning($"Skipping line {i + 1}: Not enough fields.");
             }
         }
+    }
+
+    /// <summary>
+    /// 按 CSV 逻辑行切分数据：引号内的换行不当作行尾。
+    /// 原实现直接 Split('\n','\r')，遇到"描述列里带换行"的参数行会把一行劈成两行，
+    /// 造成 paramId 丢失（cypz_difficultChange 就是这样没被读到的，进而让 difficultyModes 为空，
+    /// 最终在 GetHardMode 越界、关卡创建中断、结算页卡死）。
+    /// </summary>
+    private static List<string> SplitCsvRecords(string data)
+    {
+        var records = new List<string>();
+        if (string.IsNullOrEmpty(data)) return records;
+
+        var sb = new System.Text.StringBuilder();
+        bool inQuote = false;
+
+        for (int i = 0; i < data.Length; i++)
+        {
+            char c = data[i];
+
+            if (c == '"')
+            {
+                // CSV 的 "" 转义：原样保留，交给 ParseCsvLineKeepQuotes 处理
+                if (inQuote && i + 1 < data.Length && data[i + 1] == '"')
+                {
+                    sb.Append("\"\"");
+                    i++;
+                    continue;
+                }
+                inQuote = !inQuote;
+                sb.Append(c);
+                continue;
+            }
+
+            if (!inQuote && (c == '\n' || c == '\r'))
+            {
+                if (c == '\r' && i + 1 < data.Length && data[i + 1] == '\n') i++; // CRLF 只算一次
+                if (sb.Length > 0)
+                {
+                    records.Add(sb.ToString());
+                    sb.Clear();
+                }
+                continue;
+            }
+
+            sb.Append(c);
+        }
+
+        if (sb.Length > 0) records.Add(sb.ToString());
+        return records;
     }
 
     /// <summary>
@@ -511,6 +719,178 @@ public class ChessDynamicHardManager : MonoBehaviour
         return null;
     }
 
+    #region 金币价值优化（P/Q 系数）
+
+    /// <summary>
+    /// 解析独立配置表 cypz_dynamicConfig_Pay。
+    /// 表结构（前 2 行为表头，从第 3 行起是数据）：
+    /// <code>
+    /// 玩家持有金币价值 V（左开右闭）, 减E系数, 加E系数, 加E系数(进度≥1000)
+    /// GoldValue,                       P,      Q1,     Q2
+    /// 0_1000,                          1,      1,      1
+    /// 1000_2000,                       0.8,    1.2,    1.3
+    /// ...
+    /// 10000_999999999,                 0,      2,      2.5
+    /// </code>
+    /// 第一列是"下界_上界"（左开右闭），末档上界写 999999999 表示无穷。
+    /// 解析失败时留空表 → GetPayEffectFactor 返回 1 倍，行为与旧版本一致。
+    /// </summary>
+    private void ParsePayTable(string data)
+    {
+        PayEffectTiers.Clear();
+        if (string.IsNullOrEmpty(data)) return;
+
+        var records = SplitCsvRecords(data);
+
+        for (int i = 2; i < records.Count; i++)   // 跳过 2 行表头
+        {
+            string[] fields = ToolUtil.ParseCsvLineKeepQuotes(records[i]);
+            if (fields == null || fields.Length < 4) continue;
+
+            string range = TrimOuterQuotes(fields[0]).Trim();
+            if (range.Length == 0 || !range.Contains("_")) continue;
+
+            string[] rg = range.Split('_');
+            if (rg.Length < 2) continue;
+            if (!int.TryParse(rg[0].Trim(), out int lo)) continue;
+            if (!int.TryParse(rg[1].Trim(), out int hi)) continue;
+
+            if (!float.TryParse(TrimOuterQuotes(fields[1]).Trim(), out float p)) continue;
+            if (!float.TryParse(TrimOuterQuotes(fields[2]).Trim(), out float q1)) continue;
+            if (!float.TryParse(TrimOuterQuotes(fields[3]).Trim(), out float q2)) continue;
+
+            PayEffectTiers.Add(new PayEffectTier(lo, hi, p, q1, q2));
+        }
+
+        SortPayEffectTiers();
+
+        Debug.Log($"<color=#00FFFF>[动态难度-金币价值表]</color> cypz_dynamicConfig_Pay 解析完成：<b>{PayEffectTiers.Count}</b> 档" +
+                  (PayEffectTiers.Count > 0 ? $"（{PayEffectTiers[0].RangeText} ~ {PayEffectTiers[^1].RangeText}）" : "（未读到有效行）"));
+    }
+
+    /// <summary>
+    /// 兼容旧格式（主表 cypz_payEffect 行）："上界V,P,Q1,Q2_上界V,P,Q1,Q2_..."，末档上界写 -1 表示无穷。
+    /// 新配置请用 cypz_dynamicConfig_Pay，这里只为老包/灰度期兜底。
+    /// </summary>
+    private void ParseLegacyPayEffectTiers(string valueStr)
+    {
+        PayEffectTiers.Clear();
+        if (string.IsNullOrEmpty(valueStr)) return;
+
+        foreach (var seg in valueStr.Split('_'))
+        {
+            // 分隔符放宽：逗号 / 分号 / 竖线都认。
+            string[] f = seg.Split(new[] { ',', ';', '|' }, StringSplitOptions.RemoveEmptyEntries);
+            if (f.Length < 4) continue;
+            if (!int.TryParse(f[0].Trim(), out int maxV)) continue;
+            if (!float.TryParse(f[1].Trim(), out float p)) continue;
+            if (!float.TryParse(f[2].Trim(), out float q1)) continue;
+            if (!float.TryParse(f[3].Trim(), out float q2)) continue;
+            int lo = 0;
+            if (PayEffectTiers.Count > 0) lo = PayEffectTiers[^1].maxV < 0 ? 0 : PayEffectTiers[^1].maxV;
+            PayEffectTiers.Add(new PayEffectTier(lo, maxV < 0 ? int.MaxValue : maxV, p, q1, q2));
+        }
+
+        SortPayEffectTiers();
+        Debug.LogWarning($"[动态难度-金币价值表] 检测到旧格式 cypz_payEffect（{PayEffectTiers.Count} 档），建议迁移到独立表 cypz_dynamicConfig_Pay");
+    }
+
+    private void SortPayEffectTiers()
+    {
+        // 按上界升序，保证"取第一个 V<=上界"的顺序正确
+        PayEffectTiers.Sort((a, b) => a.maxV.CompareTo(b.maxV));
+    }
+
+
+    /// <summary>
+    /// 玩家持有资产 V = 持有金币 + 灯泡×价 + 火箭×价 + 复活×价。
+    /// ★ 价格读 AppGameSettings 常量，不读 toolInfo.cost：后者是存盘字段，会被旧档/礼包改写。
+    /// </summary>
+    public double CalcHoldValue() => CalcHoldValue(out _);
+
+    /// <summary>
+    /// 同上，额外带出 V 的构成明细（仅用于日志核对）。
+    /// </summary>
+    public double CalcHoldValue(out string detail)
+    {
+        var user = GameDataManager.Instance != null ? GameDataManager.Instance.UserData : null;
+        if (user == null) { detail = "UserData 未初始化"; return 0; }
+
+        int ToolCount(int id)
+        {
+            if (user.toolInfo == null) return 0;
+            if (!user.toolInfo.TryGetValue(id, out var info) || info == null) return 0;
+            return Mathf.Max(0, info.count);
+        }
+
+        int gold   = Mathf.Max(0, user.Gold);
+        int c102   = ToolCount(102);   // 灯泡
+        int c104   = ToolCount(104);   // 火箭
+        int c105   = ToolCount(105);   // 复活
+
+        int price102 = AppGameSettings.ShopItems.SingleHintCost;    // 80
+        int price104 = AppGameSettings.ShopItems.AutoCompleteCost;  // 150
+        int price105 = AppGameSettings.ShopItems.ReStartCost;       // 150
+
+        double v = gold
+                 + c102 * (double)price102
+                 + c104 * (double)price104
+                 + c105 * (double)price105;
+
+        detail = $"金币 {gold} + 灯泡 {c102}×{price102} + 火箭 {c104}×{price104} + 复活 {c105}×{price105} = {v:F0}";
+        return v;
+    }
+
+    /// <summary>
+    /// 取本次结算应使用的 P/Q 系数。
+    /// 该需求**默认开启**：只有主表显式配 cypz_payEffectSwitch=0 才关闭；
+    /// 档位优先用 cypz_dynamicConfig_Pay，读不到则回落到内置默认分档表。
+    /// 返回 Enabled=false 时 P=Q=1，仅出现在"显式关闭"或"付费保护期内停用"两种情况。
+    /// </summary>
+    public PayEffectFactor GetPayEffectFactor()
+    {
+        double v = CalcHoldValue(out string vDetail);
+
+        // 开关默认开启：没显式配置 → 视为开启
+        bool enabled = !payEffectSwitchFromConfig || PayEffectSwitch == 1;
+        if (!enabled)
+            return PayEffectFactor.Neutral(v, $"开关被显式关闭（cypz_payEffectSwitch={PayEffectSwitch}）", vDetail);
+
+        // 档位表：配置读到就用配置，读不到用内置默认表（保证"默认开启"不依赖后台/兜底包）
+        bool usingDefault = PayEffectTiers == null || PayEffectTiers.Count == 0;
+        var tiers = usingDefault ? new List<PayEffectTier>(DefaultPayEffectTiers) : PayEffectTiers;
+        string tierSource = usingDefault ? "内置默认表" : (string.IsNullOrEmpty(PayConfigSource) ? "配置表" : PayConfigSource);
+
+        // 付费保护期内停用：cypz_payProtect 是"支付后降2档（更容易）"，与"资产高则更难"方向相反，
+        // 两条同时生效会互相抵消，出现"保护期内没感觉、到期突然变难"的悬崖。
+        if (PayEffectProtectReset == 1 && IsPayProtectActive())
+            return PayEffectFactor.Neutral(v, "付费保护期内停用（cypz_payEffectProtectReset=1）", vDetail);
+
+        // 区间左开右闭：取第一个 V <= 上界 的档
+        PayEffectTier hit = tiers[^1];
+        foreach (var tier in tiers)
+        {
+            if (v <= tier.maxV) { hit = tier; break; }
+        }
+
+        int progress = GameDataManager.Instance != null && GameDataManager.Instance.UserData != null
+            ? GameDataManager.Instance.UserData.CurrentChessStage
+            : 0;
+
+        // P 直接取表值，不再设下限：末档 (10000, +∞) 配的 P=0 即为"V>10000 时 P=0"的需求
+        float pCfg = hit.p;
+        float p = pCfg;
+        bool pForcedZero = pCfg <= 0.0001f;
+
+        float q = progress >= PayEffectQStage ? hit.q2 : hit.q1;
+
+        return new PayEffectFactor(p, q, v, true, vDetail, hit.maxV, pCfg, hit.q1, hit.q2,
+                                   progress, pForcedZero, "",
+                                   hit.RangeText + (usingDefault ? " [内置默认表]" : ""));
+    }
+
+    #endregion
+
     /// <summary>
     /// 检查是否需要改变难度
     /// </summary>
@@ -623,11 +1003,23 @@ public class ChessDynamicHardManager : MonoBehaviour
         {
             if (level <= LevelBounds[i])
             {
-                return difficultyModes[i];
+                // ★ 防御：cypz_difficultChange 配置缺失时 difficultyModes 会是空表，
+                //   原实现直接索引会抛 ArgumentOutOfRange，异常发生在关卡构造中，
+                //   表现为「点结算是下一步没反应/卡住」。这里降级为默认模式并只告警一次。
+                if (i < difficultyModes.Count)
+                    return difficultyModes[i];
+
+                if (!_warnedHardModeMismatch)
+                {
+                    _warnedHardModeMismatch = true;
+                    Debug.LogError($"[动态难度-配置缺失] cypz_difficultChange 未解析或长度不足（difficultyModes={difficultyModes.Count}，关卡区间={LevelBounds.Count}），本次降级为默认模式 1。请检查配置表该行描述列是否含换行。");
+                }
+                return 1;
             }
         }
         return 1;
     }
+    private static bool _warnedHardModeMismatch;
     /// <summary>
     /// 记录关卡通关时间、道具使用情况和道具提示词数
     /// </summary>
@@ -745,13 +1137,18 @@ public class ChessDynamicHardManager : MonoBehaviour
     {
         float energyChange = 0f;
 
+        // ★ 金币价值优化（H拼字V3.3）：V 与 P/Q 在本次结算入口只取一次快照，
+        //   避免同一次结算里两处取值不一致（金币/道具数量在结算过程中可能变化）。
+        //   详细公式日志分别由 CalculateEnergyDecrease（P）/ CalculateEnergyIncrease（Q）打印。
+        PayEffectFactor pe = GetPayEffectFactor();
+
         if (usedProps)
         {
-            energyChange = CalculateEnergyDecrease(propsWordCount);
+            energyChange = CalculateEnergyDecrease(level, propsWordCount, pe);
         }
         else
         {
-            energyChange = CalculateEnergyIncrease(level, clearTime);
+            energyChange = CalculateEnergyIncrease(level, clearTime, pe);
         }
         float oldEnergy = GameDataManager.Instance.ChessDynamicHardSave.EnergyValue;
         GameDataManager.Instance.ChessDynamicHardSave.UpdateEnergy(energyChange, false);
@@ -788,55 +1185,150 @@ public class ChessDynamicHardManager : MonoBehaviour
         string changeDirLog = netChange >= 0 ? $"<color=#00FF00>增加 (+{netChange})</color>" : $"<color=#FF8C00>减少 ({netChange})</color>";
         // 动态构建减A状态的彩色日志文本
         string descALog = DescA != 0 ? $"<color=#FF8C00>已触发 (-{DescA})</color>" : "<color=#A9A9A9>未触发</color>";
+        // 金币价值系数（未启用时直接打出原因，便于 QA 判断是显式关掉了还是被保护期停用）
+        string peLog = pe.Enabled
+            ? $"P={pe.P:F2}/Q={pe.Q:F2}（V={pe.V:F0}，{(string.IsNullOrEmpty(pe.TierRange) ? "-" : pe.TierRange)}）"
+            : $"未启用：{pe.DisabledReason}";
         // 将【变动方向】和【净差值】明确加入结账打印中
-        Debug.Log($"<color=#00FFFF>[动态难度-数据结账]</color> E值轨迹: <color=#FFD700>{oldEnergy}</color> -> <color=#FFD700>{finalEnergy}</color> | 净结果: {changeDirLog} | 所属Group: <b>{ability?.groupId}</b> | 减A机制: {descALog}");
+        Debug.Log($"<color=#00FFFF>[动态难度-数据结账]</color> E值轨迹: <color=#FFD700>{oldEnergy}</color> -> <color=#FFD700>{finalEnergy}</color> | 净结果: {changeDirLog} | 所属Group: <b>{ability?.groupId}</b> | 减A机制: {descALog} | 金币价值: {peLog}");
     }
     
     /// <summary>
-    /// 计算使用道具时的E值减少量
+    /// 计算使用道具时的E值减少量（H拼字V3.3：结果再乘金币价值系数 P）
+    /// ★ PropsReduction 配置里存的是负值（如 -2/-2.5/-5），需求写 "E - C1×P" 与 "PropsReduction × P" 等价，乘法保号，勿取绝对值。
     /// </summary>
-    private float CalculateEnergyDecrease(float propsWordCount)
+    private float CalculateEnergyDecrease(int level, float propsWordCount, PayEffectFactor pe)
     {
-        float energyDecrease = 0f;
+        // 配置缺失时兜底，避免越界（原实现直接取 [0..2]，空表会抛 IndexOutOfRange）
+        if (PropsReduction == null || PropsReduction.Count < 3)
+        {
+            Debug.LogWarning($"[动态难度-金币价值] PropsReduction 配置不足（{PropsReduction?.Count ?? 0} 项），本次不扣 E 值");
+            return 0f;
+        }
 
-        if (propsWordCount <= 1f)
-            energyDecrease = PropsReduction[0];
-        else if (propsWordCount <= 2f)
-            energyDecrease = PropsReduction[1];
-        else
-            energyDecrease = PropsReduction[2];
-        
-        return energyDecrease;
+        float baseValue;   // 配置里的原始扣减（负值）
+        int baseIndex;
+
+        if (propsWordCount <= 1f)       { baseIndex = 0; baseValue = PropsReduction[0]; }
+        else if (propsWordCount <= 2f)  { baseIndex = 1; baseValue = PropsReduction[1]; }
+        else                            { baseIndex = 2; baseValue = PropsReduction[2]; }
+
+        float p = pe.Enabled ? pe.P : 1f;
+        float result = baseValue * p;
+        // P=0 时 baseValue×0 可能得到 -0.0f，日志会打成 "-0.00"，这里归零避免误读
+        if (Mathf.Abs(result) < 0.0001f) result = 0f;
+
+        // ★ 需求：减少E值时，打印 P 及其公式相关变量
+        LogPayEffectP(level, propsWordCount, baseIndex, baseValue, p, result, pe);
+        return result;
     }
 
     /// <summary>
-    /// 计算未使用道具时的E值增加量
+    /// 打印「减少E值」时的 P 系数与公式中间量（AssetEffect 未启用时如实标注原因）。
     /// </summary>
-    private float CalculateEnergyIncrease(int level, float clearTime)
+    private void LogPayEffectP(int level, float propsWordCount, int baseIndex, float baseValue,
+                               float p, float result, PayEffectFactor pe)
+    {
+        string head = $"<color=#00FFFF>[动态难度-金币价值-P]</color> 关卡 <b>{level}</b> | " +
+                      $"<color=#FF8C00>减少E值</color>（使用道具，拼字字数 {propsWordCount}）";
+
+        if (!pe.Enabled)
+        {
+            Debug.Log($"{head}\n" +
+                      $"  ├ V 构成: {pe.VDetail}\n" +
+                      $"  ├ P=1.00（未启用：{pe.DisabledReason}）\n" +
+                      $"  └ ΔE = PropsReduction[{baseIndex}]({baseValue:F2}) × P(1.00) = <color=#FF8C00>{result:F2}</color>");
+            return;
+        }
+
+        string tierLog = string.IsNullOrEmpty(pe.TierRange) ? $"V ≤ {pe.TierMaxV}" : pe.TierRange;
+
+        string pNote = pe.PForcedZero
+            ? $"<color=#FF4040>V 落在末档 {tierLog}，表里 P=0 → 用道具完全不降 E</color>"
+            : $"配置P={pe.PCfg:F2} → 生效P={p:F2}";
+
+        Debug.Log($"{head}\n" +
+                  $"  ├ V 构成: {pe.VDetail}\n" +
+                  $"  ├ 命中档位: {tierLog} | {pNote}\n" +
+                  $"  └ ΔE = PropsReduction[{baseIndex}]({baseValue:F2}) × P({p:F2}) = <color=#FF8C00>{result:F2}</color>");
+    }
+
+    /// <summary>
+    /// 计算未使用道具时的E值增加量（H拼字V3.3：结果再乘金币价值系数 Q）
+    /// </summary>
+    private float CalculateEnergyIncrease(int level, float clearTime, PayEffectFactor pe)
     {
         float energyChange = 0f;
+        int segIndex = 0;   // 命中的时长分段，仅用于日志
+        // ★ 防御：LevelBounds 少于 4 段时下面会越界（配置缺失/解析失败都会导致），
+        //   这里统一按「配置不足就落到最后一段」处理，避免结算流程直接抛异常卡死。
+        int lb = LevelBounds.Count;
 
         if (level <= StartLevel)   // 启动关之前沿用第一段阈值（原为 "0-10关"，随 StartLevel 一起后移）
         {
             energyChange = CalculateIncreaseLevel(clearTime, TimeThresholds0, EChanges0);
-        }else if (level <= LevelBounds[0])
+        }else if (lb > 0 && level <= LevelBounds[0])
         {
+            segIndex = 1;
             energyChange = CalculateIncreaseLevel(clearTime, TimeThresholds1, EChanges1);
-        }else if (level > LevelBounds[0] && level <= LevelBounds[1])
+        }else if (lb > 1 && level > LevelBounds[0] && level <= LevelBounds[1])
         {
+            segIndex = 2;
             energyChange = CalculateIncreaseLevel(clearTime, TimeThresholds2, EChanges2);
-        }else if (level > LevelBounds[1] && level <= LevelBounds[2])
+        }else if (lb > 2 && level > LevelBounds[1] && level <= LevelBounds[2])
         {
+            segIndex = 3;
             energyChange = CalculateIncreaseLevel(clearTime, TimeThresholds3, EChanges3);
-        }else if (level > LevelBounds[2] && level <= LevelBounds[3])
+        }else if (lb > 3 && level > LevelBounds[2] && level <= LevelBounds[3])
         {
+            segIndex = 4;
             energyChange = CalculateIncreaseLevel(clearTime, TimeThresholds4, EChanges4);
         }
         else
         {
+            segIndex = 5;
             energyChange = CalculateIncreaseLevel(clearTime, TimeThresholds5, EChanges5);
         }
-        return energyChange;
+
+        // ★ 金币价值优化：单关时长分档（a/e/b/h/k）算完后统一乘 Q，
+        //   不改 4阈值/5取值 的内部结构（timeN/eN 配的就是这张表）。
+        float q = pe.Enabled ? pe.Q : 1f;
+        float result = energyChange * q;
+
+        // ★ 需求：增加E值时，打印 Q 及其公式相关变量
+        LogPayEffectQ(level, clearTime, segIndex, energyChange, q, result, pe);
+        return result;
+    }
+
+    /// <summary>
+    /// 打印「增加E值」时的 Q 系数与公式中间量（未启用时如实标注原因）。
+    /// </summary>
+    private void LogPayEffectQ(int level, float clearTime, int segIndex, float baseValue,
+                               float q, float result, PayEffectFactor pe)
+    {
+        string head = $"<color=#00FFFF>[动态难度-金币价值-Q]</color> 关卡 <b>{level}</b> | " +
+                      $"<color=#00FF00>增加E值</color>（未使用道具，耗时 {clearTime:F1}s，时长段{segIndex}）";
+
+        if (!pe.Enabled)
+        {
+            Debug.Log($"{head}\n" +
+                      $"  ├ V 构成: {pe.VDetail}\n" +
+                      $"  ├ Q=1.00（未启用：{pe.DisabledReason}）\n" +
+                      $"  └ ΔE = 基础E({baseValue:F2}) × Q(1.00) = <color=#00FF00>{result:F2}</color>");
+            return;
+        }
+
+        string tierLog = string.IsNullOrEmpty(pe.TierRange) ? $"V ≤ {pe.TierMaxV}" : pe.TierRange;
+
+        bool useQ2 = pe.Progress >= PayEffectQStage;
+        string qNote = useQ2
+            ? $"进度 {pe.Progress} ≥ 门槛 {PayEffectQStage} → 用 Q2={pe.Q2Cfg:F2}"
+            : $"进度 {pe.Progress} < 门槛 {PayEffectQStage} → 用 Q1={pe.Q1Cfg:F2}";
+
+        Debug.Log($"{head}\n" +
+                  $"  ├ V 构成: {pe.VDetail}\n" +
+                  $"  ├ 命中档位: {tierLog} | {qNote} → 生效Q={q:F2}\n" +
+                  $"  └ ΔE = 基础E({baseValue:F2}) × Q({q:F2}) = <color=#00FF00>{result:F2}</color>");
     }
 
     /// <summary>

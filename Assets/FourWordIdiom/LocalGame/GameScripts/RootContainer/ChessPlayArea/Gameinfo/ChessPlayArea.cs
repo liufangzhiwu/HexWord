@@ -513,6 +513,14 @@ public partial class ChessPlayArea : UIWindow
         // CanvasScaler scaler = FindObjectOfType<Canvas>().GetComponent<CanvasScaler>();
         // scaler.screenMatchMode     = CanvasScaler.ScreenMatchMode.Expand;
         _isTimerRunning = false; // 隐藏界面时停止计时
+
+        // ★ 时间到演出（红屏 + 「时间到！」横幅）是运行期拼出来的子节点，
+        //   面板失活会把协程掐断、演出后半段（淡出 + Destroy）永远不执行，
+        //   节点又挂在本面板下 → 退出关卡再进来横幅还顶在最上层。
+        //   这里显式收掉，避免残留在下一局。
+        DestroyTimeUpBanner();
+        ResetTimeUpRedScreen();
+
         if (_remainingTime <= 0f)
         {
             ChessStageController.Instance.ClearCurrentLevelSave();
@@ -646,9 +654,15 @@ public partial class ChessPlayArea : UIWindow
 
     private IEnumerator CoHandleTimeOut()
     {
-        // 时间到演出：数字呼吸 + 红屏呼吸各 1s + 闹钟音效，横幅立刻出现、约 5s；
-        // 横幅显示约 2.5s 后再弹失败界面（横幅继续留在场景里自行收尾）
+        // 时间到演出：数字呼吸 + 红屏呼吸各 1s + 闹钟音效，横幅立刻出现；
+        // 约 2.5s 后弹失败界面 —— 横幅到这里就结束，不再让它自己飘完 5s。
         yield return StartCoroutine(PlayTimeUpSequence());
+
+        // ★ 失败界面出现的同一帧收掉「时间到！」横幅：
+        //   横幅挂在 TopPanel 层、且是 ChessPlayArea 的运行期子节点，
+        //   留着会一直飘在失败界面外的空档里；玩家这时快速退关再进来，
+        //   面板失活会掐断协程，横幅就永远留在层级里（本 bug 的根因）。
+        DestroyTimeUpBanner();
 
         SystemManager.Instance.ShowPanel(PanelType.FailGameScreen);
     }

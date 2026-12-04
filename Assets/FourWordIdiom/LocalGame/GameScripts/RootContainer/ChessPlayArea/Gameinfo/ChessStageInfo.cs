@@ -330,6 +330,10 @@ public class ChessStageInfo
     {
         int originalTarget = number; // 记录计划增加的数量，用于排查日志
         var changedPieces = new List<Chesspiece>();
+        // 👇【方案A】每轮加字必须落到不同词组：记录本次已操作过的词组，避免 n 个字全堆在一个词上
+        var touchedGroups = new HashSet<PhraseGroup>();
+        var allTouchedGroups = new HashSet<PhraseGroup>(); // 跨圈次的累计（仅用于日志统计）
+        int round = 1; // 圈次：词不够分时开第二圈
 
         // ==========================================
         // 【规则1】：获取并保护初始光标所在的词组 (一定不减字/不操作)
@@ -354,13 +358,25 @@ public class ChessStageInfo
             // 1. 剔除受光标保护的词组
             // 2. 必须包含至少一个“待填(None)”且“非交叉”的字，才具备操作资格
             // ==========================================
-            var validGroups = _phraseGroups.Where(g => 
+            // 基础合法性筛选（与改动前完全一致，只是抽出来复用）
+            List<PhraseGroup> baseGroups = _phraseGroups.Where(g => 
                 !protectedGroups.Contains(g) && !IsSimpleLShapeGroup(g) &&
                 g.chesspieces.Count(p => p.state == TileState.None) >= 2 &&
                 g.chesspieces.Any(p => p.state == TileState.None && !IsMultiGroup(p.row, p.col))
             ).ToList();
 
-            
+            // 👇【方案A】先排除本轮已经点亮过的词组，保证「一次只动一个新词」
+            var validGroups = baseGroups.Where(g => !touchedGroups.Contains(g)).ToList();
+
+            // 词组数量不够分（少于还要加的字数）：清空记忆开第二圈，保证实际加字数仍等于 n
+            if (validGroups.Count == 0 && touchedGroups.Count > 0)
+            {
+                Debug.Log($"<color=#FFA500>[动态难度-加字分配]</color> 小幅简单：可用词组已全部点亮过一轮，开启第 {round + 1} 圈继续分配剩余 {number} 个字。");
+                touchedGroups.Clear();
+                round++;
+                validGroups = baseGroups;
+            }
+
             if (validGroups.Count == 0)
             {
                 Debug.Log("[动态难度] 没有符合规则的词组可供增加显示字 (或剩余待填字皆为交叉字/皆受光标保护)，提前结束。");
@@ -399,6 +415,9 @@ public class ChessStageInfo
             if (targetPiece != null)
             {
                 SyncPieceState(targetPiece.row, targetPiece.col, TileState.Default);
+                // 👇【方案A】标记该词组已操作过，下一轮不再选它
+                touchedGroups.Add(selectedGroup);
+                allTouchedGroups.Add(selectedGroup);
                 // 3. 记录日志与计数
                 changedPieces.Add(targetPiece);
                 number--; 
@@ -417,7 +436,7 @@ public class ChessStageInfo
         if (changedPieces.Count > 0)
         {
             System.Text.StringBuilder sb = new System.Text.StringBuilder();
-            sb.AppendLine($"<color=#00FF00>[动态难度-小幅变简单]</color> 增加可见字执行完毕！计划点亮: <b>{originalTarget}</b> 个，实际点亮: <b>{changedPieces.Count}</b> 个。");
+            sb.AppendLine($"<color=#00FF00>[动态难度-小幅变简单]</color> 增加可见字执行完毕！计划点亮: <b>{originalTarget}</b> 个，实际点亮: <b>{changedPieces.Count}</b> 个 | 涉及词组: <b>{allTouchedGroups.Count}</b> 个 | 圈次: <b>{round}</b> | 词组ID: {string.Join(",", allTouchedGroups.Select(g => g.id))}");
             sb.AppendLine("被点亮(变为初始字)的字块明细如下：");
             
             for (int i = 0; i < changedPieces.Count; i++)
@@ -443,6 +462,10 @@ public class ChessStageInfo
         int originalTarget = number; // 记录计划增加的数量，用于排查日志
         var changedPieces = new List<Chesspiece>();
         var litSet = new HashSet<Chesspiece>(); // 防止同一个字被重复点亮
+        // 👇【方案A】每轮加字必须落到不同词组：记录本次已操作过的词组，避免 n 个字全堆在一个词上
+        var touchedGroups = new HashSet<PhraseGroup>();
+        var allTouchedGroups = new HashSet<PhraseGroup>(); // 跨圈次的累计（仅用于日志统计）
+        int round = 1; // 圈次：词不够分时开第二圈
         
         // ==========================================
         // 【规则2】：获取并保护初始光标所在的词组 (一定不减字/不操作)
@@ -489,21 +512,44 @@ public class ChessStageInfo
             // ==========================================
             // 【规则1 & 规则3】预处理：筛选出有资格操作的词组
             // ==========================================
-            var validGroups = _phraseGroups.Where(g => 
+            // 基础合法性筛选（与改动前完全一致，只是抽出来复用）
+            List<PhraseGroup> strictGroups = _phraseGroups.Where(g => 
                 !protectedGroups.Contains(g) && 
                 !IsSimpleLShapeGroup(g) &&  
                 g.chesspieces.Any(p => IsValidCrossPiece(p, g)) // 必须包含至少一个符合规则3的交叉字
             ).ToList();
 
+            // 👇【方案A】先排除本轮已经点亮过的词组，保证「一次只动一个新词」
+            var validGroups = strictGroups.Where(g => !touchedGroups.Contains(g)).ToList();
+
             // 🌟 补充方案：如果严格符合规则的交叉字被耗尽了，启动降级模式找普通空格，防止死锁
+            if (validGroups.Count == 0 && touchedGroups.Count > 0)
+            {
+                Debug.Log($"<color=#FFA500>[动态难度-加字分配]</color> 大幅简单：可用词组已全部点亮过一轮，开启第 {round + 1} 圈继续分配剩余 {number} 个字。");
+                touchedGroups.Clear();
+                round++;
+                validGroups = strictGroups;
+            }
+
             if (validGroups.Count == 0)
             {
-                validGroups = _phraseGroups.Where(g => 
+                List<PhraseGroup> fallbackGroups = _phraseGroups.Where(g => 
                     !protectedGroups.Contains(g) && 
                     g.chesspieces.Count(p => p.state == TileState.None) >= 2 &&
                     g.chesspieces.Any(p => p.state == TileState.None && !IsMultiGroup(p.row, p.col) // 找普通的待填字
                     && !litSet.Any(lit => lit.row == p.row && lit.col == p.col))
                 ).ToList();
+
+                // 👇【方案A】兜底分支同样排除已操作过的词组
+                validGroups = fallbackGroups.Where(g => !touchedGroups.Contains(g)).ToList();
+
+                if (validGroups.Count == 0 && touchedGroups.Count > 0)
+                {
+                    Debug.Log($"<color=#FFA500>[动态难度-加字分配]</color> 大幅简单(兜底)：可用词组已全部点亮过一轮，开启第 {round + 1} 圈继续分配剩余 {number} 个字。");
+                    touchedGroups.Clear();
+                    round++;
+                    validGroups = fallbackGroups;
+                }
 
                 if (validGroups.Count == 0)
                 {
@@ -556,6 +602,9 @@ public class ChessStageInfo
               
                 SyncPieceState(targetPiece.row, targetPiece.col, TileState.Default);
                 litSet.Add(targetPiece); // 👇 新增：切实记录到集合中
+                // 👇【方案A】标记该词组已操作过，下一轮不再选它
+                touchedGroups.Add(selectedGroup);
+                allTouchedGroups.Add(selectedGroup);
                 // 3. 记录日志与计数
                 changedPieces.Add(targetPiece);
                 number--; 
@@ -573,7 +622,7 @@ public class ChessStageInfo
         if (changedPieces.Count > 0)
         {
             System.Text.StringBuilder sb = new System.Text.StringBuilder();
-            sb.AppendLine($"<color=#00FFFF>[动态难度-大幅变简单]</color> 执行完毕！计划点亮: <b>{originalTarget}</b> 个，实际点亮: <b>{changedPieces.Count}</b> 个。");
+            sb.AppendLine($"<color=#00FFFF>[动态难度-大幅变简单]</color> 执行完毕！计划点亮: <b>{originalTarget}</b> 个，实际点亮: <b>{changedPieces.Count}</b> 个 | 涉及词组: <b>{allTouchedGroups.Count}</b> 个 | 圈次: <b>{round}</b> | 词组ID: {string.Join(",", allTouchedGroups.Select(g => g.id))}");
             sb.AppendLine("被点亮的字块明细如下：");
             
             for (int i = 0; i < changedPieces.Count; i++)
@@ -604,6 +653,10 @@ public class ChessStageInfo
         int maxBowlSlots = 32;// 👇 修改：明确这是 Bowl UI 的槽位上
         var changedPieces = new List<Chesspiece>();
         var hiddenSet = new HashSet<Chesspiece>(); // 🔧 防止同一个字被反复隐藏
+        // 👇【方案A】每轮减字必须落到不同词组：记录本次已操作过的词组，避免 n 个字全从同一个词里掏
+        var touchedGroups = new HashSet<PhraseGroup>();
+        var allTouchedGroups = new HashSet<PhraseGroup>(); // 跨圈次的累计（仅用于日志统计）
+        int round = 1; // 圈次：词不够分时开第二圈
 
         // ==========================================
         // 【规则】：获取并保护初始光标所在的词组
@@ -646,11 +699,24 @@ public class ChessStageInfo
                                                                     && !hiddenSet.Any(h => h.row == p.row && h.col == p.col) && !IsSimpleLShapeGroup(g))
             ).ToList();
 
-            if (validGroups.Count == 0)
+            // 👇【方案A】先排除本轮已经操作过的词组，保证「一次只动一个新词」
+            var pickedGroups = validGroups.Where(g => !touchedGroups.Contains(g)).ToList();
+
+            // 词组数量不够分（少于还要减的字数）：清空记忆开第二圈，保证实际减字数仍等于 n
+            if (pickedGroups.Count == 0 && touchedGroups.Count > 0)
+            {
+                Debug.Log($"<color=#FFA500>[动态难度-减字分配]</color> 变难：可用词组已全部操作过一轮，开启第 {round + 1} 圈继续分配剩余 {Mathf.Abs(number)} 个字。");
+                touchedGroups.Clear();
+                round++;
+                pickedGroups = validGroups;
+            }
+
+            if (pickedGroups.Count == 0)
             {
                 Debug.Log("[动态难度] 没有符合规则的词组可供减少显示字 (或剩余词组均受光标保护)，提前结束。");
                 break;
             }
+            validGroups = pickedGroups;
 
             // ==========================================
             // 规则2：待填字(None)最少的词里随机选一个
@@ -683,6 +749,9 @@ public class ChessStageInfo
             {
                 SyncPieceState(targetPiece.row, targetPiece.col, TileState.None);
                 hiddenSet.Add(targetPiece);
+                // 👇【方案A】标记该词组已操作过，下一轮不再选它
+                touchedGroups.Add(selectedGroup);
+                allTouchedGroups.Add(selectedGroup);
                 changedPieces.Add(targetPiece);
                 number++; 
             }
@@ -699,7 +768,7 @@ public class ChessStageInfo
         if (changedPieces.Count > 0)
         {
             System.Text.StringBuilder sb = new System.Text.StringBuilder();
-            sb.AppendLine($"<color=#FF8C00>[动态难度-变难隐藏]</color> 减少可见字执行完毕！计划隐藏: <b>{originalTarget}</b> 个，实际隐藏: <b>{changedPieces.Count}</b> 个。");
+            sb.AppendLine($"<color=#FF8C00>[动态难度-变难隐藏]</color> 减少可见字执行完毕！计划隐藏: <b>{originalTarget}</b> 个，实际隐藏: <b>{changedPieces.Count}</b> 个 | 涉及词组: <b>{allTouchedGroups.Count}</b> 个 | 圈次: <b>{round}</b> | 词组ID: {string.Join(",", allTouchedGroups.Select(g => g.id))}");
             sb.AppendLine("被隐藏的字块明细如下：");
             
             for (int i = 0; i < changedPieces.Count; i++)

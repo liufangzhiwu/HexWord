@@ -13,6 +13,12 @@ public partial class ChessPlayArea
 {
     private IEnumerator SetupGameData()
     {
+        // ★ 开局兜底：清掉上一局可能残留的「时间到！」横幅 / 红屏。
+        //   横幅的退场靠协程，面板一失活协程就没了，所以进关时再抹一次最保险
+        //   （覆盖"没走 OnDisable 就换关 / 直接重开"的路径）。
+        DestroyTimeUpBanner();
+        ResetTimeUpRedScreen();
+
         _hasTriggeredHintReminderThisLevel = false;
         _isStuckTimerRunning = false;
         _stuckTimer = 0f;
@@ -794,7 +800,7 @@ public partial class ChessPlayArea
             //    从禅意分位置发一颗蝉蛹进度粒子飞入圆环。
             RefreshPupaProgressByTimeBonus();
             bool isBannerFinished = false;
-            // 4选1动态加载横幅预制体，内部带有 2.5 秒的展示时常生命周期
+            // 4选1动态加载横幅预制体；驻留与收场节奏见 ChessPlayArea.Effects.cs 的 ZenBanner* 常量
             StartCoroutine(PlayZenToCenterBannerFlow(() => isBannerFinished = true));
             // 耐心等待横幅播完或玩家点击关闭
             yield return new WaitUntil(() => isBannerFinished);

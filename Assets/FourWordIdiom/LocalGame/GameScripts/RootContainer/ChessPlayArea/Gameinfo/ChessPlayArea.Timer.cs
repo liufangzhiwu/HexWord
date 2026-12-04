@@ -34,7 +34,7 @@ public partial class ChessPlayArea
     private static float WarningBreathStep => ClockSfxDuration / WarningBreathLoops;
     /// <summary>提醒时时间文字的放大峰值</summary>
     private const float WarningTextPeakScale = 1.18f;
-    /// <summary>「时间到！」横幅停留时长（加上进出场约 5s）</summary>
+    /// <summary>「时间到！」横幅最长停留时长（失败界面出现时会提前收掉，这里只作兜底）</summary>
     private const float TimeUpBannerHold = 4.6f;
 
     /// <summary>最后 10 秒提醒是否已触发</summary>
@@ -43,8 +43,16 @@ public partial class ChessPlayArea
     private Image _timeNoEnoughRed;
     /// <summary>1 分钟闪红的呼吸 Tween（时间到时需要先掐掉，避免它把 5s 循环复位）</summary>
     private Tween _warnRedTween;
-    /// <summary>「时间到！」横幅实例（复活时需要提前收掉）</summary>
+    /// <summary>「时间到！」横幅实例（复活 / 退关时需要提前收掉）</summary>
     private GameObject _timeUpBanner;
+    /// <summary>
+    /// 「时间到！」横幅的在场协程。
+    /// ★ 面板是 SetActive(false) 退关的，Unity 会把协程直接掐断（不会恢复），
+    ///   而节点还挂在 ChessPlayArea 下面，所以必须自己停 + 自己销毁，否则再进关横幅还亮着。
+    /// </summary>
+    private Coroutine _timeUpBannerCoroutine;
+    /// <summary>横幅节点名（引用丢了时按名字兜底清理残留）</summary>
+    private const string TimeUpBannerName = "TimeUpBanner";
 
     private Coroutine _emojiTipCoroutine;
     private int _lastDisplayedSeconds = -1;
@@ -373,7 +381,8 @@ public partial class ChessPlayArea
     /// <summary>
     /// 时间到整套演出：
     /// 0~1s：时间数字呼吸 + 四周泛红呼吸 + 闹钟音效；
-    /// 横幅立刻出现、总共停留约 5s；横幅出现约 2.5s 后由调用方弹失败界面。
+    /// 横幅立刻出现；约 2.5s 后由调用方收掉横幅并弹失败界面
+    /// （TimeUpBannerHold 只在失败界面没能弹出来时兜底，避免横幅永不消失）。
     /// </summary>
     private IEnumerator PlayTimeUpSequence()
     {
@@ -387,8 +396,8 @@ public partial class ChessPlayArea
         // 2. 闹钟音效
         AudioManager.Instance.PlaySoundEffect(ClockSfxName, 0, 0.35f);
 
-        // 3. 「时间到！」横幅：与红屏并行，停留约 5s
-        StartCoroutine(ShowTimeUpBanner());
+        // 3. 「时间到！」横幅：与红屏并行；失败界面出现时由 CoHandleTimeOut 收掉
+        _timeUpBannerCoroutine = StartCoroutine(ShowTimeUpBanner());
 
         // 4. 横幅显示约 2.5s 后再弹失败界面
         yield return new WaitForSeconds(TimeUpFailDelay);
@@ -562,10 +571,12 @@ public partial class ChessPlayArea
     /// </summary>
     private IEnumerator ShowTimeUpBanner()
     {
-        // 上一次的横幅还在就直接收掉，避免叠出两条
-        DestroyTimeUpBanner();
+        // 上一次的横幅还在就直接收掉，避免叠出两条。
+        // ★ 这里只能调「只销毁节点」的版本：DestroyTimeUpBanner 会 StopCoroutine，
+        //   而当前正在跑的就是这个协程，调了会把自己停掉。
+        DestroyTimeUpBannerObject();
 
-        GameObject root = new GameObject("TimeUpBanner", typeof(RectTransform), typeof(CanvasGroup));
+        GameObject root = new GameObject(TimeUpBannerName, typeof(RectTransform), typeof(CanvasGroup));
         _timeUpBanner = root;
         RectTransform rootRT = root.GetComponent<RectTransform>();
         rootRT.SetParent(transform, false);
@@ -686,16 +697,60 @@ public partial class ChessPlayArea
         cg.DOKill();
         rootRT.DOKill();
         if (_timeUpBanner == root) _timeUpBanner = null;
+        _timeUpBannerCoroutine = null;   // 自身正常收尾，句柄一并清掉
         Destroy(root);
     }
 
-    /// <summary>提前收掉「时间到！」横幅（复活时用，避免横幅飘在局内）</summary>
+    /// <summary>
+    /// 收掉「时间到！」横幅：先停协程，再销毁节点。
+    /// 退出关卡 / 复活 / 重新进关都要调 —— 面板失活会把协程掐断，
+    /// 节点却还挂在 ChessPlayArea 下，下次进关就"复活"成上一局的横幅。
+    /// </summary>
     private void DestroyTimeUpBanner()
     {
-        if (_timeUpBanner == null) return;
+        if (_timeUpBannerCoroutine != null)
+        {
+            StopCoroutine(_timeUpBannerCoroutine);
+            _timeUpBannerCoroutine = null;
+        }
 
-        Destroy(_timeUpBanner);
+        DestroyTimeUpBannerObject();
+    }
+
+    /// <summary>
+    /// 只销毁横幅节点（不动协程）。供 ShowTimeUpBanner 自清理用。
+    /// </summary>
+    private void DestroyTimeUpBannerObject()
+    {
+        GameObject cached = _timeUpBanner;
         _timeUpBanner = null;
+        if (cached != null) DestroyBannerNode(cached);
+
+        // 兜底：引用丢了（协程被外部掐断、旧实例被替换）时按名字扫一遍，
+        // 避免横幅以"孤儿节点"的形式留在层级最上层（sortingOrder 高于玩法资源）。
+        for (int i = transform.childCount - 1; i >= 0; i--)
+        {
+            Transform child = transform.GetChild(i);
+            if (child == null || child.gameObject == cached) continue;
+            if (child.name == TimeUpBannerName)
+            {
+                DestroyBannerNode(child.gameObject);
+            }
+        }
+    }
+
+    /// <summary>销毁横幅节点前先掐掉它身上的 Tween，避免对象没了动画还在跑</summary>
+    private void DestroyBannerNode(GameObject banner)
+    {
+        if (banner == null) return;
+
+        CanvasGroup cg = banner.GetComponent<CanvasGroup>();
+        if (cg != null) cg.DOKill();
+
+        RectTransform rt = banner.transform as RectTransform;
+        if (rt != null) rt.DOKill();
+
+        Destroy(banner);
     }
 
     /// <summary>「时间到！」文案（缺多语言时兜底中文）</summary>

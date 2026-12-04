@@ -90,6 +90,7 @@ public class ZenRankChangePanel : UIWindow
             continueBtn.transform.DOKill();
             continueBtn.alpha = 1f;
             continueBtn.interactable = true;
+            continueBtn.blocksRaycasts = true;
         }
     }
 
@@ -174,6 +175,7 @@ private void ResetUIForReplay()
     mainCanvasGroup.alpha = 1;
     continueBtn.alpha = 0;
     continueBtn.interactable = false;
+    continueBtn.blocksRaycasts = false;   // 重播期间同样屏蔽射线，避免点击被 isAnimating 吞掉
     topBanner.anchoredPosition = new Vector2(0, 500f);
 }
     protected override void InitializeUIComponents()
@@ -363,6 +365,10 @@ private void ResetUIForReplay()
         topBanner.anchoredPosition = new Vector2(0, 500f);
         continueBtn.alpha = 0;
         continueBtn.interactable = false;
+        // ★ 动画期间必须屏蔽射线：CanvasGroup.alpha=0 依然会被射线命中，
+        //   否则玩家在"看不见按钮"的时候点到它，会被 OnClickContinue 的 isAnimating 直接吞掉，
+        //   体感就是「点了没反应」。
+        continueBtn.blocksRaycasts = false;
         if (myRankItem != null && myRankItem.ScoreText != null)
             myRankItem.ScoreText.transform.localScale = Vector3.one;
         if(glowFrame != null) glowFrame.gameObject.SetActive(false);
@@ -545,9 +551,9 @@ private void ResetUIForReplay()
             int baseAdd = totalAdd / lotusCount;
             int remainder = totalAdd - baseAdd * lotusCount;
             int currentScore = oldScore;
-            float popDuration = 0.08f;
-            float flightDuration = 0.3f;   // 飞行与滚动同步时长（加快）
-            float lotusInterval = 0.15f;
+            float popDuration = 0.06f;     // 莲花弹出（原 0.08）
+            float flightDuration = 0.2f;   // 飞行与滚动同步时长（原 0.3，飞入更快）
+            float lotusInterval = 0.1f;    // 每朵莲花起飞间隔（原 0.15，更紧凑）
 
             // ========== 1. 从对象池取出 5 朵莲花，并水平排列 ==========
             List<RectTransform> lotusList = new List<RectTransform>();
@@ -641,12 +647,12 @@ private void ResetUIForReplay()
             }
             float phase1End = phase1Start + (lotusCount * lotusInterval) + popDuration + flightDuration;
             currentSequence.InsertCallback(phase1End, () => {});
-            currentSequence.AppendInterval(0.2f); // 数字滚完稍微停顿下
+            currentSequence.AppendInterval(0.12f); // 数字滚完稍微停顿下（原 0.2）
             lotusList = null;
         }
         else
         {
-            currentSequence.Append(DOVirtual.Float(oldScore, newScore, 0.8f, (v) => {
+            currentSequence.Append(DOVirtual.Float(oldScore, newScore, 0.5f, (v) => {   // 原 0.8
                 if (myRankItem.ScoreText != null) myRankItem.ScoreText.text = Mathf.RoundToInt(v).ToString();
             }).SetEase(Ease.OutCubic));
         }
@@ -664,14 +670,14 @@ private void ResetUIForReplay()
             currentSequence.AppendCallback(() => {
                 myRect.SetAsLastSibling(); // 提升到最顶层，绝对覆盖其他人
             });
-            // 先放大，产生飞起来超越的感觉
-            currentSequence.Append(myRect.DOScale(1.15f, 0.2f).SetEase(Ease.OutBack));
-            currentSequence.AppendInterval(0.1f);
+            // 先放大，产生飞起来超越的感觉（原 0.2 / 停顿 0.1，收紧到 0.15 / 0.06）
+            currentSequence.Append(myRect.DOScale(1.15f, 0.15f).SetEase(Ease.OutBack));
+            currentSequence.AppendInterval(0.06f);
 
             // [阶段 3]: 获取此时时间轴点，开始同步滚动换位
             // currentSequence.AppendInterval(0.2f);
             float moveStartTime = currentSequence.Duration();
-            float moveDuration = 1.1f; // 干脆的超越速度
+            float moveDuration = 0.75f; // 干脆的超越速度（原 1.1，加快排名滚动）
 
             if (isUp)
             {
@@ -700,8 +706,8 @@ private void ResetUIForReplay()
                 currentSequence.Insert(moveStartTime, otherPlayersPool[i].GetComponent<RectTransform>().DOAnchorPosY(targetOtherY, moveDuration).SetEase(Ease.InOutCubic));
             }
 
-            // 自己往前飞：延迟 0.15s 再开始，时长为 1.8s，并伴随放大效果
-            float myDelay = 0.15f;
+            // 自己往前飞：延迟 0.08s 再开始（原 0.15），时长与其他人同步
+            float myDelay = 0.08f;
             targetMyY = GetSlotY(myTargetLogicalIndex, true, false);
             currentSequence.Insert(moveStartTime+ myDelay, myRect.DOAnchorPosY(targetMyY, moveDuration).SetEase(Ease.OutCubic));
 
@@ -726,10 +732,10 @@ private void ResetUIForReplay()
                 myRankItem.RankText.text = newRank.ToString();
                 myRankItem.UpdateRankVisual(newRank, true);
             });
-            // 核心修改：等待 0.2 秒后落下
+            // 核心修改：等待 0.12 秒后落下（原 0.2）
             // [阶段 4]: 落位并缩回原始尺寸
-            currentSequence.Insert(moveStartTime + moveDuration + 0.2f, myRect.DOScale(1f, 0.3f).SetEase(Ease.InBack));
-            currentSequence.InsertCallback(moveStartTime + moveDuration + 0.3f, () =>
+            currentSequence.Insert(moveStartTime + moveDuration + 0.12f, myRect.DOScale(1f, 0.2f).SetEase(Ease.InBack));
+            currentSequence.InsertCallback(moveStartTime + moveDuration + 0.2f, () =>
             {
                 for (int i = 0; i < totalOthers; i++) {
                     ZenRankState p = surpassedPlayers[i];
@@ -760,22 +766,22 @@ private void ResetUIForReplay()
             currentSequence.InsertCallback(moveStartTime, () => {
                 myRect.SetAsLastSibling();
             });
-            // 抬起：Y轴向上偏移 25 像素，同时放大
-            currentSequence.Insert(moveStartTime, myRect.DOAnchorPosY(origY + 12f, 0.35f).SetEase(Ease.OutCubic));
-            currentSequence.Insert(moveStartTime, myRect.DOScale(1.12f, 0.35f).SetEase(Ease.OutBack));
+            // 抬起：Y轴向上偏移 12 像素，同时放大（原 0.35，收紧到 0.25）
+            currentSequence.Insert(moveStartTime, myRect.DOAnchorPosY(origY + 12f, 0.25f).SetEase(Ease.OutCubic));
+            currentSequence.Insert(moveStartTime, myRect.DOScale(1.12f, 0.25f).SetEase(Ease.OutBack));
 
-            // 原地等待 0.2s 之后落下
-            float dropTime = moveStartTime + 0.3f + 0.2f;
+            // 原地等待 0.12s 之后落下（原 0.2）
+            float dropTime = moveStartTime + 0.22f + 0.12f;
             currentSequence.InsertCallback(dropTime - 0.05f, () => {
                 if (myRankItem.RankText != null) myRankItem.RankText.text = newRank <= 0 ? "-" : newRank.ToString();
                 myRankItem.UpdateRankVisual(newRank, true);
             });
             // 落下
-            currentSequence.Insert(dropTime, myRect.DOAnchorPosY(origY, 0.2f).SetEase(Ease.InCubic));
-            currentSequence.Insert(dropTime, myRect.DOScale(1f, 0.2f).SetEase(Ease.InBack));
+            currentSequence.Insert(dropTime, myRect.DOAnchorPosY(origY, 0.15f).SetEase(Ease.InCubic));
+            currentSequence.Insert(dropTime, myRect.DOScale(1f, 0.15f).SetEase(Ease.InBack));
 
             // 落下后播放发光框特效
-            currentSequence.InsertCallback(dropTime + 0.2f, () => {
+            currentSequence.InsertCallback(dropTime + 0.15f, () => {
                 if (glowFrame != null) {
                     glowFrame.transform.SetParent(myRect, false);
                     // glowFrame.anchoredPosition = new Vector2(0, origY);
@@ -789,7 +795,7 @@ private void ResetUIForReplay()
             });
 
             // 填充序列长度
-            currentSequence.InsertCallback(dropTime + 0.2f + 0.3f, () => {});
+            currentSequence.InsertCallback(dropTime + 0.15f + 0.2f, () => {});
         }
         // else if (isKeep)
         // {
@@ -905,17 +911,26 @@ private void ResetUIForReplay()
                 int rankDiff =  oldRank - newRank;
                 topBannerText.text = string.Format(desc, rankDiff); // 展示提升了几个名次
             }
-            currentSequence.Append(topBanner.DOAnchorPosY(0f, 0.3f).SetEase(Ease.OutBack));
+            currentSequence.Append(topBanner.DOAnchorPosY(0f, 0.22f).SetEase(Ease.OutBack));   // 原 0.3
         }
         
         
-        continueBtn.DOFade(1f, 0.2f);
-        continueBtn.interactable = true;
-        continueBtn.transform.DOScale(1.05f, 0.8f).SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine);
-        
+        // ==========================================
+        // ★ 关键修复：必须等整段序列播完，才能放行「继续」按钮。
+        //   原实现在 WaitForCompletion 之前就把按钮淡入并 interactable=true，
+        //   而 OnClickContinue 又以 isAnimating 为门槛直接 return，
+        //   于是出现「按钮已经亮起 → 点下去一点反应都没有，要点第二次」的窗口。
+        //   （序列末尾还有 topBanner 上滑 0.3s 等，窗口不小，很容易被点到。）
+        // ==========================================
         yield return currentSequence.WaitForCompletion();
 
         isAnimating = false;
+
+        // 序列播完 → 此刻才允许点击，视觉与逻辑同时放行
+        continueBtn.blocksRaycasts = true;
+        continueBtn.DOFade(1f, 0.2f);
+        continueBtn.interactable = true;
+        continueBtn.transform.DOScale(1.05f, 0.8f).SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine);
 
         // 【新增自动跑关检测】
         if (GameCoreManager.Instance.IsTrueAuto)
@@ -931,7 +946,13 @@ private void ResetUIForReplay()
     // ==========================================
     public void OnClickContinue()
     {
-        if (isAnimating) return; // 动画未播完严禁关闭
+        if (isAnimating)
+        {
+            // 正常情况下动画期间按钮已屏蔽射线，走不到这里；
+            // 真走到了说明射线屏蔽失效，打一行日志便于定位「点了没反应」。
+            Debug.Log($"[ZenRankChange] 排名动画尚未播完（已 {_animationElapsed:F1}s），忽略本次继续点击");
+            return;
+        }
 
         // 停止按钮动画
         continueBtn.transform.DOKill();
@@ -942,6 +963,10 @@ private void ResetUIForReplay()
 
     protected override void OnDisable()
     {
+        // ★ 复位动画标志：面板可能在动画中途被关闭（流程超时强制关 / 重播打断），
+        //   若 isAnimating 残留 true，复用该实例时会出现"继续按钮怎么点都没反应"。
+        isAnimating = false;
+
         if (currentSequence != null && currentSequence.IsActive()) currentSequence.Kill();
         // 安全清理正在运行的 Tween
         mainCanvasGroup.DOKill();

@@ -11242,6 +11242,7 @@ MonoBehaviour:
   step2CoinText: {fileID: 4944706466061446588}
   rewardsContainer: {fileID: 5023270392614830910}
   rewardTemplate: {fileID: 1411433810378901613}
+  wordAppear: {fileID: 0}
   nextBtn: {fileID: 8407799937856879008}
 --- !u!1 &6971173300774784409
 GameObject:

@@ -1647,16 +1647,19 @@ public class ChessFinishView : UIWindow
 
             // ==========================================
             // 🌟 阶段一：原地的暗荷花，直接替换图片变成亮荷花！
+            //    ★ 20261204：点亮不再阻塞等待。禅意分一加完，莲花就要立刻起飞；
+            //      飞行道具的弹出会盖在中心荷花上，视觉上依旧是"荷花亮起 → 飞走"，
+            //      但中间那 0.8s 的盲等被彻底去掉。
             // ==========================================
             // 1. 直接替换图片
             // Image ligh = _centerLotusImage.transform.GetChild(0).GetComponent<Image>();
             _centerLotusImage.DOFade(1, FinishFlowTiming.LotusLightFade).OnComplete(() =>
             {
-                // 2. 顺便给它一个“砰”地亮起的弹跳小动效 (放大到 1.15 倍再缩回来)
+                // 2. 顺便给它一个“砰”地亮起的弹跳小动效 (放大到 1.02 倍再缩回来)
                 _centerLotusImage.transform.DOScale(1.02f, 0.2f).SetLoops(1, LoopType.Yoyo);
             });
-            // 3. 等荷花点亮后稍作停顿，让玩家看清，再起飞
-            yield return new WaitForSeconds(FinishFlowTiming.LotusLightFade + FinishFlowTiming.LotusLightHold);
+            // 3. 点亮与起飞并行：这里不再等待（原先是等 LotusLightFade + LotusLightHold ≈ 0.8s），
+            //    直接进入飞行道具初始化，分数加完的第一帧莲花就开始往按钮飞。
 
             // 初始化莲花状态（放在屏幕中央或者特定初始位置）
             Canvas canvas = lotusInstance.GetComponent<Canvas>();
@@ -1715,13 +1718,13 @@ public class ChessFinishView : UIWindow
             seq.SetLink(lotusInstance);
             seq.AppendCallback(() => AudioManager.Instance.PlaySoundEffect("LotusPop", 0, 1));
             // 动作1：在起点瞬间弹出来，稍微悬浮一下给玩家看清楚
-            seq.Append(lotusInstance.transform.DOScale(1.2f, 0.3f).SetEase(Ease.OutBack));
-            // 动作2：停顿展示一下数字，让玩家看清楚加了多少 (耗时 0.3秒)
-            seq.AppendInterval(0.3f);
+            seq.Append(lotusInstance.transform.DOScale(1.2f, FinishFlowTiming.LotusPopScale).SetEase(Ease.OutBack));
+            // 动作2：停顿展示一下数字，让玩家看清楚加了多少
+            seq.AppendInterval(FinishFlowTiming.LotusFlyHold);
 
             // 动作3：朝排行榜按钮飞过去！
             // PathType.CatmullRom 会让物体平滑地穿过我们设定的那个侧边中点
-            seq.Append(lotusInstance.transform.DOPath(pathPoints, 1.0f, PathType.CatmullRom).SetEase(Ease.InCubic));
+            seq.Append(lotusInstance.transform.DOPath(pathPoints, FinishFlowTiming.LotusFlyDuration, PathType.CatmullRom).SetEase(Ease.InCubic));
             // 边飞边缩小，表现出“飞入框内”的纵深感
             // seq.Join(lotusInstance.transform.DOScale(0.4f, 1.8f).SetEase(Ease.InQuad));
             bool isAnimFinished = false;
