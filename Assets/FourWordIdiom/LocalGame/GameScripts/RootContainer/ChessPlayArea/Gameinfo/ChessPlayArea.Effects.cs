@@ -290,7 +290,7 @@ public partial class ChessPlayArea
     //   这里的两拍等待必须同步减半，否则会出现"粒子已经演完了、画面还在空等"。
     private const float ZenBannerEndOneLead = 0.26f;    // EndOne 起势 → 播开箱音（原 0.5）
     private const float ZenBannerEndOneToShow = 0.32f;  // 开箱音 → 横幅弹出（原 0.6）
-    private const float ZenBannerHold = 0.9f;           // 横幅驻留（原 1.6）
+    private const float ZenBannerHold = 1.2f;           // 横幅驻留（原 1.6；0.9 偏赶，回调到 1.2）
     private const float ZenBannerFadeOut = 0.1f;        // 横幅收场淡出（原为硬切 SetActive）
 
      /// <summary>
@@ -528,10 +528,25 @@ public partial class ChessPlayArea
         // Debug.Log("<color=#FF5500>[飞行排查] 1. 进入飞行结算流水线</color>");
         float flyDuration = 1.2f; // ✈️ 飞行时间，可根据美术节奏自由调整
         bool hasAnyFly = false;
-        
+        bool zenScoreRolled = false; // 莲花禅意分是否已随飞行同步到界面（避免重复加表现分）
+
         int curLeaves = ChessStageController.Instance.CurrStageData.CollectedLeaves;
         bool isButterflyTaskFinished = ButterfliesManager.Instance.IsPupaSufficientForAllRemaining();
-        
+
+        // ★ 树叶奖励里的禅意分（Type=12：莲花/禅意档，可能有多档，如 5 片 +20、n-1 片 +50）。
+        //   数据侧 FinalizeStageData 已经把它并入 CurrentTotalScore，这里只用于
+        //   「莲花落到顶部之后，界面分数同步涨上去」，绝对不能再改数据，否则结算会重复计分。
+        int leafGoldReward = 0;
+        int leafZenReward = 0;
+        List<LeafReward> earnedRewards = curLeaves > 0
+            ? ChessStageController.Instance.GetAllLeafRewards(curLeaves)
+            : new List<LeafReward>();
+        foreach (var reward in earnedRewards)
+        {
+            if (reward.Type == 0) leafGoldReward += reward.Value;
+            else if (reward.Type == 12) leafZenReward += reward.Value;
+        }
+
         // 获取终点坐标（ColdTable 是金币收集点，HexWord 当前预制体未挂该节点，兜底飞到分数牌）
         Transform goldTargetPos = ColdTable != null && ColdTable.transform.childCount > 0
             ? ColdTable.transform.GetChild(0)
@@ -540,14 +555,8 @@ public partial class ChessPlayArea
         Transform zenPos = _zenScoreText.transform;               // 禅意分/莲花终点
 
         // 1. 金币（2片叶子解锁）
-        if (curLeaves >= 2 && leafGold != null)
+        if (curLeaves >= 2 && leafGold != null && leafGoldReward > 0)
         {
-            int leafGoldReward = 0;
-            List<LeafReward> earnedRewards = ChessStageController.Instance.GetAllLeafRewards(curLeaves);
-            foreach (var reward in earnedRewards) {
-                if (reward.Type == 0) leafGoldReward += reward.Value;
-            }
-            
             // Debug.Log("<color=#FF5500>[飞行排查] 3. 准备起飞：金币</color>");
             hasAnyFly = true;
             // _visualEarnedGold = 0;
@@ -600,7 +609,15 @@ public partial class ChessPlayArea
                 if (curLeaves < 10)
                 {
                     hasAnyFly = true;
-                    FlyRewardNodeToTarget(leafZenReplacement, zenPos, flyDuration);
+                    // 禅意分替身（蝶蛹任务已完成后 5 片叶子的那档禅意分）：落到顶部莲花后同步分数
+                    FlyRewardNodeToTarget(leafZenReplacement, zenPos, flyDuration, () =>
+                    {
+                        if (leafZenReward > 0 && !zenScoreRolled)
+                        {
+                            RollZenScoreForLeafReward(leafZenReward);
+                            zenScoreRolled = true;
+                        }
+                    });
                 }
             }
         }
@@ -610,7 +627,16 @@ public partial class ChessPlayArea
         {
             // Debug.Log("<color=#FF5500>[飞行排查] 3. 准备起飞：阶段10莲花</color>");
             hasAnyFly = true;
-            FlyRewardNodeToTarget(leafLotus, zenPos, flyDuration);
+            // ★ 莲花落到顶部莲花后，立刻把叶子奖励里的禅意分同步到界面
+            //   （数据在 FinalizeStageData 里已加过一次，这里只做表现，不再加第二次）
+            FlyRewardNodeToTarget(leafLotus, zenPos, flyDuration, () =>
+            {
+                if (leafZenReward > 0 && !zenScoreRolled)
+                {
+                    RollZenScoreForLeafReward(leafZenReward);
+                    zenScoreRolled = true;
+                }
+            });
         }
 
         // 如果触发了任何飞行，挂起协程，等待动画播完再让流水线往下走（弹出过关横幅）
@@ -627,6 +653,33 @@ public partial class ChessPlayArea
         {
             // Debug.Log("<color=#FF5500>[飞行排查] 未满足任何起飞条件，直接跳过</color>");
         }
+
+        // ★ 兜底：拿到了莲花禅意分、但上面没有可用的飞行节点（例如配置档位已解锁、
+        //   而 5/10 片的固定门槛没到），分数也必须在这里同步，不能等结算页才一次性跳变。
+        if (leafZenReward > 0 && !zenScoreRolled)
+        {
+            RollZenScoreForLeafReward(leafZenReward);
+            zenScoreRolled = true;
+        }
+    }
+
+    /// <summary>
+    /// 树叶奖励的禅意分同步到界面（纯表现层）。
+    /// ★ 数据侧 FinalizeStageData 已把 Type=12 的奖励并入 CurrentTotalScore，
+    ///   这里只让顶部分数追平数据，不能调用任何加分接口，否则进结算会重复计分。
+    /// ★ 必须同步维护 _lastZenScore：紧随其后的 PlayTimeBonusToZenScoreFlow 以它为
+    ///   起始视觉分数，不更新的话最后显示的总分会少掉叶子这部分。
+    /// </summary>
+    private void RollZenScoreForLeafReward(int leafZenReward)
+    {
+        if (leafZenReward <= 0 || _zenScoreText == null) return;
+
+        int newScore = _lastZenScore + leafZenReward;
+        UpdateZenScoreUI(newScore, leafZenReward, false);
+        _lastZenScore = newScore;
+
+        Debug.Log($"<color=#7CFC00>[树叶结算]</color> 莲花禅意分同步到界面 +{leafZenReward}，当前显示 {newScore}" +
+                  $"（数据侧 CurrentTotalScore={ChessStageController.Instance.CurrentTotalScore}）");
     }
     /// <summary>
     /// 🌟 内部复用工具：克隆奖励图标并让其沿着贝塞尔曲线飞向目标点

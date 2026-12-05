@@ -62,6 +62,12 @@ public class ShopDiscountConfig
     public int rocketDailyLimit = 2;
     public int triggerInterval = 300;
     public int unlockLevel = 7;
+
+    /// <summary>
+    /// 折扣价系数：折后单价 = 原价 × priceRate。
+    /// 2609 折扣价口径尚未进配置表，先给 0.5 作默认，可由 param 第 6 段覆盖。
+    /// </summary>
+    public float priceRate = 0.5f;
 }
 
 // ======================= 商店模式 =======================
@@ -953,6 +959,14 @@ public partial class ShopManager : MonoBehaviour
     private DateTime _lastRocketDiscountTime;
     private bool _bulbDiscountConsumed;
     private bool _rocketDiscountConsumed;
+
+    /// <summary>
+    /// 折扣「已触发、尚未使用」状态：由 TryTrigger* 置位、OnDiscountUsed / 跨天清位。
+    /// 道具弹窗据此判断本次打开是否走「折扣价 + 数量回到 1」的特殊逻辑。
+    /// 同一时间只允许一个道具处于折扣态（需求：道具折扣只限一个道具）。
+    /// </summary>
+    private bool _bulbDiscountActive;
+    private bool _rocketDiscountActive;
 
     // ======================= 激励视频/插屏赠礼状态 =======================
 
@@ -2532,6 +2546,9 @@ public partial class ShopManager : MonoBehaviour
         _slotLastShownPack.Clear();
         _bulbDiscountConsumed = false;
         _rocketDiscountConsumed = false;
+        // 折扣触发态跟随关卡：上一关触发但没用的折扣不带到下一关
+        _bulbDiscountActive = false;
+        _rocketDiscountActive = false;
         // ★ bug52：换关/重进关卡要重新决策 1 号位（固定商店与动态商店共用这一份）
         ResetSlot1Decision("UnlockAllSlots（进关/换关）");
         // 提示/复活视频次数改由 SyncToolVideoLevel 按"关卡变化"刷新（并持久化），
@@ -4795,6 +4812,14 @@ public partial class ShopManager : MonoBehaviour
         _discountConfig.rocketDailyLimit = GetInt(p[3]);
         _discountConfig.triggerInterval = GetInt(p[4]);
 
+        // 可选第 6 段：折扣价系数（缺省沿用默认 0.5）
+        if (p.Length >= 6
+            && float.TryParse(p[5], System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out float rate))
+        {
+            _discountConfig.priceRate = Mathf.Clamp(rate, 0.01f, 1f);
+        }
+
          Debug.Log($"[Shop]ParseDiscountConfig: enable={_discountConfig.enable}, bulbDaily={_discountConfig.bulbDailyLimit}, rocketDaily={_discountConfig.rocketDailyLimit}, interval={_discountConfig.triggerInterval}");
     }
 
@@ -4819,6 +4844,8 @@ public partial class ShopManager : MonoBehaviour
 
         _bulbDiscountToday++;
         _lastBulbDiscountTime = DateTime.Now;
+        _bulbDiscountActive = true;      // 折扣生效中：道具弹窗按「折扣价 + 数量回到 1」处理
+        _rocketDiscountActive = false;   // 同一时间只允许一个道具折扣
          Debug.Log($"[Shop]TryTriggerBulbDiscount: 触发成功, 今日次数={_bulbDiscountToday}");
         return true;
     }
@@ -4837,8 +4864,39 @@ public partial class ShopManager : MonoBehaviour
 
         _rocketDiscountToday++;
         _lastRocketDiscountTime = DateTime.Now;
+        _rocketDiscountActive = true;    // 折扣生效中：道具弹窗按「折扣价 + 数量回到 1」处理
+        _bulbDiscountActive = false;     // 同一时间只允许一个道具折扣
          Debug.Log($"[Shop]TryTriggerRocketDiscount: 触发成功, 今日次数={_rocketDiscountToday}");
         return true;
+    }
+
+    /// <summary>
+    /// 该道具当前是否处于折扣生效态（道具弹窗打开时调用）。
+    /// 生效时：购买数量强制回到 1、折扣角标亮起、首件按折后价、加购部分按原价。
+    /// </summary>
+    public bool IsToolDiscountActive(LimitRewordType type)
+    {
+        if (!_discountConfig.enable || AuditConfig.IsAuditOpen) return false;
+
+        switch (type)
+        {
+            case LimitRewordType.Tipstool:
+                return _bulbDiscountActive && !_bulbDiscountConsumed;
+            case LimitRewordType.AutoComplete:
+                return _rocketDiscountActive && !_rocketDiscountConsumed;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// 折扣生效时的首件单价（原价 → 折后价）。系数见 ShopDiscountConfig.priceRate。
+    /// </summary>
+    public int GetToolDiscountPrice(int originPrice)
+    {
+        if (originPrice <= 0) return originPrice;
+        int price = Mathf.RoundToInt(originPrice * Mathf.Clamp(_discountConfig.priceRate, 0.01f, 1f));
+        return Mathf.Clamp(price, 1, originPrice);
     }
 
     private bool IsRocketDiscountShowing()
@@ -4848,8 +4906,8 @@ public partial class ShopManager : MonoBehaviour
 
     public void OnDiscountUsed(bool isBulb)
     {
-        if (isBulb) _bulbDiscountConsumed = true;
-        else _rocketDiscountConsumed = true;
+        if (isBulb) { _bulbDiscountConsumed = true; _bulbDiscountActive = false; }
+        else { _rocketDiscountConsumed = true; _rocketDiscountActive = false; }
          Debug.Log($"[Shop]OnDiscountUsed: isBulb={isBulb}");
     }
 
@@ -4861,6 +4919,8 @@ public partial class ShopManager : MonoBehaviour
             _discountDate = today;
             _bulbDiscountToday = 0;
             _rocketDiscountToday = 0;
+            _bulbDiscountActive = false;
+            _rocketDiscountActive = false;
              Debug.Log($"[Shop]RefreshDailyCounters: 跨天重置, 日期={today}");
         }
     }

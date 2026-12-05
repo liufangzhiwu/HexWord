@@ -187,6 +187,8 @@ public class PrimaryInterface : UIWindow
         DailyTaskManager.Instance.OnDailyTaskBtnUI += UpdateDailyTaskBtnUI;
         DailyTaskManager.Instance.OnDailyButterflyTaskUI += UpdateButterflyTime;
         EventDispatcher.instance.OnChangeHeadIconUpdateUI += UpdateHeadBtnUI;
+        // ★ 蝶蛹来源不止关卡（限时灯笼 / 签到 / 调试），统一监听变化，入口进度与红点即时刷新
+        EventDispatcher.instance.OnButterflyPupaChanged += RefreshButterflyEntry;
         FishInfoController.Instance.OnFishTimeUpdated += UpdateFishTime;
         EventDispatcher.instance.OnChangeGoldUI += InitUI;
         if (OverallRankingManager.Instance != null)
@@ -941,6 +943,16 @@ public class PrimaryInterface : UIWindow
         }
     }
 
+    /// <summary>
+    /// 蝶蛹数量变化（限时灯笼 / 签到 / 关卡内等任意来源）：立即刷新入口进度条数字与红点，
+    /// 避免玩家从灯笼面板领完蝶蛹回到主页时，入口还停着旧数值。
+    /// </summary>
+    private void RefreshButterflyEntry()
+    {
+        if (ButterflyBtn == null) return;
+        CheckButterflyBtnUI();
+    }
+
     /// <summary>按名字在当前节点及其子层级里查找（预制体引用未绑定时兜底用）。</summary>
     private static GameObject FindChildNode(Transform root, string childName)
     {
@@ -1438,6 +1450,7 @@ public class PrimaryInterface : UIWindow
         DailyTaskManager.Instance.OnDailyTaskBtnUI -= UpdateDailyTaskBtnUI;
         DailyTaskManager.Instance.OnDailyButterflyTaskUI -= UpdateButterflyTime;
         EventDispatcher.instance.OnChangeHeadIconUpdateUI -= UpdateHeadBtnUI;
+        EventDispatcher.instance.OnButterflyPupaChanged -= RefreshButterflyEntry;
         FishInfoController.Instance.OnFishTimeUpdated -= UpdateFishTime;
         if (OverallRankingManager.Instance != null)
         {

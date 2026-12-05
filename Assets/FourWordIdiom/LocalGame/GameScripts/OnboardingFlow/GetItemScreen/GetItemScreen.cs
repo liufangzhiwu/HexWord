@@ -31,6 +31,37 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
     [SerializeField] private Transform tipEffectTransform;
     [SerializeField] private Transform rocketEffectTransform;
 
+    [Header("购买数量（AddBuyTable）")]
+    /// <summary>数量整块（含 - / 数量 / +）。未绑定时按子节点名 AddBuyTable 自动查找</summary>
+    [SerializeField] private Transform addBuyTable;
+    [SerializeField] private Button reduceBuyBtn;
+    [SerializeField] private Button addBuyBtn;
+    [SerializeField] private Text buyCountText;
+    /// <summary>「支付按钮总价 &gt; 持有金币」时的文字颜色</summary>
+    [SerializeField] private Color notEnoughGoldColor = new Color(1f, 0.235f, 0.235f, 1f);
+
+    /// <summary>支付按钮里的金币数字（原逻辑用 GetComponentInChildren&lt;Text&gt; 取）</summary>
+    private Text _goldCostText;
+    private Color _goldCostNormalColor = Color.white;
+    private bool _reduceBuyBound;
+    private bool _addBuyBound;
+
+    /// <summary>本次弹窗内的购买数量</summary>
+    private int _buyCount = 1;
+    /// <summary>本次是否展示数量 UI（火箭恒为 true；灯泡看金币 &gt; 2P）</summary>
+    private bool _showBuyCount;
+    /// <summary>本次打开时道具折扣是否生效（生效：数量回 1、首件折后价、加购原价）</summary>
+    private bool _discountActive;
+    /// <summary>当前道具 ID（102 灯泡 / 104 火箭）与单价（原价）</summary>
+    private int _toolId;
+    private int _unitPrice;
+    /// <summary>折扣生效时的首件单价</summary>
+    private int _firstUnitPrice;
+    /// <summary>玩家主动改过数量 → 关闭时落盘</summary>
+    private bool _buyCountDirty;
+    /// <summary>金币快照：弹窗开着时去动态商店买金币回来，要重算价格颜色 / 显示形态</summary>
+    private int _lastGoldSnapshot = -1;
+
     public static LimitRewordType limitRewordType;
 
     [Header("翻页设置")]
@@ -99,6 +130,7 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
 
         EventDispatcher.instance.TriggerUpdateLayerCoin(true, true, false, true);
 
+        _buyCountDirty = false; // 每次打开重置「数量已改」标记（记忆本身在 UserData 里）
         InitUI();
         AudioManager.Instance.PlaySoundEffect("ShowUI");
 
@@ -147,6 +179,13 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
         // 清理本次生成的礼包表
         ClearGiftTables();
 
+        // ★ 购买数量记忆落盘（只记玩家主动点 +/- 的最后一次；系统降档不写）
+        if (_buyCountDirty)
+        {
+            _buyCountDirty = false;
+            if (GameDataManager.Instance != null) GameDataManager.Instance.CommitGameData();
+        }
+
         // 清理运行时页面按钮
         ClearRuntimePagePoints();
 
@@ -161,6 +200,17 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
         closeBtn.AddClickAction(Close);
         ClaimAdsBtn.AddClickAction(ClickClaimBtn);
         ClaimGoldBtn.AddClickAction(ClickClaimGoldBtn);
+
+        // ★ 购买数量 UI：优先用 Prefab 绑定，未绑定时按节点名兜底
+        ResolveBuyCountRefs();
+        TryBindBuyCountButtons();
+
+        // 记录支付按钮金币数字的原始颜色，用于「金币不足变红」后恢复
+        if (ClaimGoldBtn != null)
+        {
+            _goldCostText = ClaimGoldBtn.GetComponentInChildren<Text>();
+            if (_goldCostText != null) _goldCostNormalColor = _goldCostText.color;
+        }
 
         // ★ pointBtns 只作为模板，场景里原有按钮全部隐藏，运行时动态生成
         if (pointBtns != null)
@@ -289,6 +339,9 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
         scrollRect.horizontal = false;
 
         shopDataItem = null;
+        // ★ 数量模式标记先复位：RefreshAdsUseCountUI 会读它决定视频按钮显隐，
+        //   若沿用上次打开的值，灯泡从「数量」切回「视频点」时会漏掉视频按钮。
+        _showBuyCount = false;
 
         RectTransform rectTransform = AwardIcon.GetComponent<RectTransform>();
         tipEffectTransform.gameObject.SetActive(false);
@@ -339,6 +392,9 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
 
         // 刷新「广告剩余可用次数」显示（仅提示灯道具）
         RefreshAdsUseCountUI();
+
+        // ★ 购买数量（必须在 RefreshAdsUseCountUI 之后：数量模式下要压掉视频按钮与次数文本）
+        InitBuyCountUI();
     }
 
     // ======================= 广告剩余可用次数显示 =======================
@@ -357,6 +413,14 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
             return;
         }
 
+        // 数量模式：视频按钮 / 次数文本整体让位给「- 数量 +」
+        if (_showBuyCount)
+        {
+            if (AdsCanUseTable != null) AdsCanUseTable.gameObject.SetActive(false);
+            if (ClaimAdsBtn != null) ClaimAdsBtn.gameObject.SetActive(false);
+            return;
+        }
+
         int total = ShopManager.shopManager.GetToolVideoTotalLimit(LimitRewordType.Tipstool);
         int remain = ShopManager.shopManager.GetToolVideoRemainCount(LimitRewordType.Tipstool);
         bool exhausted = ShopManager.shopManager.IsToolVideoExhausted(LimitRewordType.Tipstool);
@@ -372,6 +436,228 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
         // X=0 → 视频按钮隐藏（金币按钮居中由布局组负责）
         if (ClaimAdsBtn != null)
             ClaimAdsBtn.gameObject.SetActive(!exhausted);
+    }
+
+    // ======================= 购买数量（AddBuyTable） =======================
+
+    /// <summary>
+    /// 解析数量 UI 引用：优先用 Prefab 上绑定的字段；未绑定时按 AddBuyTable / count / reduceBtn / addBtn
+    /// 的固定节点名兜底（预制体里已按该命名搭好，无需改 Prefab）。
+    /// </summary>
+    private void ResolveBuyCountRefs()
+    {
+        if (addBuyTable == null)
+        {
+            // 实际层级是 GetItemScreen/UIBase/buttons/AddBuyTable，不能只用直接子节点查找
+            Transform node = FindDeepChild(transform, "AddBuyTable");
+            if (node != null) addBuyTable = node;
+        }
+
+        if (addBuyTable == null)
+        {
+            LogGetItem("未找到 AddBuyTable 节点，购买数量功能不启用");
+            return;
+        }
+
+        if (buyCountText == null)
+        {
+            Transform node = addBuyTable.Find("count");
+            if (node != null) buyCountText = node.GetComponent<Text>();
+        }
+        if (reduceBuyBtn == null)
+        {
+            Transform node = addBuyTable.Find("reduceBtn");
+            if (node != null) reduceBuyBtn = node.GetComponent<Button>();
+        }
+        if (addBuyBtn == null)
+        {
+            Transform node = addBuyTable.Find("addBtn");
+            if (node != null) addBuyBtn = node.GetComponent<Button>();
+        }
+    }
+
+    /// <summary>给 +/- 按钮挂点击（引用晚于 InitializeUIComponents 才解析出来时，由 InitBuyCountUI 补挂）。</summary>
+    private void TryBindBuyCountButtons()
+    {
+        if (!_reduceBuyBound && reduceBuyBtn != null)
+        {
+            _reduceBuyBound = true;
+            reduceBuyBtn.AddClickAction(OnClickReduceBuyCount);
+        }
+        if (!_addBuyBound && addBuyBtn != null)
+        {
+            _addBuyBound = true;
+            addBuyBtn.AddClickAction(OnClickAddBuyCount);
+        }
+    }
+
+    /// <summary>按名字递归查找子节点（含未激活），用于未在 Prefab 上绑定引用时的兜底。</summary>
+    private static Transform FindDeepChild(Transform root, string childName)
+    {
+        if (root == null) return null;
+
+        Transform[] all = root.GetComponentsInChildren<Transform>(true);
+        for (int i = 0; i < all.Length; i++)
+        {
+            if (all[i] != null && all[i].name == childName) return all[i];
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 初始化购买数量：
+    ///   1. 火箭（AutoComplete）恒显示数量；
+    ///   2. 灯泡（Tipstool）仅在「持有金币 &gt; 2P」时显示，否则保持原来的视频点；
+    ///   3. 折扣生效时数量强制回 1（玩家记忆不生效，也不写回）；
+    ///   4. 非折扣时读玩家记忆 n，并按金币降档：n = min(n, ⌊X/P⌋)，最小 1。
+    /// </summary>
+    private void InitBuyCountUI()
+    {
+        _showBuyCount = false;
+        _discountActive = false;
+        _buyCount = UserData.ToolBuyCountDefault;
+
+        if (limitRewordType != LimitRewordType.Tipstool && limitRewordType != LimitRewordType.AutoComplete)
+        {
+            if (addBuyTable != null) addBuyTable.gameObject.SetActive(false);
+            return;
+        }
+
+        ResolveBuyCountRefs();
+        TryBindBuyCountButtons();
+
+        UserData userData = GameDataManager.Instance != null ? GameDataManager.Instance.UserData : null;
+        if (userData == null) return;
+
+        _lastGoldSnapshot = userData.Gold;
+
+        _toolId = limitRewordType == LimitRewordType.Tipstool ? 102 : 104;
+
+        ToolInfo toolInfo = null;
+        if (userData.toolInfo != null) userData.toolInfo.TryGetValue(_toolId, out toolInfo);
+        _unitPrice = toolInfo != null ? Mathf.Max(1, toolInfo.cost) : 0;
+
+        _discountActive = ShopManager.shopManager != null
+                          && ShopManager.shopManager.IsToolDiscountActive(limitRewordType);
+        _firstUnitPrice = _discountActive
+            ? ShopManager.shopManager.GetToolDiscountPrice(_unitPrice)
+            : _unitPrice;
+
+        // ★ 展示规则：火箭恒显示；灯泡严格「金币 > 2P」才显示
+        _showBuyCount = limitRewordType == LimitRewordType.AutoComplete
+                        || userData.Gold > 2 * _unitPrice;
+
+        if (addBuyTable != null) addBuyTable.gameObject.SetActive(_showBuyCount);
+
+        // 数量模式压掉视频按钮 / 视频次数（两者互斥）
+        if (_showBuyCount)
+        {
+            if (ClaimAdsBtn != null) ClaimAdsBtn.gameObject.SetActive(false);
+            if (AdsCanUseTable != null) AdsCanUseTable.gameObject.SetActive(false);
+        }
+
+        if (!_showBuyCount)
+        {
+            RefreshGoldCostText(1);
+            LogGetItem($"购买数量：不展示（gold={userData.Gold}, P={_unitPrice}, 需 gold>2P）");
+            return;
+        }
+
+        // ★ 折扣生效：数量回到 1，玩家上次的数量设置本次不生效（也不覆盖记忆）
+        if (_discountActive)
+        {
+            SetBuyCount(1, false);
+            LogGetItem($"购买数量：折扣生效，数量=1（首件 {_firstUnitPrice} / 原价 {_unitPrice}）");
+            return;
+        }
+
+        int saved = userData.GetToolBuyCount(_toolId);
+        int count = saved;
+
+        // ★ 金币不够一次性买 n 个 → 降到能买得起的最大数量，最小 1
+        if (_unitPrice > 0)
+        {
+            int affordable = userData.Gold / _unitPrice;
+            if (count > affordable) count = affordable;
+        }
+        count = Mathf.Clamp(count, 1, UserData.ToolBuyCountMax);
+
+        SetBuyCount(count, false);
+        LogGetItem($"购买数量：记忆={saved}, 金币={userData.Gold}, P={_unitPrice}, 实际={count}");
+    }
+
+    /// <summary>设置数量并刷新文本 / 按钮态 / 支付金额；save=true 表示玩家主动操作，需要写记忆。</summary>
+    private void SetBuyCount(int count, bool save)
+    {
+        _buyCount = Mathf.Clamp(count, 1, UserData.ToolBuyCountMax);
+
+        if (buyCountText != null) buyCountText.text = _buyCount.ToString();
+        if (reduceBuyBtn != null) reduceBuyBtn.interactable = _buyCount > 1;
+        if (addBuyBtn != null) addBuyBtn.interactable = _buyCount < UserData.ToolBuyCountMax;
+
+        RefreshGoldCostText(_buyCount);
+
+        if (save)
+        {
+            GameDataManager.Instance?.UserData?.SetToolBuyCount(_toolId, _buyCount);
+            _buyCountDirty = true;
+        }
+    }
+
+    /// <summary>支付按钮金额 = 购买数量 × 单价（折扣生效时首件折后价、其余按原价），不足则变红。</summary>
+    private void RefreshGoldCostText(int count)
+    {
+        if (_goldCostText == null && ClaimGoldBtn != null)
+            _goldCostText = ClaimGoldBtn.GetComponentInChildren<Text>();
+        if (_goldCostText == null) return;
+
+        int total = GetTotalCost(count);
+        _goldCostText.text = total.ToString();
+
+        int gold = GameDataManager.Instance != null ? GameDataManager.Instance.UserData.Gold : 0;
+        bool notEnough = _showBuyCount && total > gold;
+        _goldCostText.color = notEnough ? notEnoughGoldColor : _goldCostNormalColor;
+    }
+
+    /// <summary>本次支付总额：折扣生效 = 首件折后价 + (n-1)×原价；否则 = n×原价。</summary>
+    private int GetTotalCost(int count)
+    {
+        count = Mathf.Max(1, count);
+        int origin = _unitPrice > 0 ? _unitPrice : GetCurrentToolCost();
+
+        if (_discountActive && ShopManager.shopManager != null)
+            return _firstUnitPrice + (count - 1) * origin;
+
+        return count * origin;
+    }
+
+    /// <summary>取当前弹窗对应道具的配置单价（数量 UI 未初始化时的兜底）。</summary>
+    private int GetCurrentToolCost()
+    {
+        UserData userData = GameDataManager.Instance != null ? GameDataManager.Instance.UserData : null;
+        if (userData == null || userData.toolInfo == null) return 0;
+
+        int toolId = limitRewordType switch
+        {
+            LimitRewordType.Tipstool => 102,
+            LimitRewordType.AutoComplete => 104,
+            LimitRewordType.ReStartTool => 105,
+            _ => 102
+        };
+
+        return userData.toolInfo.TryGetValue(toolId, out ToolInfo info) && info != null ? info.cost : 0;
+    }
+
+    private void OnClickAddBuyCount()
+    {
+        if (!_showBuyCount) return;
+        SetBuyCount(_buyCount + 1, true);
+    }
+
+    private void OnClickReduceBuyCount()
+    {
+        if (!_showBuyCount) return;
+        SetBuyCount(_buyCount - 1, true);
     }
 
     // ======================= 礼包表生成 =======================
@@ -544,6 +830,32 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
     private void Update()
     {
         HandleAutoSnapping();
+        RefreshBuyCountOnGoldChanged();
+    }
+
+    /// <summary>
+    /// 弹窗开着时金币变了（去动态商店买完金币返回 / 领广告金币）：
+    /// 重算支付金额颜色；灯泡跨过「2P」阈值时切换「数量 UI / 视频点」。
+    /// </summary>
+    private void RefreshBuyCountOnGoldChanged()
+    {
+        if (GameDataManager.Instance == null || GameDataManager.Instance.UserData == null) return;
+
+        int gold = GameDataManager.Instance.UserData.Gold;
+        if (gold == _lastGoldSnapshot) return;
+        _lastGoldSnapshot = gold;
+
+        if (limitRewordType != LimitRewordType.Tipstool && limitRewordType != LimitRewordType.AutoComplete)
+            return;
+
+        if (limitRewordType == LimitRewordType.Tipstool && _unitPrice > 0
+            && (gold > 2 * _unitPrice) != _showBuyCount)
+        {
+            InitBuyCountUI();
+            return;
+        }
+
+        if (_showBuyCount) RefreshGoldCostText(_buyCount);
     }
 
     private int GetCurrentPageIndex()
@@ -742,17 +1054,11 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
 
     private void ClickClaimGoldBtn()
     {
-        ToolInfo toolInfo = GameDataManager.Instance.UserData.toolInfo[102];
-        if (limitRewordType == LimitRewordType.Tipstool)
-        {
-            toolInfo = GameDataManager.Instance.UserData.toolInfo[102];
-        }
-        else if (limitRewordType == LimitRewordType.AutoComplete)
-        {
-            toolInfo = GameDataManager.Instance.UserData.toolInfo[104];
-        }
+        int count = _showBuyCount ? _buyCount : 1;
+        int totalCost = GetTotalCost(count);
 
-        if (toolInfo.cost > GameDataManager.Instance.UserData.Gold)
+        // ★ 支付按钮金额 > 持有金币：进动态商店（金币不足）
+        if (totalCost > GameDataManager.Instance.UserData.Gold)
         {
             ShopManager.shopManager.OpenDynamicStore();
             //Close();
@@ -765,11 +1071,17 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
         //   优先用本界面已缓存的 shopDataItem（它就是推荐位 1 号礼包），避免再跑一次推荐计算。
         ResReason.Ctx payCtx = ResolveToolPayCtx();
 
-        GameDataManager.Instance.UserData.UpdateTool(limitRewordType, 1, string.Empty, string.Empty,
+        // ★ 一次买 count 个（折扣生效时总额 = 首件折后价 + 其余原价）
+        GameDataManager.Instance.UserData.UpdateTool(limitRewordType, count, string.Empty, string.Empty,
             payCtx.Index, payCtx.Category);
-        GameDataManager.Instance.UserData.UpdateGold(-toolInfo.cost, true, true, string.Empty,
+        GameDataManager.Instance.UserData.UpdateGold(-totalCost, true, true, string.Empty,
             payCtx.Index, payCtx.Category);
 
+        // 折扣已消费：本次成交即用掉，下次打开恢复原价
+        if (_discountActive && ShopManager.shopManager != null)
+            ShopManager.shopManager.OnDiscountUsed(limitRewordType == LimitRewordType.Tipstool);
+
+        // ★ 购买后立刻使用 1 个（UseTips / UseComplete 内部扣 1），剩余 count-1 留在背包
         if (limitRewordType == LimitRewordType.Tipstool)
         {
             if (SystemManager.Instance.PanelIsShowing(PanelType.HexGamePlayArea))

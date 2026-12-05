@@ -117,7 +117,8 @@ public class ChessFinishView : UIWindow
         {
             Content.onClick.AddListener(() =>
             {
-                SystemManager.Instance.ShowPanel(PanelType.LimitTimeScreen);
+                // ★ 从结算页手动点进灯笼面板：关闭后同样要把领到的蝶蛹补到蝴蝶入口上
+                OpenLimitTimeScreenWithPupaSync(Content.transform);
 
                 AchievementManager.Instance.DisableFinishAchieveTable();
             });
@@ -196,6 +197,9 @@ public class ChessFinishView : UIWindow
         StartCoroutine(UpdateFishRankUI());
         DailyTaskManager.Instance.UpateButterflyTaskUI();
         // 蝶园入口显隐/锁定态统一由 RefreshButterflyButtonState 处理（未解锁也要露出带锁入口）
+        // ★ 每次打开结算页先把缩放复位：上一页的蝶蛹弹跳动效若被打断（切页/插屏），
+        //   按钮可能停在缩小态，这里保证入口回到 1 倍大小。
+        if (butterflyBtn != null) butterflyBtn.transform.localScale = Vector3.one;
         RefreshButterflyButtonState();
         // 去重：oldPupaCount 已在方法开头声明，这里直接复用（同步合并时重复引入）
         UpdateButterflyProgressUI(Mathf.Max(0, oldPupaCount), true);
@@ -1116,7 +1120,8 @@ public class ChessFinishView : UIWindow
         // 5. 设置文字 (例如 "10 / 60")
         if (pupaText != null)
         {
-            string newText = $"{targetCount} / {butterflyGrow?.Count.ToString() ?? "&"}";
+            // ★ 用 displayCount 而不是原始参数：targetCount 传 -1 时会显示成 "-1 / 60"
+            string newText = $"{displayCount} / {butterflyGrow?.Count.ToString() ?? "&"}";
             if (!isInit && pupaText.text != newText)
             {
                 pupaText.text = newText;
@@ -1266,12 +1271,10 @@ public class ChessFinishView : UIWindow
                 SystemManager.Instance.ShowPanel(PanelType.LimitTimeScreen);
                 yield return new WaitUntil(() => !SystemManager.Instance.PanelIsShowing(PanelType.LimitTimeScreen));
                 
-                int pupaEarnedFromLimit = GameDataManager.Instance.ButterflyData.currPupa - pupaBeforeLimit;
-                if (pupaEarnedFromLimit > 0 && butterflyBtn.gameObject.activeSelf && ButterfliesManager.Instance.IsOpen)
-                {
-                    // 从限时活动按钮(世界坐标)起飞向蝴蝶按钮
-                    yield return StartCoroutine(PlayPupaFlyAnim(pupaEarnedFromLimit, _limitBtnTable._limitTimeEventButton.transform.position, true));
-                }
+                // ★ 统一走 ApplyPupaGainFromLimit：它会在落库延迟时稍等再结算，
+                //   并以存档数据兜底校正入口数字（红点亮起时数字不会再停在旧值）
+                yield return StartCoroutine(ApplyPupaGainFromLimit(pupaBeforeLimit,
+                    _limitBtnTable != null ? _limitBtnTable._limitTimeEventButton.transform : null));
 
                 // 面板关掉后再跑任务段：此时灯笼动效早已播完，不再对齐，按自身节奏播放
                 ChessStageController.Instance.LimitPuzzleCount = cachedLimitCount;
@@ -1624,7 +1627,8 @@ public class ChessFinishView : UIWindow
     /// </summary>
     private void OnLimitTimeEventButtonClicked()
     {
-        SystemManager.Instance.ShowPanel(PanelType.LimitTimeScreen);
+        // ★ 手动进灯笼面板同样要同步蝶蛹（原来这里只 ShowPanel，领完蛹入口数字不动）
+        OpenLimitTimeScreenWithPupaSync(_limitBtnTable != null ? _limitBtnTable._limitTimeEventButton.transform : null);
         
         AchievementManager.Instance.DisableFinishAchieveTable();
     }
@@ -1797,7 +1801,15 @@ public class ChessFinishView : UIWindow
                     UpdateButterflyProgressUI(_currentVisualPupa); // 触发 UI 更新动画
 
                     // 可选：让按钮有个被击中的弹跳反馈
-                    butterflyBtn.transform.DOPunchScale(Vector3.one * 0.2f, 0.3f, 10, 1);
+                    // ★ 先清掉上一次未播完的 punch 并复位：DOPunchScale 会以「当前 scale」为基准，
+                    //   多个蝶蛹间隔仅 0.12s（PupaStagger）而 punch 时长 0.3s，叠加后会把按钮
+                    //   永久留在 0.8 倍大小（红点刚亮起时正是连飞蝶蛹的时刻）。
+                    Transform btnTf = butterflyBtn.transform;
+                    btnTf.DOKill();
+                    btnTf.localScale = Vector3.one;
+                    btnTf.DOPunchScale(Vector3.one * 0.08f, 0.25f, 6, 0.5f)
+                         .OnComplete(() => { if (btnTf != null) btnTf.localScale = Vector3.one; })
+                         .OnKill(() => { if (btnTf != null) btnTf.localScale = Vector3.one; });
                     if (completedCount >= earnedPupa)
                         allDone = true;
 
@@ -1811,6 +1823,72 @@ public class ChessFinishView : UIWindow
             yield return new WaitUntil(() => allDone);
             // 所有蝶蛹都飞完了，稍微停顿一下再继续后面的流程
             // yield return new WaitForSeconds(0.8f);
+        }
+
+        // ★ 动画可能因面板切换 / 对象失活被打断，这里以存档数据兜底校正入口数字与进度条，
+        //   避免入口停在比实际少几个的旧值上（红点亮着但数字不对）。
+        if (butterflyBtn != null && !ButterfliesManager.Instance.IsAllButterfliesCollected())
+        {
+            _currentVisualPupa = Mathf.Max(0, GameDataManager.Instance.ButterflyData.currPupa);
+            UpdateButterflyProgressUI(_currentVisualPupa, true);
+        }
+    }
+
+    /// <summary>
+    /// 结算页打开限时灯笼面板：面板里领到的蝶蛹会直接进存档（HeaderSection.ShowPupaTableAnima），
+    /// 但入口不会自动刷新，所以关闭面板后要按差值补一次飞入 + 进度刷新。
+    /// </summary>
+    private void OpenLimitTimeScreenWithPupaSync(Transform flyFrom)
+    {
+        int pupaBefore = GameDataManager.Instance.ButterflyData.currPupa;
+        SystemManager.Instance.ShowPanel(PanelType.LimitTimeScreen);
+        StartCoroutine(SyncPupaAfterLimitScreen(pupaBefore, flyFrom));
+    }
+
+    private IEnumerator SyncPupaAfterLimitScreen(int pupaBefore, Transform flyFrom)
+    {
+        // 等面板真正关闭（玩家可能反复开关，等到彻底不显示再结算）
+        yield return new WaitUntil(() => !SystemManager.Instance.PanelIsShowing(PanelType.LimitTimeScreen));
+        yield return null;
+        yield return StartCoroutine(ApplyPupaGainFromLimit(pupaBefore, flyFrom));
+    }
+
+    /// <summary>
+    /// 把限时灯笼面板里获得的蝶蛹补到蝴蝶入口（飞入 + 进度条/红点刷新）。
+    /// ★ 面板里的蝶蛹是「先飞到顶栏、落库回调里才 AddPupa」，面板一关落库可能还没发生，
+    ///   所以这里要等一小会儿把落库等出来，否则差值恒为 0、入口永远不刷新。
+    /// </summary>
+    private IEnumerator ApplyPupaGainFromLimit(int pupaBefore, Transform flyFrom)
+    {
+        int currPupa = GameDataManager.Instance.ButterflyData.currPupa;
+        float grace = 0.7f;
+        while (currPupa - pupaBefore <= 0 && grace > 0f)
+        {
+            grace -= Time.unscaledDeltaTime;
+            yield return null;
+            currPupa = GameDataManager.Instance.ButterflyData.currPupa;
+        }
+
+        int gained = currPupa - pupaBefore;
+        if (gained > 0)
+        {
+            // 领奖时数据已经加过了，入口视觉值先退回领奖前，再让蝶蛹逐个飞入补齐
+            _currentVisualPupa = Mathf.Max(0, currPupa - gained);
+
+            if (butterflyBtn != null && butterflyBtn.gameObject.activeSelf
+                && ButterfliesManager.Instance.IsOpen
+                && !ButterfliesManager.Instance.IsAllButterfliesCollected())
+            {
+                Vector3 startPos = flyFrom != null ? flyFrom.position : butterflyBtn.transform.position;
+                yield return StartCoroutine(PlayPupaFlyAnim(gained, startPos, true));
+            }
+        }
+
+        // 无论有没有差值都以存档为准兜底，保证红点亮起时数字是对的
+        if (butterflyBtn != null && !ButterfliesManager.Instance.IsAllButterfliesCollected())
+        {
+            _currentVisualPupa = Mathf.Max(0, GameDataManager.Instance.ButterflyData.currPupa);
+            UpdateButterflyProgressUI(_currentVisualPupa, true);
         }
     }
 

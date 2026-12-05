@@ -345,8 +345,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 1, y: 0}
   m_AnchorMax: {x: 1, y: 0}
-  m_AnchoredPosition: {x: -295.8, y: 78}
-  m_SizeDelta: {x: 412.6, y: 121}
+  m_AnchoredPosition: {x: -273, y: 74.6}
+  m_SizeDelta: {x: 436, y: 138}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &3263143447794142300
 CanvasRenderer:
@@ -376,8 +376,8 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: 5f0145c1f6cccdd42934c58fd1b9568c, type: 3}
-  m_Type: 1
+  m_Sprite: {fileID: 21300000, guid: 1439f7fed5814f649861d5f307ca6c1b, type: 3}
+  m_Type: 0
   m_PreserveAspect: 1
   m_FillCenter: 1
   m_FillMethod: 4
@@ -581,6 +581,7 @@ GameObject:
   - component: {fileID: 936528982655530140}
   - component: {fileID: 6685293481127710748}
   - component: {fileID: 5481224972204055192}
+  - component: {fileID: 4120659454033013061}
   m_Layer: 5
   m_Name: oldprice
   m_TagString: Untagged
@@ -650,6 +651,21 @@ MonoBehaviour:
     m_VerticalOverflow: 0
     m_LineSpacing: 1
   m_Text: "\uFFE59.9"
+--- !u!114 &4120659454033013061
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1811024267690755337}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cfabb0440166ab443bba8876756fdfa9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_EffectColor: {r: 0, g: 0, b: 0, a: 0.39215687}
+  m_EffectDistance: {x: 0, y: -2}
+  m_UseGraphicAlpha: 1
 --- !u!1 &2444401475042929889
 GameObject:
   m_ObjectHideFlags: 0
@@ -661,6 +677,7 @@ GameObject:
   - component: {fileID: 991782926153458603}
   - component: {fileID: 5481617060588767275}
   - component: {fileID: 7666713249122808840}
+  - component: {fileID: 4751242165933437629}
   m_Layer: 5
   m_Name: line
   m_TagString: Untagged
@@ -725,6 +742,21 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 0
   m_PixelsPerUnitMultiplier: 1
+--- !u!114 &4751242165933437629
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2444401475042929889}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cfabb0440166ab443bba8876756fdfa9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_EffectColor: {r: 0, g: 0, b: 0, a: 0.39215687}
+  m_EffectDistance: {x: 0, y: -2}
+  m_UseGraphicAlpha: 1
 --- !u!1 &3264776289774079769
 GameObject:
   m_ObjectHideFlags: 0
@@ -1322,7 +1354,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0.5}
   m_AnchorMax: {x: 0, y: 0.5}
-  m_AnchoredPosition: {x: 512.6897, y: -163}
+  m_AnchoredPosition: {x: 571, y: -163}
   m_SizeDelta: {x: 231, y: 57}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &8089151162625417854
@@ -1375,6 +1407,7 @@ GameObject:
   - component: {fileID: 4934034164734892950}
   - component: {fileID: 3806106396541592541}
   - component: {fileID: 5226317146589379593}
+  - component: {fileID: 785256887773545666}
   m_Layer: 5
   m_Name: PriceText
   m_TagString: Untagged
@@ -1398,7 +1431,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 3.5, y: -20}
+  m_AnchoredPosition: {x: 3.5, y: -15.1}
   m_SizeDelta: {x: 412, y: 80}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &4934034164734892950
@@ -1458,6 +1491,21 @@ MonoBehaviour:
   m_EffectColor: {r: 0.9960785, g: 0.9960785, b: 0.9960785, a: 0.5}
   m_EffectDistance: {x: 0.3, y: -0.3}
   m_UseGraphicAlpha: 1
+--- !u!114 &785256887773545666
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4898787331812882856}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cfabb0440166ab443bba8876756fdfa9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_EffectColor: {r: 0, g: 0, b: 0, a: 0.078431375}
+  m_EffectDistance: {x: 0, y: -3}
+  m_UseGraphicAlpha: 1
 --- !u!1 &4930160631615743732
 GameObject:
   m_ObjectHideFlags: 0
@@ -1498,8 +1546,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0.5}
   m_AnchorMax: {x: 0, y: 0.5}
-  m_AnchoredPosition: {x: 288.7, y: -155}
-  m_SizeDelta: {x: 440.3807, y: 122.835}
+  m_AnchoredPosition: {x: 252, y: -155}
+  m_SizeDelta: {x: 370, y: 122.835}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &5112992159400658091
 CanvasRenderer:
@@ -1536,7 +1584,7 @@ MonoBehaviour:
     m_BestFit: 1
     m_MinSize: 7
     m_MaxSize: 70
-    m_Alignment: 3
+    m_Alignment: 4
     m_AlignByGeometry: 0
     m_RichText: 1
     m_HorizontalOverflow: 0
@@ -2209,6 +2257,7 @@ MonoBehaviour:
   pressedScale: 0.9
   scaleSpeed: 10
   itemEnergyList: {fileID: 0}
+  itemHengList: {fileID: 0}
   giftsParent: {fileID: 7890112257464666120}
   giftsHengParent: {fileID: 0}
   giftItemPrefab: {fileID: 1246010326682675952, guid: a37a1e50b9223714a92cfa657e7debbb,
@@ -2217,6 +2266,7 @@ MonoBehaviour:
   oldPriceText: {fileID: 5481224972204055192}
   limitCountText: {fileID: 8005392952857271379}
   tagText: {fileID: 2332945197098401925}
+  starEffect: {fileID: 0}
 --- !u!1 &8345111745544171836
 GameObject:
   m_ObjectHideFlags: 0

@@ -268,6 +268,13 @@ public class UserData
     /// </summary>
     public Dictionary<int, ToolInfo> toolInfo;
 
+    /// <summary>
+    /// 道具弹窗「购买数量」记忆（Key = 道具 ID，Value = 玩家上次主动设置的数量）。
+    /// 灯泡（102）与火箭（104）分开记，互不影响；0 / 缺省视为 1。
+    /// 只记录玩家在弹窗里点 +/- 的最后一次操作，不记录系统自动降档（金币不足时的钳制）。
+    /// </summary>
+    public Dictionary<int, int> toolBuyCounts = new Dictionary<int, int>();
+
     //限时活动数据
     public int timePuzzlecount; // 限时活动中连出成语数量
     public int timerePuzzleid; // 限时活动中奖励领取id
@@ -591,6 +598,9 @@ public class UserData
                     count = 0 } }
         };
 
+        // 道具弹窗购买数量记忆（灯泡 / 火箭分开记，默认 1）
+        toolBuyCounts = new Dictionary<int, int>();
+
         butterflyTaskIsOpen = false;
         taskButterflyUseMinutes = 0;
         butterflyTaskOpenTime = null;
@@ -823,6 +833,11 @@ public class UserData
             };
             Debug.Log("[UserData] 旧存档兼容：初始化 105 复活道具 (Restart)");
         }
+
+        // 道具弹窗购买数量记忆（旧存档没有该字段 → 空表，读取时回落到 1）
+        toolBuyCounts = user.toolBuyCounts != null
+            ? new Dictionary<int, int>(user.toolBuyCounts)
+            : new Dictionary<int, int>();
         
         if (toolInfo.TryGetValue(101, out var tool101))
         {
@@ -2086,6 +2101,32 @@ public class UserData
             LimitRewordType.ReStartTool => 105,     // ★ 新增：复活道具 105
             _ => 0
         };
+    }
+
+    // ======================= 道具购买数量记忆 =======================
+
+    /// <summary>购买数量默认值 / 上限（上限为交互安全值，需求未给上限，暂定 99）</summary>
+    public const int ToolBuyCountDefault = 1;
+    public const int ToolBuyCountMax = 99;
+
+    /// <summary>
+    /// 取某道具上次保存的购买数量（102 灯泡 / 104 火箭），缺省或非法值回落到 1。
+    /// 读的是"玩家主动操作的最后一次记录"，不做金币校验。
+    /// </summary>
+    public int GetToolBuyCount(int toolId)
+    {
+        if (toolBuyCounts != null && toolBuyCounts.TryGetValue(toolId, out int count))
+            return Mathf.Clamp(count, ToolBuyCountDefault, ToolBuyCountMax);
+        return ToolBuyCountDefault;
+    }
+
+    /// <summary>
+    /// 记录玩家主动设置的购买数量（只在玩家点 +/- 时调用；系统自动降档不写）。
+    /// </summary>
+    public void SetToolBuyCount(int toolId, int count)
+    {
+        if (toolBuyCounts == null) toolBuyCounts = new Dictionary<int, int>();
+        toolBuyCounts[toolId] = Mathf.Clamp(count, ToolBuyCountDefault, ToolBuyCountMax);
     }
 
     #endregion

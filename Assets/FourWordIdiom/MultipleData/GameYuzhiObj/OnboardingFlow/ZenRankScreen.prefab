@@ -1,19 +1,18 @@
 %YAML 1.1
-%TAG !u! tag:yousandi.cn,2023:
+%TAG !u! tag:unity3d.com,2011:
 --- !u!1 &5692247012509117
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 9162013507098772089}
   - component: {fileID: 2596729150772743222}
   - component: {fileID: 6830517304443857190}
   - component: {fileID: 1483306500333218431}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Scrollbar Vertical
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -133,14 +132,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 2717491671339118937}
   - component: {fileID: 7200453603391028055}
   - component: {fileID: 373663668494312997}
   - component: {fileID: 5934124315918395535}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: 3_Midground
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -221,12 +219,11 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 6055624202711499937}
   - component: {fileID: 8186013085615591961}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Level
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -268,11 +265,10 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 7978282252405280116}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Viewport
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -305,13 +301,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 1386418443645122183}
   - component: {fileID: 8116048813123696491}
   - component: {fileID: 5352174818092168404}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Ttitle
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -382,13 +377,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 8725414926080504214}
   - component: {fileID: 5412103521060481245}
   - component: {fileID: 1882099165559794220}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Text
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -462,14 +456,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 6569773583839977181}
   - component: {fileID: 4385873345979679618}
   - component: {fileID: 2294794562439346799}
   - component: {fileID: 6054289660704861357}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Name
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -558,12 +551,11 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 6320412509539721549}
   - component: {fileID: 3578880370935073213}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Top
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -624,12 +616,11 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 7119096694634863161}
   - component: {fileID: 1269466033312220741}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Gold
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -689,7 +680,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 8282190802137120503}
   - component: {fileID: 7529284066763790510}
@@ -698,7 +689,6 @@ GameObject:
   - component: {fileID: 1037855296299943636}
   - component: {fileID: 8223008220293719804}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: ZenRankScreen
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -853,13 +843,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 6775729002539950298}
   - component: {fileID: 6213239539039141992}
   - component: {fileID: 1409060898004807088}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Atatar
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -929,12 +918,11 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 5831289474262016426}
   - component: {fileID: 3366612939219404802}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: ParallaxBackground
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -985,14 +973,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 3824107186816684032}
   - component: {fileID: 3881098580391741920}
   - component: {fileID: 3749067696249561508}
   - component: {fileID: 7223703117967769102}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: EmptyStatePrompt
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1081,14 +1068,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 8610211185875901754}
   - component: {fileID: 5125805332413925436}
   - component: {fileID: 5897598124733382323}
   - component: {fileID: 4029000081798191315}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Viewport
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1172,13 +1158,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 5424094299442959063}
   - component: {fileID: 6261734922208488443}
   - component: {fileID: 3085562714972250903}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: lotus
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1248,13 +1233,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 1519621699010881259}
   - component: {fileID: 5200202073337360878}
   - component: {fileID: 9083501423556105983}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Icon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1324,13 +1308,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 3710219936356799713}
   - component: {fileID: 4494097093401338222}
   - component: {fileID: 4549598079284627904}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Icon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1400,13 +1383,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 753052219125388558}
   - component: {fileID: 1053661607801100310}
   - component: {fileID: 5159305178089051361}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: PlayGO
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1476,13 +1458,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 5681637051671494802}
   - component: {fileID: 6064452373195157891}
   - component: {fileID: 7903524815712402762}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: ListBg
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1504,7 +1485,6 @@ RectTransform:
   - {fileID: 4031605832145689880}
   - {fileID: 3824107186816684032}
   - {fileID: 5209123751756916717}
-  - {fileID: 4676228156052196314}
   m_Father: {fileID: 8282190802137120503}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
@@ -1556,14 +1536,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 3802241182969447065}
   - component: {fileID: 7463963020270690441}
   - component: {fileID: 2414489800593323661}
   - component: {fileID: 1767818297304203045}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Text
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1652,14 +1631,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 4749337082385884904}
   - component: {fileID: 568818204419386774}
   - component: {fileID: 2384258226047398101}
   - component: {fileID: 8370373832403077012}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: 4_Water
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1740,14 +1718,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 5209123751756916717}
   - component: {fileID: 5393280794301468070}
   - component: {fileID: 2496116811977477301}
   - component: {fileID: 6012539004780785272}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Myitem
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1867,7 +1844,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 1591033188154578693}
   - component: {fileID: 8325928490873811051}
@@ -1875,7 +1852,6 @@ GameObject:
   - component: {fileID: 1021122487816206613}
   - component: {fileID: 7354481310288222433}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Content
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1985,13 +1961,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 4875106442538932429}
   - component: {fileID: 5105269439034257914}
   - component: {fileID: 8775851024384208838}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Box
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2061,14 +2036,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 7367201799129782607}
   - component: {fileID: 4513937959917812422}
   - component: {fileID: 1531966768331384302}
   - component: {fileID: 446190058149489063}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: 5_LotusLeaves
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2149,13 +2123,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 9053257186323561115}
   - component: {fileID: 6220433750059233311}
   - component: {fileID: 3884684411391466087}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: zenicon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2225,11 +2198,10 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 4256545807379606675}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Sliding Area
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2262,14 +2234,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 6979521596443374396}
   - component: {fileID: 4512841909786880434}
   - component: {fileID: 1253686403528067431}
   - component: {fileID: 9093236917180728961}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: CloseBtn
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2293,7 +2264,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
   m_AnchoredPosition: {x: 105, y: -129.5}
-  m_SizeDelta: {x: 121, y: 121}
+  m_SizeDelta: {x: 142, y: 142}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &4512841909786880434
 CanvasRenderer:
@@ -2377,95 +2348,18 @@ MonoBehaviour:
   m_OnClick:
     m_PersistentCalls:
       m_Calls: []
---- !u!1 &4509028361189206841
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
-  m_Component:
-  - component: {fileID: 4676228156052196314}
-  - component: {fileID: 6221560748074669209}
-  - component: {fileID: 7740298555619959594}
-  m_Layer: 5
-  m_HasEditorInfo: 1
-  m_Name: BottomLine
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!224 &4676228156052196314
-RectTransform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 4509028361189206841}
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 5681637051671494802}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0}
-  m_AnchorMax: {x: 0.5, y: 0}
-  m_AnchoredPosition: {x: 0, y: 33.5}
-  m_SizeDelta: {x: 443, y: 17}
-  m_Pivot: {x: 0.5, y: 0.5}
---- !u!222 &6221560748074669209
-CanvasRenderer:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 4509028361189206841}
-  m_CullTransparentMesh: 1
---- !u!114 &7740298555619959594
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 4509028361189206841}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  m_Material: {fileID: 0}
-  m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_RaycastTarget: 1
-  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
-  m_Maskable: 1
-  m_OnCullStateChanged:
-    m_PersistentCalls:
-      m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: a892ca3d994aeb143912f3a9936ec677, type: 3}
-  m_Type: 0
-  m_PreserveAspect: 0
-  m_FillCenter: 1
-  m_FillMethod: 4
-  m_FillAmount: 1
-  m_FillClockwise: 1
-  m_FillOrigin: 0
-  m_UseSpriteMesh: 1
-  m_PixelsPerUnitMultiplier: 1
 --- !u!1 &4720433344089472056
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 3232578183783933619}
   - component: {fileID: 7063785223955895864}
   - component: {fileID: 2052886369974650756}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Content
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2537,14 +2431,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 6271967159278334825}
   - component: {fileID: 4853550071219456510}
   - component: {fileID: 1519180353985394571}
   - component: {fileID: 6200166391493699529}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: 6_Foreground
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2625,14 +2518,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 6554981181033447849}
   - component: {fileID: 934412850668098538}
   - component: {fileID: 5841075529503612023}
   - component: {fileID: 8969208173023959909}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Leader Scroll View
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2720,12 +2612,11 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 8968102068220763553}
   - component: {fileID: 2856489599111537323}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: RightArrowBtn
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2802,13 +2693,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 3992958937231471189}
   - component: {fileID: 5148446232756678555}
   - component: {fileID: 2028350112077434727}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: zen_di
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2879,13 +2769,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 1423097121919672126}
   - component: {fileID: 4406048272802971026}
   - component: {fileID: 4479983386347896627}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: zendi
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2955,14 +2844,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 5241412257603500505}
   - component: {fileID: 1684581056983209232}
   - component: {fileID: 7579277742958339966}
   - component: {fileID: 3381173700989212024}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: HelpBtn
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2986,7 +2874,7 @@ RectTransform:
   m_AnchorMin: {x: 1, y: 0.5}
   m_AnchorMax: {x: 1, y: 0.5}
   m_AnchoredPosition: {x: -108, y: -34.5}
-  m_SizeDelta: {x: 121, y: 121}
+  m_SizeDelta: {x: 142, y: 142}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &1684581056983209232
 CanvasRenderer:
@@ -3076,14 +2964,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 5744596577384410125}
   - component: {fileID: 2554830808490069279}
   - component: {fileID: 1817060380120102310}
   - component: {fileID: 3509456602845922445}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Value
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -3172,7 +3059,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 4031605832145689880}
   - component: {fileID: 5101607461681200084}
@@ -3180,7 +3067,6 @@ GameObject:
   - component: {fileID: 5884722099970001320}
   - component: {fileID: 6586049570503152739}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Rank Scroll View
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -3294,13 +3180,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 7141462422085398241}
   - component: {fileID: 8969006227242967447}
   - component: {fileID: 7791372197395868856}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: BG
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -3370,14 +3255,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 1734742095143560269}
   - component: {fileID: 3787095656619945486}
   - component: {fileID: 5694550637737758339}
   - component: {fileID: 6654901122227605425}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: 2_Moon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -3458,14 +3342,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 6111798684419515207}
   - component: {fileID: 2465974274389042095}
   - component: {fileID: 6196873084734241439}
   - component: {fileID: 2457191555436935602}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: 1_Background
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -3546,13 +3429,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 9191326967400836048}
   - component: {fileID: 4834972940292496782}
   - component: {fileID: 3673655766833947728}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Mask
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -3624,11 +3506,10 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 6672348382245306796}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: RealmTable
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -3662,13 +3543,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 8373068888646722905}
   - component: {fileID: 3398074642536802882}
   - component: {fileID: 8928827080568019757}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Rank
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -3722,13 +3602,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 7974861130969428480}
   - component: {fileID: 4414129231803700746}
   - component: {fileID: 4313787392036438798}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Handle
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -3798,13 +3677,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 8568662082972054233}
   - component: {fileID: 9085704184316847104}
   - component: {fileID: 7977741821336643678}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Icon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -3874,12 +3752,11 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 4031267057470395475}
   - component: {fileID: 4586969337168706487}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: LeftArrowBtn
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -3956,13 +3833,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 6251056751571357310}
   - component: {fileID: 7346713955797607393}
   - component: {fileID: 5086834393580724861}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Image
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -4033,13 +3909,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 7
+  serializedVersion: 6
   m_Component:
   - component: {fileID: 2820481015322336320}
   - component: {fileID: 7737677412511161611}
   - component: {fileID: 5949074119150856745}
   m_Layer: 5
-  m_HasEditorInfo: 1
   m_Name: Icon
   m_TagString: Untagged
   m_Icon: {fileID: 0}

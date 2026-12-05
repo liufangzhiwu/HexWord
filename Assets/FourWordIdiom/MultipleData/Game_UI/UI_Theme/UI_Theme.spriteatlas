@@ -95,7 +95,6 @@ SpriteAtlas:
     - a38a1727dc7525c4bb41cd064c819036: 21300000
     - 0f59a7c773f459943a6c72a80edfd9b1: 21300000
     - f7709fc79d7a66b419071d9f113a55c4: 21300000
-    - 3556d8d7a69fba4408dc1ee434e21427: 21300000
     - b6be50586f68c7241953ad404fa2d569: 21300000
     - 22893298bad47fc4dbc51022b55dc273: 21300000
     - fc33deb8db416744c9c82045c7b7ce2a: 21300000
@@ -131,7 +130,6 @@ SpriteAtlas:
   - {fileID: 21300000, guid: a38a1727dc7525c4bb41cd064c819036, type: 3}
   - {fileID: 21300000, guid: 0f59a7c773f459943a6c72a80edfd9b1, type: 3}
   - {fileID: 21300000, guid: f7709fc79d7a66b419071d9f113a55c4, type: 3}
-  - {fileID: 21300000, guid: 3556d8d7a69fba4408dc1ee434e21427, type: 3}
   - {fileID: 21300000, guid: b6be50586f68c7241953ad404fa2d569, type: 3}
   - {fileID: 21300000, guid: 22893298bad47fc4dbc51022b55dc273, type: 3}
   - {fileID: 21300000, guid: fc33deb8db416744c9c82045c7b7ce2a, type: 3}
@@ -166,7 +164,6 @@ SpriteAtlas:
   - point1
   - light1
   - theme08
-  - goldLeafTip
   - theme07
   - theme11
   - choice

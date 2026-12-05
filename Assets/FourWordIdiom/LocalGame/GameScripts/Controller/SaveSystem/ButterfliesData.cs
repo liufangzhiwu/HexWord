@@ -137,6 +137,11 @@ public class ButterflyData
             }
         }
         SaveData();
+
+        // ★ 广播蝶蛹变化：入口（大厅 / 结算页）的进度条与红点依赖这个事件即时刷新，
+        //   否则从限时灯笼等非关卡入口获得的蝶蛹不会同步到入口上。
+        if (EventDispatcher.instance != null)
+            EventDispatcher.instance.TriggerButterflyPupaChanged();
     }
 
     public void IncrementGarden()
@@ -168,6 +173,10 @@ public class ButterflyData
             this.currPupa = 0;
         
         SaveData();
+
+        // 合成蝴蝶会扣蛹：入口进度条同样要跟着回退
+        if (EventDispatcher.instance != null)
+            EventDispatcher.instance.TriggerButterflyPupaChanged();
     }
 
     public void SelectGarden(int num)

@@ -46,6 +46,8 @@ public class EventDispatcher:MonoBehaviour
     
     /// <summary>蝶园改变</summary>
     private Action _onButterflyGardenChange;
+    /// <summary>蝶蛹数量变化（关卡 / 限时灯笼奖励 / 签到等任意来源）</summary>
+    private Action _onButterflyPupaChanged;
     private Action<int, int> _onChessScoreChanged;
     // 在 EventDispatcher.cs 中添加： 改变体力和蝶蛹
     private Action<bool> _onHighlightHeaderUI;
@@ -169,6 +171,13 @@ public class EventDispatcher:MonoBehaviour
         remove => _onButterflyGardenChange -= value;
     } 
     
+    /// <summary>蝶蛹数量变化事件（入口进度条 / 红点统一刷新）</summary>
+    public event Action OnButterflyPupaChanged
+    {
+        add => _onButterflyPupaChanged += value;
+        remove => _onButterflyPupaChanged -= value;
+    }
+    
     /// <summary>
     /// 头像切换时UI界面刷新
     /// </summary>
@@ -291,6 +300,14 @@ public class EventDispatcher:MonoBehaviour
     /// </summary>
     public void TriggerChangeButterflyGarden()
         => _onButterflyGardenChange?.Invoke();
+
+    /// <summary>
+    /// 蝶蛹数量变化事件
+    /// ★ 蝶蛹可能在关卡内、限时灯笼奖励、签到、调试等任意入口被加上，
+    ///   统一从这里广播，入口的进度条数字与红点才不会停在旧值上。
+    /// </summary>
+    public void TriggerButterflyPupaChanged()
+        => _onButterflyPupaChanged?.Invoke();
     
     public void TriggerChangeHeadIconUpdateEvent()
         => _onChangeHeadIconUpdateUI?.Invoke();

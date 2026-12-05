@@ -279,7 +279,6 @@ SpriteAtlas:
     - 50691ce7b590eeb468e744b8217912f6: 21300000
     - 3ac7c7f7e2c9b0c44b4fcebd3198ba17: 21300000
     - 293c7cf7909ed754383a4f676d46754b: 21300000
-    - 324edc086de31b14c94b9ad2847b0d02: 21300000
     - 56892c18302db0e4eb6679e75ef4f168: 21300000
     - 210430287a7dc744cb0bbcb2f071780f: 21300000
     - 3779a1280fff8ec4aaf53c09992edb61: 21300000
@@ -722,7 +721,6 @@ SpriteAtlas:
   - {fileID: 21300000, guid: 50691ce7b590eeb468e744b8217912f6, type: 3}
   - {fileID: 21300000, guid: 3ac7c7f7e2c9b0c44b4fcebd3198ba17, type: 3}
   - {fileID: 21300000, guid: 293c7cf7909ed754383a4f676d46754b, type: 3}
-  - {fileID: 21300000, guid: 324edc086de31b14c94b9ad2847b0d02, type: 3}
   - {fileID: 21300000, guid: 56892c18302db0e4eb6679e75ef4f168, type: 3}
   - {fileID: 21300000, guid: 210430287a7dc744cb0bbcb2f071780f, type: 3}
   - {fileID: 21300000, guid: 3779a1280fff8ec4aaf53c09992edb61, type: 3}
@@ -1164,7 +1162,6 @@ SpriteAtlas:
   - shop_tip
   - give_box_1
   - hehua_11
-  - "\uFF1F"
   - zenlevel_icon3
   - gold
   - "\u76D0"
