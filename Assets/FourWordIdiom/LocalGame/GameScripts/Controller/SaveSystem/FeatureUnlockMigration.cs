@@ -28,8 +28,11 @@ public static class FeatureUnlockMigration
     /// <summary>当前迁移版本。以后再加新功能解锁，递增并补一段迁移即可。</summary>
     /// <remarks>
     /// 3（2026-11-27，成语消 2611 改进二）：老账号越过第 5 关后关闭能力分层判定窗口。
+    /// 4（2026-12-05，H拼字 V3.3 老用户升级）：6~100 关的老账号按存档 E 值直接分流高手/大师，
+    ///   不再一律落标准版；&gt;100 关维持标准版（难度交给动态难度）。详见
+    ///   `老用户升级_能力分层按E分流_20261205.md`。
     /// </remarks>
-    private const int CurrentSchema = 3;
+    private const int CurrentSchema = 4;
 
     // 老版本的"展示/解锁"门槛（迁移判据，不要跟着 AppGameSettings 走：
     // AppGameSettings 里的数值会随版本调整，这里要的是"老版本玩家当时能看到什么"）。
@@ -131,27 +134,67 @@ public static class FeatureUnlockMigration
             Debug.Log($"[Unlock] 新账号，跳过老用户迁移 schema={CurrentSchema} stage=hex{user.CurrentHexStage}/chess{user.CurrentChessStage}");
         }
 
-        // ===== 前期难度分层（成语消 2611 改进二）=====
-        // 需求："阈值改动只对新用户生效，老标签不回溯"。
-        // 已越过第 5 关的账号不参与打标 → 直接把窗口关掉。
-        // 新账号 CurrentChessStage = 1，不受影响。
+        // ===== 前期难度分层（成语消 2611 改进二 / H拼字 V3.3 老用户升级）=====
+        // 老规则（schema 3）：只要越过第 5 关就一律落标准版 + 关窗。
+        // 新规则（schema 4，策划 2026-12-05 口径）：老账号按**存档里的 E 值**直接定档，分两段：
         //
-        // ★ 这里必须"只归一化、不回写"：abilityLayer 一旦打上 7/9 就是不可逆的，
-        //   若无条件赋 5，下次 CurrentSchema 从 3 涨到 4 时会把所有已打标玩家抹回普通档，
-        //   直接违反"老标签不回溯"，且不可恢复。
-        //   所以只在"当前仍是普通档或更小（含老存档反序列化出的 0）"时才写 5；
-        //   7/9 保持原值。
-        if (user.CurrentChessStage > AbilityTierManager.WindowEndLevel
-            && user.abilityGateState != AbilityTierManager.GateStateClosed)
+        //   ① 进度 > 100 关：变体包区间（2~100）已过，只能是标准版；
+        //      难度交由动态难度按配置接管（本类不需要干预）。
+        //   ② 进度 6~100 关：E ∈ [12,18] → 高手(7)；E > 18 → 大师(9)；其余 → 标准(5)。
+        //
+        // 为什么下界是 6 而不是 1：1~5 关是**判定窗口本身**，这些账号没有"老标签"可言
+        // （老版本根本不打标），关窗反而会剥夺他们正常打标的机会；而 1~10 关的 E 在老版本里
+        // 也恒为 0（动态难度当时从第 11 关才启动），按 E 分流的结果必然是标准版。
+        // 所以窗口内账号维持原行为（继续走 1~5 关判定），窗口外才做 E 分流。
+        //
+        // ★ 必须"只升不降"：abilityLayer 一旦打上 7/9 即不可逆。这里虽然按 E 重算目标档，
+        //   但只在 target > 当前值 时才写入；否则保留原标签（含 7/9）。
+        //   否则每次 schema 递增都会把已打标玩家抹回普通档，违反"老标签不回溯"。
+        //
+        // ★ 门槛状态条件已移除（schema 4）：schema 3 已经把大批老号置成 Closed，
+        //   若仍要求"未关闭才迁移"，这批账号会永远拿不到 E 分流，等于本次需求不生效。
+        if (user.CurrentChessStage > AbilityTierManager.WindowEndLevel)
         {
-            bool layerWasTagged = user.abilityLayer > AbilityTierManager.LayerNormal;
-            if (!layerWasTagged)
+            int previousLayer = user.abilityLayer;
+            int targetLayer;
+            string reason;
+            bool inVariantRange = user.CurrentChessStage <= AbilityPackRouter.VariantEndLevel;
+
+            if (inVariantRange)
+            {
+                float energy = GetSavedEnergyValue();
+                targetLayer = AbilityTierManager.ResolveLegacyLayerByEnergy(energy, out reason);
+                reason = $"E 值 {energy:F2} {reason}";
+            }
+            else
+            {
+                targetLayer = AbilityTierManager.LayerNormal;
+                reason = $"进度 {user.CurrentChessStage} > 变体包区间 {AbilityPackRouter.VariantEndLevel}，" +
+                         "只能用标准包，难度交给动态难度";
+            }
+
+            string applyNote;
+            if (targetLayer > previousLayer)
+            {
+                user.abilityLayer = targetLayer;
+                applyNote = $"{previousLayer}（{AbilityTierManager.LayerName(previousLayer)}） → " +
+                            $"{targetLayer}（{AbilityTierManager.LayerName(targetLayer)}）";
+                AnalyticMgr.NotifyAbilityLayerChanged(previousLayer, targetLayer);
+            }
+            else if (previousLayer > AbilityTierManager.LayerNormal)
+            {
+                applyNote = $"保留 {previousLayer}（{AbilityTierManager.LayerName(previousLayer)}），不回退";
+            }
+            else
             {
                 user.abilityLayer = AbilityTierManager.LayerNormal;
+                applyNote = "标准 5（无更高档可升）";
             }
+
             user.abilityGateState = AbilityTierManager.GateStateClosed;
-            Debug.Log($"[Ability] 老账号迁移：chess={user.CurrentChessStage} 已越过打标窗口，窗口关闭，" +
-                      $"标签{(layerWasTagged ? $"保留 {user.abilityLayer}（已打标不回写）" : "保持普通 5")}");
+            Debug.Log($"[Ability] 老账号迁移 schema={CurrentSchema}：chess={user.CurrentChessStage} " +
+                      $"越过打标窗口 → 窗口关闭 | 分流依据：{(inVariantRange ? "E 值" : "进度")} " +
+                      $"（{reason}）| 标签：{applyNote}");
         }
 
         user.unlockSchemaVersion = CurrentSchema;
@@ -159,5 +202,29 @@ public static class FeatureUnlockMigration
         // 登录完成后的路径直接落本地文件；读档阶段交给后续正常保存（避免凭空造存档）。
         // 注意不要用 CommitGameData：它会上传服务器并额外写 7 份数据，迁移只改主存档。
         if (persist) user.SaveData();
+    }
+
+    /// <summary>
+    /// 读「存档里的动态难度 E 值」，供老用户分流使用。
+    ///
+    /// 关键事实：E 值只存在**本地** <c>ChessDynamicHardSave.json</c>，不在云端 ExtraData 里
+    /// （云端只带 FishUserSave / Butterfly / OverallRank / AchieveSaveDatas）。
+    /// 因此换机 / 清存档后 E 必为 0 → 一律落标准版，这是可接受的保守降级，不要当 bug 处理。
+    ///
+    /// 调用时机：<see cref="GameDataManager.LoadPlayerProfile"/> 里 LoadData 已先于本迁移执行，
+    /// 两条调用路径（本地读档 / 登录完成）拿到的都是本进程已装载的那份。
+    /// </summary>
+    private static float GetSavedEnergyValue()
+    {
+        var manager = GameDataManager.Instance;
+        if (manager == null || manager.ChessDynamicHardSave == null) return 0f;
+
+        float energy = manager.ChessDynamicHardSave.EnergyValue;
+        if (float.IsNaN(energy) || float.IsInfinity(energy))
+        {
+            Debug.LogWarning($"[Ability] 存档 E 值异常（{energy}），按 0 处理");
+            return 0f;
+        }
+        return energy;
     }
 }

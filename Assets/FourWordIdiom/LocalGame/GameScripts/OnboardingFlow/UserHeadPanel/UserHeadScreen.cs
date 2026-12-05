@@ -131,7 +131,7 @@ public class UserHeadScreen : UIWindow
         int headBorderid = GameDataManager.Instance.UserData.UserHeadBorderId;
         List<AvatarFrameItem> avatarFrameItems= AchievementManager.Instance.GetAllAvatarFrameItems();
 
-        int avatarFrameCount = 7;
+        int avatarFrameCount = 13;
         
         for (int i = 0; i < avatarFrameItems.Count; i++)
         {

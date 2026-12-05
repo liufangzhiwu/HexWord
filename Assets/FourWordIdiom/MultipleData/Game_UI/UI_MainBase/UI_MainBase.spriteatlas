@@ -151,7 +151,6 @@ SpriteAtlas:
     - 3ab0c375b70e0084b825c9456c860518: 21300000
     - cf5d7f75d9c0f3049bd810fb73f33a2d: 21300000
     - 088ccf75e12dad44290b57c14548404d: 21300000
-    - fe657ea5beea9f147ac77b12f4b0bf1e: 21300000
     - a9e620b5b38638f4cbf3342ea54de39c: 21300000
     - afca0bb5ff50f944ca077ebaa009f292: 21300000
     - 0c275eb5e6ec92f41b5d1785e4ffc07b: 21300000
@@ -377,7 +376,6 @@ SpriteAtlas:
   - {fileID: 21300000, guid: 3ab0c375b70e0084b825c9456c860518, type: 3}
   - {fileID: 21300000, guid: cf5d7f75d9c0f3049bd810fb73f33a2d, type: 3}
   - {fileID: 21300000, guid: 088ccf75e12dad44290b57c14548404d, type: 3}
-  - {fileID: 21300000, guid: fe657ea5beea9f147ac77b12f4b0bf1e, type: 3}
   - {fileID: 21300000, guid: a9e620b5b38638f4cbf3342ea54de39c, type: 3}
   - {fileID: 21300000, guid: afca0bb5ff50f944ca077ebaa009f292, type: 3}
   - {fileID: 21300000, guid: 0c275eb5e6ec92f41b5d1785e4ffc07b, type: 3}
@@ -602,7 +600,6 @@ SpriteAtlas:
   - hardbg
   - bottom_bg
   - SpecialLevel1
-  - UI_Icon_tip
   - common_bg
   - head0
   - zen_layer

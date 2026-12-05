@@ -92,6 +92,52 @@ public static class AbilityTierManager
 
     #endregion
 
+    #region 老用户升级分流（H拼字 V3.3 · 2026-12-05）
+
+    // 口径（策划）：升级上来、拼字进度仍在 1~100 关的老用户，不重走 1~5 关判定，
+    // 直接按存档里的 E 值定档：
+    //     E ∈ [12,18] → 高手(7)
+    //     E  > 18     → 大师(9)
+    //     其余        → 标准(5)
+    // 边界取值：12、18 都算高手（18 不算大师）；18.01 起才是大师。
+    // 这两个值只是"老用户定档的阈值"，与 cypz_levelDifficultyChange 的分段是**两套东西**，
+    // 调 E 分段表时不要顺手改这里。
+
+    /// <summary>老用户 E 值 → 高手档下界（含）</summary>
+    public const float LegacyExpertEnergyMin = 12f;
+
+    /// <summary>老用户 E 值 → 高手档上界（含）；严格大于此值转大师</summary>
+    public const float LegacyExpertEnergyMax = 18f;
+
+    /// <summary>老用户 E 值 → 大师档门槛（严格大于）</summary>
+    public const float LegacyMasterEnergyAbove = 18f;
+
+    /// <summary>
+    /// 老用户按 E 值定档（只算标签，不写存档、不判断是否该写）。
+    /// 调用方负责「只升不降」：<c>target &gt; abilityLayer</c> 才落地。
+    /// </summary>
+    /// <param name="energy">存档里的动态难度 E 值（ChessDynamicHardSave.EnergyValue）</param>
+    /// <param name="reason">可直接进日志的判定依据</param>
+    public static int ResolveLegacyLayerByEnergy(float energy, out string reason)
+    {
+        if (energy > LegacyMasterEnergyAbove)
+        {
+            reason = $"＞ {LegacyMasterEnergyAbove:F0} → 大师 {LayerMaster}";
+            return LayerMaster;
+        }
+
+        if (energy >= LegacyExpertEnergyMin)
+        {
+            reason = $"∈ [{LegacyExpertEnergyMin:F0},{LegacyExpertEnergyMax:F0}] → 高手 {LayerExpert}";
+            return LayerExpert;
+        }
+
+        reason = $"＜ {LegacyExpertEnergyMin:F0} → 标准 {LayerNormal}";
+        return LayerNormal;
+    }
+
+    #endregion
+
     #region 配置
 
     private static readonly Dictionary<int, AbilityTierRule> Rules = new Dictionary<int, AbilityTierRule>();

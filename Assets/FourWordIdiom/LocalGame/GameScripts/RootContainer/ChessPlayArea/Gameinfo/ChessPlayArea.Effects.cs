@@ -286,10 +286,15 @@ public partial class ChessPlayArea
         }
     }
     // ======================= 通关横幅 / EndOne 起势节奏 =======================
-    // ★ 20261204：EndOne（Animator 状态速度 1.3→2.4、各粒子 simulationSpeed 1→2 / 3→5）整体提了近一倍，
-    //   这里的两拍等待必须同步减半，否则会出现"粒子已经演完了、画面还在空等"。
-    private const float ZenBannerEndOneLead = 0.26f;    // EndOne 起势 → 播开箱音（原 0.5）
-    private const float ZenBannerEndOneToShow = 0.32f;  // 开箱音 → 横幅弹出（原 0.6）
+    // ★ 20261204：EndOne 整体提速（Animator 1.3→2.4、粒子 1→2 / 3→5），两拍等待跟着压到 0.26/0.32。
+    // ★ 20261205：Animator 回调到 1.6、粒子回调到 1.5 / 3.7、横幅驻留 0.9→1.2。
+    //   ★ 之后 0.32/0.32（合计 0.64s）被判定"横幅出现太快"：EndOne 在 1.6 下
+    //     Play(0.333/1.6=0.21s) + Move(1.667/1.6=1.04s) ≈ 1.25s 才播完，
+    //     0.64s 就压上来等于动画走到一半被打断。按「与原版相同的相对比例」还原：
+    //     原版 1.1s @1.3 → 1.1 × 1.3/1.6 ≈ 0.89s，于是改成 0.45 + 0.45 = 0.90s。
+    //   ★ 若还想更晚：两段各 0.55（合计 1.1s）就等同原版绝对时长。
+    private const float ZenBannerEndOneLead = 0.45f;    // EndOne 起势 → 播开箱音
+    private const float ZenBannerEndOneToShow = 0.45f;  // 开箱音 → 横幅弹出（合计 0.90s，动画约 1.25s）
     private const float ZenBannerHold = 1.2f;           // 横幅驻留（原 1.6；0.9 偏赶，回调到 1.2）
     private const float ZenBannerFadeOut = 0.1f;        // 横幅收场淡出（原为硬切 SetActive）
 

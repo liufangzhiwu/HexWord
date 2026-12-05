@@ -12,6 +12,25 @@ using UnityEngine.UI;
  */
 public partial class ChessPlayArea 
 {
+    /// <summary>
+    /// 道具演出（提示 / 火箭）是否还在跑。
+    /// ★ 20261205：从点击那一刻起，到整段协程（含飞行、填字、计分、破冰/花朵、闪光框淡出、通关检查）
+    ///   全部结束为止。用于拦住连点 —— 输入锁虽然提前放开了（<see cref="ChessboardGrid.ReleaseToolInputLock"/>），
+    ///   但演出没播完就允许再点一次，会开出第二条协程同时改棋盘，表现为"提示多按几次就乱"。
+    ///   注意不能复用 ChessboardGrid 的 _isCurrentMoveFromTool：提示的光效飞行阶段它还没置位，会漏掉。
+    /// </summary>
+    private bool _toolFlowRunning;
+
+    /// <summary>
+    /// 包一层协程，保证无论正常结束、提前 yield break 还是中途出错，都把 <see cref="_toolFlowRunning"/> 复位。
+    /// </summary>
+    private IEnumerator RunToolFlow(IEnumerator flow)
+    {
+        _toolFlowRunning = true;
+        yield return StartCoroutine(flow);
+        _toolFlowRunning = false;
+    }
+
     private int _cachedTutorialStageNumber = -1;
     private bool _cachedHitsTutorial = false;
     private bool _cachedCompleteTutorial = false;
@@ -228,7 +247,7 @@ public partial class ChessPlayArea
     {
         OnPauseClicked();
     }
-    
+
     private void SetToolButtonsEnabled(bool enabled)
     {
         // 按钮可交互
@@ -274,6 +293,13 @@ public partial class ChessPlayArea
         
         if (chessboardGrid.IsBlockInput || chessboardGrid.GameOver) return;
 
+        // ★ 20261205：上一段道具演出还没收尾（含 0.7s 闪光框淡出）时直接吞掉这次点击，
+        //   既不扣道具也不开第二条协程 —— 两条流程并发改棋盘，就是"多点几次就有问题"的来源。
+        if (_toolFlowRunning)
+        {
+            return;
+        }
+
         // 新手引导关（火箭对应关卡）里火箭是「免费」的：不校验数量、不扣道具（与 WT 一致）
         if (!IsCompleteTutorialActive)
         {
@@ -303,8 +329,8 @@ public partial class ChessPlayArea
         DailyTaskManager.Instance.UpdateTaskProgress(TaskEvent.NeedUseAutoTool,1);
 
         AudioManager.Instance.PlaySoundEffect("ItemUSe02");
-        // 实现业务
-        StartCoroutine(chessboardGrid.CompletedPhrase());
+        // 实现业务（RunToolFlow 负责"演出进行中"的重入锁，跑完自动复位）
+        StartCoroutine(RunToolFlow(chessboardGrid.CompletedPhrase()));
         // 触发新手引导检查
         HandleGamePlayCall(CompleteBtn.gameObject, "UseComplete");
     }
@@ -347,8 +373,8 @@ public partial class ChessPlayArea
         
         Sequence seq = DOTween.Sequence();
         
-        // 1. 飞到第 1 个格子
-        seq.Append(particle.transform.DOPath(firstPath, 0.4f, PathType.Linear).SetEase(Ease.InOutSine));
+        // 1. 飞到第 1 个格子（★ 20261205：0.4→0.30，整条青蛙跳压缩约 30%，让道具响应更快）
+        seq.Append(particle.transform.DOPath(firstPath, 0.30f, PathType.Linear).SetEase(Ease.InOutSine));
         seq.AppendCallback(() => {
             // 删掉外面的 SetTipMessage，因为你的 PlayRevealAnimation 里面已经有了，防止重复调用！
             emptyTargets[0].PlayRevealAnimation1(emptyTargets[0].transform); 
@@ -363,7 +389,7 @@ public partial class ChessPlayArea
             float distance = Vector3.Distance(emptyTargets[currentIndex - 1].transform.position, emptyTargets[currentIndex].transform.position);
             // 跳跃高度设定为距离的一半（比如相距 100 像素，就往上跳 50 像素）
             float jumpHeight = distance * 0.5f;
-            seq.Append(particle.transform.DOJump(emptyTargets[currentIndex].transform.position, jumpHeight, 1, 0.2f).SetEase(Ease.Linear));
+            seq.Append(particle.transform.DOJump(emptyTargets[currentIndex].transform.position, jumpHeight, 1, 0.15f).SetEase(Ease.Linear));
             
             seq.AppendCallback(() => {
                 emptyTargets[currentIndex].PlayRevealAnimation1(emptyTargets[currentIndex].transform); 
@@ -371,7 +397,7 @@ public partial class ChessPlayArea
         }
         
         // 钻进去消失
-        seq.Append(particle.transform.DOScale(Vector3.zero, 0.15f));
+        seq.Append(particle.transform.DOScale(Vector3.zero, 0.1f));
         
         // ==========================================
         // 🔥 核心时间轴控制：耐心等待特效播放完毕
@@ -384,7 +410,8 @@ public partial class ChessPlayArea
         // 你的协程逻辑是：等 0.2 秒 -> 弹文字缩放(0.3秒) -> 等 3.5 秒 -> 销毁。
         // 💡 为了最佳的爽快感：我们只等文字完美弹出来（0.2 + 0.3 = 0.5秒），就立刻变绿！
         // 千万不要等 3.5 秒特效全删了才变绿，那样玩家会觉得卡顿。背景残留着华丽的粒子时整句变绿，视觉冲击力最强！
-        yield return new WaitForSeconds(0.35f);
+        // ★ 20261205：0.35→0.18，配合上面的跳跃压缩，让道具用完能更快接下一个。
+        yield return new WaitForSeconds(0.18f);
 
         // 3. 时间刚刚好！通知游戏，播放整句变绿的成功波浪动画！
         onComplete?.Invoke();
@@ -400,7 +427,13 @@ public partial class ChessPlayArea
         NotifyPlayerInteraction(); // 🌟 触发唤醒计时
         if (chessboardGrid.IsBlockInput || chessboardGrid.GameOver) return;
 
-        // if (GameDataManager.Instance.UserData.Gold < toolInfo.cost&&toolInfo.count <= 0)
+        // ★ 20261205：同一时间只允许一条道具演出（提示 / 火箭共用），避免连点叠流程。
+        if (_toolFlowRunning)
+        {
+            return;
+        }
+
+        // if (GameDataManager.Instance.UserData.Gold < toolInfo.cost&&toolInfo.Count <= 0)
         // {
         //     ShopManager.shopManager.OpenDynamicStore();
         //     return;
@@ -426,7 +459,7 @@ public partial class ChessPlayArea
         EventDispatcher.instance.TriggerChangeTopRaycast(false);
         AudioManager.Instance.PlaySoundEffect("ItemUSe01");
         DailyTaskManager.Instance.UpdateTaskProgress(TaskEvent.NeedUseTipWordTool,1);
-        StartCoroutine(FlyHintEffect(chessboardGrid.selecteTile));
+        StartCoroutine(RunToolFlow(FlyHintEffect(chessboardGrid.selecteTile)));
         // 触发新手引导检查
         if (IsHitsTutorialActive)
         {

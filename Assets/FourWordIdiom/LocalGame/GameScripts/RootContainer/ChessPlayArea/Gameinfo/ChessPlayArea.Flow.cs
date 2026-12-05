@@ -22,6 +22,9 @@ public partial class ChessPlayArea
         _hasTriggeredHintReminderThisLevel = false;
         _isStuckTimerRunning = false;
         _stuckTimer = 0f;
+        // ★ 道具演出的重入锁随关卡会话复位：万一上一局是在演出中途退出的
+        //   （协程被面板失活掐断，RunToolFlow 的收尾没跑到），这里兜住，避免道具永久点不动。
+        _toolFlowRunning = false;
         // ★ 本关统计口径（错误/道具）随关卡会话重置，见 ResetLevelStatCounters 注释。
         //   换关必清；同关续局保留已累计（不在这里无条件清，避免"退出再进就洗白失误"）。
         //   新开一局的强制清零在 ChessStageController.SetStageData 里做（force=isFreshBoard）。

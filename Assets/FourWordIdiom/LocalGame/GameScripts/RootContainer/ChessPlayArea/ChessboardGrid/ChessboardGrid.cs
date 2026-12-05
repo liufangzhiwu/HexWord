@@ -754,6 +754,23 @@ public class ChessboardGrid : MonoBehaviour
     }
     
     /// <summary>
+    /// 工具演出专用：提前放开输入锁。
+    /// ★ 20261205：提示 / 火箭用完后，数据侧（填字、计分、破冰、花朵、寻路、IsOK）都已经落定，
+    ///   后面只剩「闪光框淡出」这种纯视觉尾巴。原来要等整段演出播完才解锁，
+    ///   玩家想接着用第二个道具时就表现为「点好几次没反应」。
+    /// ★ 只放工具演出（_isCurrentMoveFromTool）的锁：手动填字本来就不上锁，不受影响；
+    ///   暂停界面弹着时不放，避免把暂停自己设的锁一起解掉。
+    /// </summary>
+    public void ReleaseToolInputLock()
+    {
+        if (!_isCurrentMoveFromTool) return;
+        if (SystemManager.Instance != null && SystemManager.Instance.PanelIsShowing(PanelType.PauseGameScreen)) return;
+
+        IsBlockInput = false;
+        EventDispatcher.instance.TriggerChangeTopRaycast(true);
+    }
+
+    /// <summary>
     /// 检查是否完成通关
     /// </summary>
     private IEnumerator CheckCompleted()
@@ -935,7 +952,14 @@ public class ChessboardGrid : MonoBehaviour
         _lastCorrectGroups = correctGroups;   // ← 添加这一行
         
         List<GameObject> allShineInstances = new List<GameObject>();
-        const float effectDuration = 0.6f;
+        // ★ 20261205：工具演出（提示 / 火箭 / 蝴蝶）触发整组通关时，本段是玩家「等下一个道具可用」的主要成本，
+        //   单独收短：峰值停 0.3→0.1、闪光尾巴 0.6→0.4；
+        //   整链 ≈ 0.5(飞光效) + 0.1(峰值) + 0.5(尾巴含 0.1) + 0.1(通关检查) = 1.2s（原约 1.6s）。
+        //   手动填字仍走原节奏（0.3 / 0.6），不受影响。
+        //   effectDuration 同时驱动闪光框 tween 与棋子 PlaySuccessAnimation，一起缩短才不会出现「框还在亮就被销毁」。
+        bool isToolMove = _isCurrentMoveFromTool;
+        float effectDuration = isToolMove ? 0.4f : 0.6f;
+        float groupPeakHold = isToolMove ? 0.1f : 0.3f;
         const float padding = 15f;
         
         List<int> groupActualScores = new List<int>();
@@ -1161,7 +1185,7 @@ public class ChessboardGrid : MonoBehaviour
                             view.UpdateTile(true); 
                         });
                 }
-                yield return new WaitForSeconds(0.3f);
+                yield return new WaitForSeconds(groupPeakHold);
                 // 🌟 【重构点】：在能量爆发的高潮，触发周围的冰块碎裂和花朵绽放！
                 bool hasBloomingFlower = ProcessFlowerBlooming(viewsInGroup);
                 bool hasIceBroken = BreakAdjacentIce(viewsInGroup);
@@ -1222,6 +1246,16 @@ public class ChessboardGrid : MonoBehaviour
             SearchNextTile();
             Debug.LogWarning("[光标终审重定向] 全盘消除与碎冰静止，执行全局唯一一次寻路。");
         }
+        // ★ 20261205：走到这里，数据侧已经全部落定（IsOK / 计分 / 破冰 / 花朵 / 寻路都在上面完成），
+        //   下面这 0.7s 只是闪光框淡出的视觉尾巴。工具演出没必要为它占着输入锁，
+        //   这里提前放开，玩家用完提示可以立刻接火箭。
+        //   ⚠️ 全盘已绿时不放：交给紧随其后的 CheckCompleted 走通关，
+        //      否则玩家在这个窗口再用道具会先被扣掉一个、再被提示「已全部解答」。
+        if (!GameOver && GridList.Values.Any(v => !v.IsOK))
+        {
+            ReleaseToolInputLock();
+        }
+
         yield return new WaitForSeconds(effectDuration  + 0.1f); 
         // 4. 销毁所有的闪光底框，打扫战场
         foreach (var shine in allShineInstances)
@@ -2578,7 +2612,13 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
         }
 
         yield return null;
-        yield return CheckCompleted();
+        // ★ 20261205：触发过整组通关时，PlayGroupSuccessSequence 末尾已经跑过一次 CheckCompleted，
+        //   这里再跑一次既白等 0.1s、又会把 UpdateLevelProgress 重复写一遍。
+        //   「提示（凑成词）」的整链要压到约 1.2s，这一拍必须去掉；未成词的提示仍走这里。
+        if (correctGroups.Count == 0)
+        {
+            yield return CheckCompleted();
+        }
         _isCurrentMoveFromTool = false;
     }
     

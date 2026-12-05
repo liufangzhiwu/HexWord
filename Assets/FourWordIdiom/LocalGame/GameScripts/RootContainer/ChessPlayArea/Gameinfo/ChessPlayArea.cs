@@ -477,6 +477,8 @@ public partial class ChessPlayArea : UIWindow
         SettleStageGoldData("金币词获得");
         chessboardGrid.Clear();
         puzzleTileTable.Clear();
+        // ★ 面板失活会掐断协程，演出中途退关时 RunToolFlow 的收尾跑不到，这里复位重入锁
+        _toolFlowRunning = false;
         _cachedTutorialStageNumber = -1;
         _cachedHitsTutorial = false;
         _cachedCompleteTutorial = false;
