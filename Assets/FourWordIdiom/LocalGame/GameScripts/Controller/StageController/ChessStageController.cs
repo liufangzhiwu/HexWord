@@ -1561,14 +1561,20 @@ public partial class ChessStageController
 
         // 等待 0.2 秒，让交叉字产生的多次 AddFoundPuzzle 调用全部落入队列
         yield return new WaitForSeconds(0.2f);
+        // ★ IQ 动效总开关（默认关）：关闭时完全不评估 IQ，直接走普通 Praise，
+        //   也不消费 IQ 的「终身一次」标记与图标轮播索引，后续打开开关仍可正常触发。
+        bool iqEffectEnabled = LocalGameConfig.IQEffectSwitch;
         List<IQIncentiveConfig> iqCandidates = new List<IQIncentiveConfig>();
         List<PraiseConfig> praiseConfigs = new List<PraiseConfig>();
         foreach (var queue in _praiseQueue)
         {
             // 1. 先更新 IQ 激励的跨词连续状态，并评估是否命中 IQ 激励
-            UpdateIQConsecutiveStates(queue);
-            var iqWinner = EvaluateIQFeedback(queue);
-            if (iqWinner != null) iqCandidates.Add(iqWinner);
+            if (iqEffectEnabled)
+            {
+                UpdateIQConsecutiveStates(queue);
+                var iqWinner = EvaluateIQFeedback(queue);
+                if (iqWinner != null) iqCandidates.Add(iqWinner);
+            }
             
             // 2. 独立评估普通 Praise 反馈（保证冷却与逻辑正常流转，不打断连击体系）
             var praiseWinner = EvaluatePraiseFeedback(queue);

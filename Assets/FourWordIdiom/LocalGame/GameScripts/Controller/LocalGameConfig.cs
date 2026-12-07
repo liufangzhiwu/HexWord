@@ -106,6 +106,16 @@ public static class LocalGameConfig
     /// </summary>
     public static bool AbilityTierSwitch => GetIntPart(KeyAbilityTierSwitch, 0, 1) == 1;
 
+    /// <summary>局内 IQ 图标激励动效开关参数名（A：1=开启，0=关闭）</summary>
+    public const string KeyIQEffectSwitch = "cypz_iqEffectSwitch";
+
+    /// <summary>
+    /// 局内 IQ 图标激励动效开关，<b>默认关</b>（配置表缺失 / 没配也按关处理）。
+    /// 关掉后：不再评估 IQ 激励、不播 IQ 动效、不消费 IQ 的终身一次标记与图标轮播索引；
+    /// 普通 Praise 局内反馈照常播放（不受影响）。
+    /// </summary>
+    public static bool IQEffectSwitch => GetIntPart(KeyIQEffectSwitch, 0, 0) == 1;
+
     // ======================= 解析 =======================
 
     private static void EnsureLoaded()

@@ -582,20 +582,20 @@ public partial class ShopManager : MonoBehaviour
     {
         if (userData == null) return 0;
 
-// #if Unity_ShowLog || UNITY_EDITOR
-//         // 调试：按首次登录日期实时算生命周期天数，改本地时间即可生效
-//         if (!string.IsNullOrEmpty(userData.firstLoginTime) &&
-//             DateTime.TryParse(userData.firstLoginTime, out var firstLogin))
-//         {
-//             int lifeDays = (DateTime.Now.Date - firstLogin.Date).Days + 1;
-//             return lifeDays > 0 ? lifeDays : 1;
-//         }
-//         // 首次登录时间缺失时回退累加值
-//         return userData.activeDayCnt;
-// #else
+#if Unity_ShowLog || UNITY_EDITOR
+        // 调试：按首次登录日期实时算生命周期天数，改本地时间即可生效
+        if (!string.IsNullOrEmpty(userData.firstLoginTime) &&
+            DateTime.TryParse(userData.firstLoginTime, out var firstLogin))
+        {
+            int lifeDays = (DateTime.Now.Date - firstLogin.Date).Days + 1;
+            return lifeDays > 0 ? lifeDays : 1;
+        }
+        // 首次登录时间缺失时回退累加值
+        return userData.activeDayCnt;
+#else
         //活跃周期天数
         return userData.activeDayCnt;
-//#endif
+#endif
     }
 
     /// <summary>
@@ -1731,6 +1731,16 @@ public partial class ShopManager : MonoBehaviour
             return false;
         }
 
+        // ★ 需求（2026-12-07）：复购礼包活动期间只能买一次 —— 成交后本活动期不再登记入口、不再弹窗。
+        //   购买当时的即时收起见 OnPackPurchased；这里管「后续每次结算 / 进主页」不把入口复活。
+        if (IsRepurchasePurchasedInCurrentOffer)
+        {
+            if (CurrentSettlementGift == SettlementGiftKind.Repurchase)
+                ClearSettlementGift("复购礼包已购买，入口收起");
+            LogShop("结算礼包 复购 TryShowRepurchasePopup 跳过: 本轮活动期已购买复购礼包");
+            return false;
+        }
+
         // 条件4：只在周末 / 节假日弹
         if (!IsHolidayOrWeekend())
         {
@@ -2339,9 +2349,7 @@ public partial class ShopManager : MonoBehaviour
         {
             _suspendGiftPopup = false;
         }
-
-         Debug.Log($"[Shop][结算礼包] 预登记完成: kind={CurrentSettlementGift}, 待弹窗={_settlementGiftPopupPending}, " +
-                $"礼包={GetSettlementGiftPackId()}");
+       
         return CurrentSettlementGift != SettlementGiftKind.None;
     }
 

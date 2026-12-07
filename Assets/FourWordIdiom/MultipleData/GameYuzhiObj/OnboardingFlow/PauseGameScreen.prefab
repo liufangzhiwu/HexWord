@@ -6,12 +6,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 7758356473096590058}
   - component: {fileID: 4359192225684917904}
   - component: {fileID: 378746126405320920}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: yingyuewenben
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -85,12 +86,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4523730613435885602}
   - component: {fileID: 1651335475505306570}
   - component: {fileID: 2635685188544962558}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: SoundHandle
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -160,12 +162,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6616783257308406517}
   - component: {fileID: 7854556624971431080}
   - component: {fileID: 6648016198934587381}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Background
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -236,11 +239,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2076786744465420278}
   - component: {fileID: 7104988864144201143}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: vibrateSwitch
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -322,11 +326,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 535671761745328433}
   - component: {fileID: 6193696380491036359}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: vibrateSwitch
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -408,12 +413,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 9106723000209492961}
   - component: {fileID: 844060430752541388}
   - component: {fileID: 3298392496381225701}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: VibrateHandle
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -483,13 +489,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4096386189899248597}
   - component: {fileID: 3551786385712408531}
   - component: {fileID: 4328938449725106905}
   - component: {fileID: 8402291633151394950}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: ContinueBtn
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -604,12 +611,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6853852039137057464}
   - component: {fileID: 109358629083236678}
   - component: {fileID: 5673785121446583028}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Background
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -680,13 +688,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4276080592430462922}
   - component: {fileID: 140348818411280565}
   - component: {fileID: 4348381298307486118}
   - component: {fileID: 2873201385678279565}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Text (Legacy)
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -775,12 +784,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 721676714810395375}
   - component: {fileID: 6561685359374952528}
   - component: {fileID: 4085730244820958537}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Background
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -851,11 +861,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2665961122690899987}
   - component: {fileID: 9131649735750228958}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: shengyingTable
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -915,11 +926,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4747432413130696589}
   - component: {fileID: 3539279431716101925}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: VibrateTable
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -979,7 +991,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6101534495332068758}
   - component: {fileID: 8826786960488280158}
@@ -987,6 +999,7 @@ GameObject:
   - component: {fileID: 5009740119740861892}
   - component: {fileID: 3961957751739729991}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Timer
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1090,11 +1103,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 5889247498578932362}
   - component: {fileID: 4412981830768091598}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: yingyueswitch
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1176,12 +1190,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2352465838440940900}
   - component: {fileID: 1904295721893979288}
   - component: {fileID: 3420721333747240899}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: VibrateHandle
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1251,12 +1266,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 7368634208100656706}
   - component: {fileID: 8794784654834598362}
   - component: {fileID: 605452662027963141}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: vibrateText
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1330,12 +1346,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1548592581823293397}
   - component: {fileID: 7544537506993745474}
   - component: {fileID: 3051647167398454591}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Image
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1405,13 +1422,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8564599443289191835}
   - component: {fileID: 6552921533455935734}
   - component: {fileID: 6402265350018589319}
   - component: {fileID: 1202392984188851210}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Title
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1498,7 +1516,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1303179513809795434}
   - component: {fileID: 5695908428800532492}
@@ -1506,6 +1524,7 @@ GameObject:
   - component: {fileID: 3338466591744535207}
   - component: {fileID: 4639556457980218114}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: PauseGameScreen
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1630,12 +1649,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2424468240757640188}
   - component: {fileID: 8724438989713854246}
   - component: {fileID: 8417567128068312441}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Background
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1706,13 +1726,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2779235758246930834}
   - component: {fileID: 135547508607278771}
   - component: {fileID: 333758206448633325}
   - component: {fileID: 1294381853518394766}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Text (Legacy)
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1801,12 +1822,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1110828477057389851}
   - component: {fileID: 7310505110429522389}
   - component: {fileID: 1713059658842886464}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: UIBase
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1882,11 +1904,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 5546597102689778259}
   - component: {fileID: 882995248702174109}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: vibrateSwitch
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1968,13 +1991,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4095183230460099595}
   - component: {fileID: 5203474916100551293}
   - component: {fileID: 7136650627490092065}
   - component: {fileID: 4177889754527111471}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Text (Legacy)
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2063,11 +2087,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6822909550713568051}
   - component: {fileID: 5324861805762642551}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: shengyingswitch
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2149,11 +2174,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 872948214177999064}
   - component: {fileID: 7254712525293546732}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Switch
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2214,11 +2240,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 7121146260291433121}
   - component: {fileID: 7082400444298115675}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: yingyueTable
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2278,11 +2305,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 7774297429007793065}
   - component: {fileID: 892697852518745998}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: DaziTable
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2342,12 +2370,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 5516586491980017237}
   - component: {fileID: 1828407428137598661}
   - component: {fileID: 6968836718437293847}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: syEffectsText
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2421,13 +2450,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4077674493611829495}
   - component: {fileID: 1953830015271111055}
   - component: {fileID: 421627178249554739}
   - component: {fileID: 4281279887665178828}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: ExitBtn
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2542,12 +2572,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4565215105047130584}
   - component: {fileID: 4458313587335420844}
   - component: {fileID: 9185494558128499546}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: close
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2632,12 +2663,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 745969207642844503}
   - component: {fileID: 6305515938906575528}
   - component: {fileID: 8912205604586245424}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: vibrateText
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2711,12 +2743,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4627502434231714124}
   - component: {fileID: 1613874387223825309}
   - component: {fileID: 6570153296921173205}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: vibrateText
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2790,12 +2823,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 3718305787109478420}
   - component: {fileID: 6499878954786928179}
   - component: {fileID: 6088579598683775049}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: VibrateHandle
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2865,12 +2899,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8782795939877123769}
   - component: {fileID: 3439841255788714164}
   - component: {fileID: 5195683035902761525}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Background
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -2941,12 +2976,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 7286191126327662659}
   - component: {fileID: 8448114505551334919}
   - component: {fileID: 8512161258251535383}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Background
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -3016,12 +3052,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 5150691986958523975}
   - component: {fileID: 1527579283320906948}
   - component: {fileID: 6054176258954429146}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: MusicHandle
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -3091,11 +3128,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 3429157874881062850}
   - component: {fileID: 6175246190561574817}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: EmojiTable
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -3155,7 +3193,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6843284771738013239}
   - component: {fileID: 3596958367819823459}
@@ -3163,6 +3201,7 @@ GameObject:
   - component: {fileID: 6494604484997586328}
   - component: {fileID: 5983110495828523810}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: JumpStage
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -3304,12 +3343,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1647877302234038068}
   - component: {fileID: 1621750739664130339}
   - component: {fileID: 7651312841492070675}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Image
   m_TagString: Untagged
   m_Icon: {fileID: 0}

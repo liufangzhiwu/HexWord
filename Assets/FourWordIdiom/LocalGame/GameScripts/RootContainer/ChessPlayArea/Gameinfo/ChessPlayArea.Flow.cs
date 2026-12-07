@@ -169,8 +169,27 @@ public partial class ChessPlayArea
         // 让棋盘开始显示出来
         yield return PlayEnterAnimation();
         
-        if(ChessStageController.Instance.CheckMemoryMechanic(CurrStageData.StageId, out _))
+        // 记忆雷达扫描门卫：只有「本关无进度 + 本局尚未扫过」才播一次。
+        // 注意不要把进度判断塞进 CheckMemoryMechanic —— 它还被难度仲裁/关前激励/解锁预告复用，
+        // 在那里加门卫会误伤那些类型判定（续局被错判成非记忆关）。
+        // IsFirstEnterStage=false 表示存档文件已存在（老存档天然兼容：有进度就直接不播）。
+        bool isMemoryStage = ChessStageController.Instance.CheckMemoryMechanic(CurrStageData.StageId, out _);
+        bool shouldScanMemory = isMemoryStage
+                                && ChessStageController.Instance.IsFirstEnterStage
+                                && !CurrStageData.MemoryScanned;
+        if (shouldScanMemory)
+        {
+            // 先打标落盘再播动画：玩家在扫描途中杀进程，下次重进也不会再扫一遍。
+            CurrStageData.MemoryScanned = true;
+            CurrStageData.SaveToFile();
+            Debug.Log($"[记忆雷达] 关卡 {CurrStageData.StageId} 首次扫描，已落盘 MemoryScanned=true");
             yield return StartRadarScanCoroutine();
+        }
+        else if (isMemoryStage)
+        {
+            Debug.Log($"[记忆雷达] 关卡 {CurrStageData.StageId} 命中规则但跳过扫描：" +
+                      $"首次进入={ChessStageController.Instance.IsFirstEnterStage}, 已扫过={CurrStageData.MemoryScanned}");
+        }
         
         _currentWordActiveSeconds = 0f;
         wordUserSeconds = 0;

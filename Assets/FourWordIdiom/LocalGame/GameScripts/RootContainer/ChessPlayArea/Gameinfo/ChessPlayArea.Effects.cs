@@ -1599,9 +1599,16 @@ public partial class ChessPlayArea
                 node.transform.DOKill();
                 node.transform.localScale = Vector3.one;
                 // 默认强制停火子物体挂载的所有粒子，打扫干净战场
-                var pss = node.GetComponentInChildren<ParticleSystem>(true);
-                pss.Stop(); pss.gameObject.SetActive(false);
-                // foreach (var ps in pss) { ps.Stop(); ps.gameObject.SetActive(false); }
+                // ★ 2026-12-07：保留对「第一个粒子子树」的 SetActive(false)（它是图标/视觉根，
+                //   负责未解锁时整节点隐藏，不能去掉），同时把全部嵌套粒子 StopEmittingAndClear，
+                //   堵住深度嵌套下 GetComponentInChildren 单数漏掉的爆发粒子。
+                var pss = node.GetComponentsInChildren<ParticleSystem>(true);
+                foreach (var ps in pss)
+                {
+                    ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                }
+                var rootPs = node.GetComponentInChildren<ParticleSystem>(true);
+                if (rootPs != null) rootPs.gameObject.SetActive(false);
             }
         }
         int curLeaves = ChessStageController.Instance.CurrStageData.CollectedLeaves;
@@ -1612,15 +1619,36 @@ public partial class ChessPlayArea
     
     /// <summary>
     /// 辅助方法：点亮已经解锁的节点（仅展示常亮特效，不触发果冻弹跳动画）
+    /// ★ 2026-12-07 修复：进关装载「已解锁」状态时，原来对所有粒子 ps.Play()，
+    ///   把 loop=0 的一次性爆发粒子（获得瞬间的烟花/闪光）也重播了一遍——
+    ///   玩家在旧进度里已经拿过奖励，重进关卡却又播一次「获得动效」，效果多余。
+    ///   这里改为：只让 loop=true 的常亮粒子保持显示，loop=false 的爆发粒子一律
+    ///   停止并隐藏。真正的「获得瞬间」动效仍由 TriggerRewardNodeFeedback 负责。
     /// </summary>
     private void SetNodeActiveIdleState(GameObject node)
     {
         if (node == null) return;
+        // 粒子是深度嵌套结构（父子里 loop=true/false 混合），必须分两步：
+        // ① 先整树激活。清理阶段(GetComponentInChildren 单数)只隐藏了第一个粒子的子树，
+        //    这里统一恢复，避免单独 SetActive(false) 误把常亮粒子的祖先关掉。
+        // ② 再按 loop 规整播放：常亮粒子保持点亮；一次性爆发粒子即使 playOnAwake
+        //    在激活瞬间触发，也在同一帧 StopEmittingAndClear 掉，不会显示出「获得动效」。
         var pss = node.GetComponentsInChildren<ParticleSystem>(true);
         foreach (var ps in pss)
         {
             ps.gameObject.SetActive(true);
-            ps.Play();
+        }
+        foreach (var ps in pss)
+        {
+            if (ps.main.loop)
+            {
+                if (!ps.isPlaying) ps.Play();
+            }
+            else
+            {
+                // 一次性爆发粒子：属于「获得瞬间」动效，装载常亮态时必须停火清空
+                ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            }
         }
     }
 
@@ -2047,6 +2075,13 @@ public partial class ChessPlayArea
     /// </summary>
     public void ShowIQIncentiveUI(IQTriggerResult result)
     {
+        // ★ IQ 动效总开关（cypz_iqEffectSwitch，默认关）：关闭时不播任何 IQ 动效
+        if (!LocalGameConfig.IQEffectSwitch)
+        {
+            Debug.Log($"[IQ激励关闭] cypz_iqEffectSwitch=0，跳过展示 IQID:{result.IQID}");
+            return;
+        }
+
         if (!gameObject.activeInHierarchy)
         {
             Debug.LogWarning($"[IQ激励跳过] ChessPlayArea 未激活，跳过展示 IQID:{result.IQID}");

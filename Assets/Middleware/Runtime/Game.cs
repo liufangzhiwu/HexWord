@@ -398,7 +398,6 @@ namespace Middleware
             Pushs = new Push_harmony();
             Pushs.Init(0.5f);
 #endif
-           
         }
         
         public void PauseGame()

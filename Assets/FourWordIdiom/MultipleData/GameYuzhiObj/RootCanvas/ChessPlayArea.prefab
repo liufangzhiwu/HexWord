@@ -6,7 +6,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 5695088212875297464}
   - component: {fileID: 304642442919959653}
@@ -14,6 +14,7 @@ GameObject:
   - component: {fileID: 1604118354697825532}
   - component: {fileID: 4891829256107193750}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: CostContainer
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -125,7 +126,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 7406638264170181162}
   - component: {fileID: 1907958368330616325}
@@ -134,6 +135,7 @@ GameObject:
   - component: {fileID: 760071967902068755}
   - component: {fileID: 1652071563845594052}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: BowlTileTable
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -255,12 +257,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 5616611105609769283}
   - component: {fileID: 4055485689236958610}
   - component: {fileID: 8312701422874128851}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: white
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -330,12 +333,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 5778757920256129804}
   - component: {fileID: 8962382774227114468}
   - component: {fileID: 4377195901146230779}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Text
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -409,12 +413,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4396619392006882972}
   - component: {fileID: 1371932226286387701}
   - component: {fileID: 7595256137819627617}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: line
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -484,12 +489,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2656596985434390337}
   - component: {fileID: 3915268877156586513}
   - component: {fileID: 7639066091024554644}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Text (Legacy)
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -563,12 +569,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 3908457626289519550}
   - component: {fileID: 1475751834696014865}
   - component: {fileID: 730283755150702064}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: BowlTileGroup
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -640,12 +647,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 5387004714361213381}
   - component: {fileID: 2181316530966130908}
   - component: {fileID: 7019039297805353843}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon_guang (1)
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -5412,6 +5420,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -5474,11 +5485,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4748536671899119992}
   - component: {fileID: 8116030234071030381}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Fill Area
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -5519,12 +5531,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 3421614924583713660}
   - component: {fileID: 1077530273998677689}
   - component: {fileID: 1116289341246056181}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: scanText
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -5598,12 +5611,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6729443054947267028}
   - component: {fileID: 9207096080940369226}
   - component: {fileID: 8516613168733327054}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Text (Legacy)
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -5677,7 +5691,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 191241587177652931}
   - component: {fileID: 7531985379101331783}
@@ -5686,6 +5700,7 @@ GameObject:
   - component: {fileID: 4662234950305747303}
   - component: {fileID: 5988855311412978376}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: LevelPuzzleBtn
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -5831,12 +5846,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 3575982068208885963}
   - component: {fileID: 8908925929213063658}
   - component: {fileID: 8004408867804884453}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Fill
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -5906,12 +5922,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8177886334670234070}
   - component: {fileID: 4592052022020246921}
   - component: {fileID: 1611460250860187614}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon1
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -10683,6 +10700,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -10745,12 +10765,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4778250066422116870}
   - component: {fileID: 3565490369260146907}
   - component: {fileID: 234162360418941327}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon_guang2
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -15517,6 +15538,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -15579,12 +15603,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1440463375053210972}
   - component: {fileID: 2835990859557776000}
   - component: {fileID: 5034536155362444599}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Text (Legacy)
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -15658,12 +15683,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 7544326126352452447}
   - component: {fileID: 3375897796950122438}
   - component: {fileID: 564528365041622296}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Image
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -15733,12 +15759,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8255219253184258763}
   - component: {fileID: 4818591535687479585}
   - component: {fileID: 3696265932020969424}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: EmojiTip
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -15809,12 +15836,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4517696328190416187}
   - component: {fileID: 541756666348826201}
   - component: {fileID: 1132017226960942479}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: rightEffect
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -20581,6 +20609,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -20643,12 +20674,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 863224040950117222}
   - component: {fileID: 6642043988668385138}
   - component: {fileID: 3827773243390173}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon_guang
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -25415,6 +25447,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -25477,12 +25512,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 3173847267272276725}
   - component: {fileID: 1048032562776941699}
   - component: {fileID: 1195271231440334825}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: huaEffect
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -30276,6 +30312,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -30338,12 +30377,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6053584768517442390}
   - component: {fileID: 273191621720994423}
   - component: {fileID: 1237595299734758795}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon2
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -35110,6 +35150,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -35172,12 +35215,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4322767330386581097}
   - component: {fileID: 5249790467542755960}
   - component: {fileID: 4125114713742422925}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: domnEffect
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -39944,6 +39988,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -40006,12 +40053,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4839665724809899867}
   - component: {fileID: 4562521826975851656}
   - component: {fileID: 6085730261271398290}
   m_Layer: 0
+  m_HasEditorInfo: 1
   m_Name: SubEmitter1
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -44810,6 +44858,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -44872,12 +44923,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6724734205215703352}
   - component: {fileID: 8727425011369660594}
   - component: {fileID: 1399333348062620112}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Zentable
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -44951,12 +45003,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 9007054856876695634}
   - component: {fileID: 6792503321811200657}
   - component: {fileID: 8586845067585663391}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: EffectMask
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -45026,12 +45079,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1965505519947934185}
   - component: {fileID: 8502998171110316088}
   - component: {fileID: 450330831336475406}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Icon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -45101,12 +45155,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1181862329766361196}
   - component: {fileID: 7355492079759132396}
   - component: {fileID: 8426806428118561254}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Gold
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -45177,7 +45232,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 3694821601908102109}
   - component: {fileID: 94079959659099523}
@@ -45185,6 +45240,7 @@ GameObject:
   - component: {fileID: 6616971489251219670}
   - component: {fileID: 8209751653638009393}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: ChessPlayArea
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -45343,11 +45399,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6702194164086078342}
   - component: {fileID: 2176175191968302703}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Slider
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -45432,12 +45489,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8998501386234567767}
   - component: {fileID: 8814105437210295100}
   - component: {fileID: 6421469378288920240}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon_guang
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -50204,6 +50262,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -50266,12 +50327,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2401028933860226725}
   - component: {fileID: 7768587860342018203}
   - component: {fileID: 6680162644084468196}
   m_Layer: 0
+  m_HasEditorInfo: 1
   m_Name: SubEmitter1
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -55070,6 +55132,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -55132,12 +55197,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 5383231683029812652}
   - component: {fileID: 8438108403618999015}
   - component: {fileID: 1555747757909177837}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon_guang
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -59904,6 +59970,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -59966,13 +60035,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8322908616758252292}
   - component: {fileID: 2895773641018997406}
   - component: {fileID: 4782294702658323725}
   - component: {fileID: 6229972837430491678}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Radar
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -60056,12 +60126,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 7544233034734025338}
   - component: {fileID: 7288666695752855488}
   - component: {fileID: 6748452025212466680}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: gameTimeText
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -60135,12 +60206,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8997173093551439007}
   - component: {fileID: 6141289886544511842}
   - component: {fileID: 4172269035244212787}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: CompleteImage
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -60210,12 +60282,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6312724187973253185}
   - component: {fileID: 6065407503108357519}
   - component: {fileID: 60976979375972979}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: topEffect
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -64982,6 +65055,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -65044,12 +65120,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6728217293851663343}
   - component: {fileID: 1388115925924153380}
   - component: {fileID: 6472519916268559908}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: ItemText
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -65123,12 +65200,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1380251042739718867}
   - component: {fileID: 794991120965712646}
   - component: {fileID: 5391296039705455412}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: light
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -65198,12 +65276,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 93550045830365549}
   - component: {fileID: 191069184473391136}
   - component: {fileID: 6303495313892395964}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: hardDifficulty (0)
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -65274,12 +65353,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 3888058290646939267}
   - component: {fileID: 4696661248815751549}
   - component: {fileID: 768916724024472471}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: ProgressRing
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -65349,12 +65429,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4621895659382748096}
   - component: {fileID: 5285110150886933213}
   - component: {fileID: 5237850578981483003}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: RadarMask_Pie
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -65425,12 +65506,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 7963350957501666553}
   - component: {fileID: 281495203771463821}
   - component: {fileID: 593122601741757631}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Lotus
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -65501,10 +65583,11 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 7986621620165554999}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: floatpoint
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -65536,12 +65619,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4837258961459273062}
   - component: {fileID: 5391659150745124800}
   - component: {fileID: 2767450067324677483}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon1
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -70313,6 +70397,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -70375,12 +70462,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 7562192294505843369}
   - component: {fileID: 5956722152480590542}
   - component: {fileID: 3361964890123906303}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: score_text
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -70454,12 +70542,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1753434646612300230}
   - component: {fileID: 1243746092297578587}
   - component: {fileID: 6280715493857775962}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon2
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -75226,6 +75315,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -75288,12 +75380,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1450665366367943899}
   - component: {fileID: 1555357431743763913}
   - component: {fileID: 7746743281775163447}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Timer
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -75367,10 +75460,11 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4983692436003507878}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: PointEffects
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -75406,12 +75500,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 7352673004237983933}
   - component: {fileID: 2581972996981763213}
   - component: {fileID: 7054304002054029160}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: HitsBtn
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -75499,12 +75594,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1978929589531172445}
   - component: {fileID: 7052315745136812951}
   - component: {fileID: 2274490660950952365}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Fill
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -75574,12 +75670,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 5028648411854570567}
   - component: {fileID: 5051160322739662622}
   - component: {fileID: 3134227642017215739}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -75649,10 +75746,11 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6038359431447792677}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Fill Area
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -75685,12 +75783,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2255161873868205411}
   - component: {fileID: 4915433817767924355}
   - component: {fileID: 1181431200221055149}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon_guang (1)
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -80457,6 +80556,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -80519,13 +80621,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8808621594752393895}
   - component: {fileID: 5942724968406701323}
   - component: {fileID: 9015126789561857811}
   - component: {fileID: 1133305445970516696}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: StageText
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -80616,12 +80719,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4430865415669278454}
   - component: {fileID: 3206018951065537148}
   - component: {fileID: 2307608445641402119}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon_guang2
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -85388,6 +85492,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -85450,12 +85557,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1247663389834520084}
   - component: {fileID: 4950784453050742344}
   - component: {fileID: 6800753617194341564}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: TipsText
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -85529,12 +85637,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8689660113654539203}
   - component: {fileID: 7208131843387040359}
   - component: {fileID: 6894638401941807562}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: CoreStage
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -85607,12 +85716,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2546386509361275938}
   - component: {fileID: 2785158169445640737}
   - component: {fileID: 8136840642528314430}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon1
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -90384,6 +90494,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -90446,12 +90559,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6309945996703624765}
   - component: {fileID: 1396481062357494378}
   - component: {fileID: 3511200840877611719}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: leftEffect
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -95218,6 +95332,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -95280,7 +95397,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4560792131548261503}
   - component: {fileID: 3510290819366518273}
@@ -95288,6 +95405,7 @@ GameObject:
   - component: {fileID: 2800600884182453894}
   - component: {fileID: 4504270354068714805}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: CostContainer
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -95399,12 +95517,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6531701714064806283}
   - component: {fileID: 1533566331228823903}
   - component: {fileID: 869669017380474781}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Text (Legacy)
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -95478,10 +95597,11 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4354501294036949657}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Header
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -95519,12 +95639,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 3940068718824273547}
   - component: {fileID: 2169299584456510930}
   - component: {fileID: 6874212148770110606}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: CountBg
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -95549,7 +95670,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 1, y: 1}
   m_AnchorMax: {x: 1, y: 1}
-  m_AnchoredPosition: {x: -10, y: -43}
+  m_AnchoredPosition: {x: -20.56, y: -53}
   m_SizeDelta: {x: 65, y: 65}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &2169299584456510930
@@ -95597,13 +95718,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8972442194132780050}
   - component: {fileID: 6186165431687617017}
   - component: {fileID: 8308013127454990760}
   - component: {fileID: 7123433126964573424}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: LocalParent
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -95686,12 +95808,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1520623367303396410}
   - component: {fileID: 384806495205163404}
   - component: {fileID: 3611126768591753724}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Icon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -95761,12 +95884,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4281605811211069201}
   - component: {fileID: 7928021982774753580}
   - component: {fileID: 5134711645888253343}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: tiptext
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -95840,11 +95964,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1670000501533349450}
   - component: {fileID: 3623673799384614380}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Slider
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -95928,12 +96053,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 252346670398902044}
   - component: {fileID: 1442716946114827397}
   - component: {fileID: 3099855093154190939}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: timerBg
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -96005,7 +96131,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 5937594768749838867}
   - component: {fileID: 9085981772758999633}
@@ -96013,6 +96139,7 @@ GameObject:
   - component: {fileID: 7939308465853172354}
   - component: {fileID: 3882084175526326263}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: pauseBtn
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -96141,12 +96268,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8249882677835663562}
   - component: {fileID: 5752298071284715115}
   - component: {fileID: 299737304412275447}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon_guang2
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -100913,6 +101041,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -100975,12 +101106,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 3597443446283543395}
   - component: {fileID: 7842953682028304075}
   - component: {fileID: 4316065042637340909}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Free
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -101004,7 +101136,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 160, y: -43}
+  m_AnchoredPosition: {x: 160, y: -49}
   m_SizeDelta: {x: 90, y: 52}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &7842953682028304075
@@ -101051,11 +101183,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6192016220758921682}
   - component: {fileID: 9089993148504676858}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: ScreenWhiteEffect
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -101085,7 +101218,7 @@ RectTransform:
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!95 &9089993148504676858
 Animator:
-  serializedVersion: 5
+  serializedVersion: 6
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
@@ -101096,6 +101229,8 @@ Animator:
   m_Controller: {fileID: 9100000, guid: 92492c012af12e444a90ff8460fc7f42, type: 2}
   m_CullingMode: 0
   m_UpdateMode: 0
+  m_UpdateFrequencyMode: 0
+  m_UpdateFrequency: 0
   m_ApplyRootMotion: 0
   m_LinearVelocityBlending: 0
   m_StabilizeFeet: 0
@@ -101110,12 +101245,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2015114244171085365}
   - component: {fileID: 5208504507960394128}
   - component: {fileID: 1242600725527118795}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon_guang (1)
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -105882,6 +106018,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -105944,12 +106083,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 3387694221800523058}
   - component: {fileID: 763341210638555173}
   - component: {fileID: 6176696883279949638}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Image
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -106019,12 +106159,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8473268249871020201}
   - component: {fileID: 2108703111474639704}
   - component: {fileID: 8478606232091661398}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: TimeNoEnough
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -106094,10 +106235,11 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4229306045910916651}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Node2
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -106131,12 +106273,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6491805259784227408}
   - component: {fileID: 869864812691398634}
   - component: {fileID: 6761964192761537147}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Text
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -106210,12 +106353,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 628690115941653004}
   - component: {fileID: 7136958159528744408}
   - component: {fileID: 7282862588947389285}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon2
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -110982,6 +111126,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -111044,12 +111191,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1191275163106411316}
   - component: {fileID: 2018915015741042900}
   - component: {fileID: 5348915619683646906}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: PupaIcon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -111119,12 +111267,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6704736258640167001}
   - component: {fileID: 3767581690766992108}
   - component: {fileID: 2976719554726497489}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: IconBg
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -111195,7 +111344,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 5964019556188301786}
   - component: {fileID: 8446619004248273488}
@@ -111203,6 +111352,7 @@ GameObject:
   - component: {fileID: 858720414153879605}
   - component: {fileID: 6832057035461009862}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: pupaBtn
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -111332,13 +111482,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1203092326607021277}
   - component: {fileID: 4892282221169446835}
   - component: {fileID: 8971237450559943084}
   - component: {fileID: 1749784895499523770}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: CoinIcon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -111428,12 +111579,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 721979921429798354}
   - component: {fileID: 3005449042715289715}
   - component: {fileID: 4060977601127075912}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: GameBtns
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -111508,12 +111660,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6180503658882617580}
   - component: {fileID: 7781228538268318876}
   - component: {fileID: 170006063103733514}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: _extraDifficulty (1)
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -111584,13 +111737,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 3755444868107487289}
   - component: {fileID: 7027018979237483855}
   - component: {fileID: 2527455331311000288}
   - component: {fileID: 2898381078797982164}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: GoldTable
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -111685,7 +111839,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2445320432531302973}
   - component: {fileID: 209682028297345449}
@@ -111693,6 +111847,7 @@ GameObject:
   - component: {fileID: 8674529343597428686}
   - component: {fileID: 5866574191179572489}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Broom
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -111818,12 +111973,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8645636414651028424}
   - component: {fileID: 1576537027866065725}
   - component: {fileID: 1106148070295845392}
   m_Layer: 0
+  m_HasEditorInfo: 1
   m_Name: SubEmitter1
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -116622,6 +116778,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -116684,7 +116843,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4451280912564051123}
   - component: {fileID: 2315284740118091146}
@@ -116692,6 +116851,7 @@ GameObject:
   - component: {fileID: 5090901283374862544}
   - component: {fileID: 698635718061373327}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: pobingtable
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -116822,7 +116982,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4975659308127340761}
   - component: {fileID: 5262315976388118300}
@@ -116830,6 +116990,7 @@ GameObject:
   - component: {fileID: 3609344164654765276}
   - component: {fileID: 7733336092737458467}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: MyTheme
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -116957,12 +117118,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 5782513138999508954}
   - component: {fileID: 9056229039220753116}
   - component: {fileID: 7723462509136401515}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Lotus (1)
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -117033,12 +117195,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 3434322949926435006}
   - component: {fileID: 3329876580313531309}
   - component: {fileID: 2152979412422800276}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: red_bg
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -117108,12 +117271,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1581554535645712078}
   - component: {fileID: 6109409086331830614}
   - component: {fileID: 7504299721436695669}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: CompleteBtn
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -117201,13 +117365,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 3748061163768156728}
   - component: {fileID: 739991181412525100}
   - component: {fileID: 1448005787861708220}
   - component: {fileID: 8134451096096346712}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: ChessboardGrid
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -117281,12 +117446,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 3441989041620964386}
   - component: {fileID: 1799276393380863913}
   - component: {fileID: 4956407537053685018}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Text (Legacy)
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -117360,12 +117526,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 7834927212719731755}
   - component: {fileID: 8674054357661060322}
   - component: {fileID: 1790951583362060773}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Ads
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -117435,12 +117602,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 41435652514732257}
   - component: {fileID: 6656012325983601883}
   - component: {fileID: 2268062399462141922}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: free
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -117511,12 +117679,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 3068834582284404254}
   - component: {fileID: 1998589327871318099}
   - component: {fileID: 6258202697262643310}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon_guang2
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -122283,6 +122452,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -122345,12 +122517,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 5145010701441168089}
   - component: {fileID: 37433678913282948}
   - component: {fileID: 8946643388164375716}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: CountBg
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -122375,7 +122548,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 1, y: 1}
   m_AnchorMax: {x: 1, y: 1}
-  m_AnchoredPosition: {x: -10, y: -43}
+  m_AnchoredPosition: {x: -20.56, y: -53}
   m_SizeDelta: {x: 65, y: 65}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &37433678913282948
@@ -122423,13 +122596,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2410619152136383402}
   - component: {fileID: 3579303058386290993}
   - component: {fileID: 7641473625173236694}
   - component: {fileID: 5504137681069175987}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Text (Legacy)
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -122518,12 +122692,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2985544002494531983}
   - component: {fileID: 2872325741546382501}
   - component: {fileID: 8027489882676302742}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Background
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -122593,12 +122768,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8687371999905588039}
   - component: {fileID: 8963670912803319071}
   - component: {fileID: 2654905221834672124}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon2
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -127365,6 +127541,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -127427,12 +127606,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2438614254388647784}
   - component: {fileID: 7629418688938363564}
   - component: {fileID: 1205781403244113892}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: AddIcon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -127502,11 +127682,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 7318987773191836369}
   - component: {fileID: 8013626598436814348}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: LeavesTable
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -127551,12 +127732,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2612848083576835753}
   - component: {fileID: 528109592418572145}
   - component: {fileID: 1432941777719901114}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon_guang
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -132323,6 +132505,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -132385,13 +132570,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2270540633178551669}
   - component: {fileID: 809902725290348956}
   - component: {fileID: 6386544885280640960}
   - component: {fileID: 4337198305060091210}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: CoinIcon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -132481,12 +132667,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1866665033042529311}
   - component: {fileID: 7447944392522198027}
   - component: {fileID: 7757956182599856405}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: AddIcon
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -132556,12 +132743,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1524084145129234891}
   - component: {fileID: 1248952035106667711}
   - component: {fileID: 1917843533030183913}
   m_Layer: 0
+  m_HasEditorInfo: 1
   m_Name: SubEmitter1
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -137360,6 +137548,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -137422,12 +137613,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 5042213679009253338}
   - component: {fileID: 3577971286097355218}
   - component: {fileID: 955985180620491153}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: leafredpoint
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -137497,12 +137689,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8746741987512958835}
   - component: {fileID: 7962430702878577577}
   - component: {fileID: 8496219623355929810}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Free
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -137526,7 +137719,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 160, y: -43}
+  m_AnchoredPosition: {x: 160, y: -49}
   m_SizeDelta: {x: 90, y: 52}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &7962430702878577577
@@ -137573,12 +137766,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1017924944042686725}
   - component: {fileID: 8877640860171112025}
   - component: {fileID: 1475433470562401591}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Text (Legacy)
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -137652,12 +137846,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8182236596598000754}
   - component: {fileID: 3061679069104426420}
   - component: {fileID: 5369663682869312213}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon_guang (1)
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -142424,6 +142619,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -142486,13 +142684,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1622408319785494978}
   - component: {fileID: 2912079635801668659}
   - component: {fileID: 8110883003031387956}
   - component: {fileID: 6068714526954550245}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: PauseBtn
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -142606,12 +142805,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 710316172899254846}
   - component: {fileID: 8816963178988334577}
   - component: {fileID: 6639438104642854287}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: HitsImage
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -142681,12 +142881,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8179698736791020141}
   - component: {fileID: 297694315795097448}
   - component: {fileID: 3040249215693134915}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon1
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -147458,6 +147659,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -147520,12 +147724,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1292143720629153165}
   - component: {fileID: 8351570400274657148}
   - component: {fileID: 3777632705498398123}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Pupa
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -147596,12 +147801,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6942508990043047469}
   - component: {fileID: 3007676600564966791}
   - component: {fileID: 7703902772145367071}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: TipsText
   m_TagString: Untagged
   m_Icon: {fileID: 0}

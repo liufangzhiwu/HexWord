@@ -55,6 +55,7 @@ public class ChessStageProgressData
     public int GoldLeafCount { get; set; } // 🌟 新增：已得金叶数
     
     public bool GoldGenerated = false;   // 本关金币是否已生成
+    public bool MemoryScanned = false;   // 本关记忆雷达是否已扫描过（有进度不重复扫）
     public int CollectedGold = 0;        // 本关已收集金币数（用于结算展示）
     public bool HasEvaluatedGold = false; // 是否已经判定过本关金币规则
     public bool IsGoldLevel = false;      // 本关是否出金币
@@ -91,6 +92,7 @@ public class ChessStageProgressData
         this.CurrPerfectCount = false;
         TotalCumulativeCombos = 0;
         this.GoldGenerated = false;
+        this.MemoryScanned = false;
         this.CollectedGold = 0;
         this.HasEvaluatedGold = false;
         this.IsGoldLevel = false;
@@ -215,6 +217,7 @@ public class ChessStageProgressData
         
         this.IsPausedOrFailed = sourceData.IsPausedOrFailed;
         this.GoldGenerated = sourceData.GoldGenerated;
+        this.MemoryScanned = sourceData.MemoryScanned;
         this.CollectedGold = sourceData.CollectedGold;
         this.HasEvaluatedGold = sourceData.HasEvaluatedGold;
         this.IsGoldLevel = sourceData.IsGoldLevel;

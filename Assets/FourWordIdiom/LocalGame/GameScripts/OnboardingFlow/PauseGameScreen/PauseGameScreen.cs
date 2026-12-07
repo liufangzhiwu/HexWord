@@ -71,7 +71,7 @@ public class PauseGameScreen : UIWindow
         musicText.text = MultilingualManager.Instance.GetString("Music").ToUpper(); // 音乐文本
         soundText.text = MultilingualManager.Instance.GetString("Sounds").ToUpper(); // 音效文本
         vibrateText.text = MultilingualManager.Instance.GetString("Vibrate").ToUpper(); // 音效文本
-        largeTextTitle.text = MultilingualManager.Instance.GetString("Aa"); 
+        //largeTextTitle.text = MultilingualManager.Instance.GetString("Aa"); 
         
         musicToggle.onValueChanged.AddListener(ToggleMusic); // 绑定音乐开关变更事件
         soundsToggle.onValueChanged.AddListener(ToggleSounds); // 绑定音效开关变更事件
@@ -285,8 +285,10 @@ public class PauseGameScreen : UIWindow
         // 直接设置位置，不带动画
         handle.transform.localPosition = new Vector3(isOn ? 64 : -64, handle.transform.localPosition.y, handle.transform.localPosition.z);
     }
+    
     private void OnCloseClicked()
     {
+        SystemManager.Instance.HidePanel(PanelType.HeaderSection);
         SystemManager.Instance.HidePanel(PanelType.PauseGameScreen);
         ChessStageController.Instance.CurrStageData.IsPausedOrFailed = false;
         GameDataManager.Instance.CommitGameData();

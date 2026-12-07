@@ -307,22 +307,20 @@ public partial class ShopManager : MonoBehaviour
         return raw;
     }
 
-    // ======================= 特惠礼包：活动期内限购一次 =======================
+    // ======================= 特惠礼包：永久限购一次 =======================
 
     /// <summary>
-    /// 特惠礼包（SpecialPackageA / SpecialPackageB）的活动期限购初始化。
+    /// 特惠礼包（SpecialPackageA / SpecialPackageB）的活动期标记维护。
     ///
-    /// 需求：只有周末 / 节日的「限时特惠礼包」限购 1 次，购买后入口消失；
-    ///       周一到周五也会推这两个礼包，但不带限时、**不限购**，所以限购次数不能写死在表里
-    ///       （见 ShopManager.GetEffectiveLimited）。
+    /// ★ 需求（2026-12-06）：这两个礼包由「活动期限购」改为**永久限购**——
+    ///   买过一次之后，不论跨多少个周末/节日活动期，都不再出售（入口不再出现）。
+    ///   所以这里**不再清零 buyCount**（旧实现每个新活动期都清零 → 每周末又能再买一次）。
     ///
-    /// 本方法负责「每个活动期开始时把购买次数清零」：
-    ///   - `ShopLimitData.limitEndTime` 记录的是「本期活动结束时间」；
-    ///   - 进入活动期后第一次调用时它是上一期的值（或空）→ 与当前算出的结束时间不同 → 清零；
-    ///   - 同一活动期内反复调用，算出的结束时间一致 → 不做任何事，买过就保持售罄；
-    ///   - 工作日直接 return，避免把活动期内的购买状态误清。
+    /// 本方法仍要保留的职责（每期一次）：
+    ///   - 打 `isActivityPack` 标记：结算页复购候选会排除活动礼包（见 BuildRepurchaseCandidates）；
+    ///   - 记录 `limitEndTime` = 本期活动结束时间：冷却系数（48h / 120h）与限时标签要用。
     /// </summary>
-    private void EnsureSpecialOfferLimitResetIfHolidayEnded()
+    private void EnsureSpecialOfferPeriodMarked()
     {
         if (AuditConfig.IsAuditOpen) return;
         if (!IsHolidayOrWeekend()) return;
@@ -330,18 +328,18 @@ public partial class ShopManager : MonoBehaviour
         DateTime currentEnd = GetCurrentHolidayEndTime();
         if (currentEnd == DateTime.MinValue) return;
 
-        bool resetDone = false;
-        ResetSpecialOfferLimitIfNewPeriod(ProductSpecialPackageA, currentEnd, ref resetDone);
-        ResetSpecialOfferLimitIfNewPeriod(ProductSpecialPackageB, currentEnd, ref resetDone);
+        bool changed = false;
+        MarkSpecialOfferPeriodIfNew(ProductSpecialPackageA, currentEnd, ref changed);
+        MarkSpecialOfferPeriodIfNew(ProductSpecialPackageB, currentEnd, ref changed);
 
-        if (resetDone && GameDataManager.Instance != null)
+        if (changed && GameDataManager.Instance != null)
         {
             // 进店/推推荐位的高频路径，用延迟合并提交，避免主线程 IO 尖峰
             GameDataManager.Instance.CommitGameDataDelayed();
         }
     }
 
-    private void ResetSpecialOfferLimitIfNewPeriod(string nameId, DateTime currentEnd, ref bool resetDone)
+    private void MarkSpecialOfferPeriodIfNew(string nameId, DateTime currentEnd, ref bool changed)
     {
         ShopDataItem item = GetProduct(nameId);
         if (item == null) return;
@@ -349,23 +347,25 @@ public partial class ShopManager : MonoBehaviour
         ShopLimitData limit = GetOrCreateLimitData(item);
         if (limit == null) return;
 
+        // ★ 永久限购：这里以前会把 buyCount 清零，现在只更新活动标记与本期结束时间。
+        if (!limit.isActivityPack)
+        {
+            limit.isActivityPack = true;
+            changed = true;
+        }
+
         DateTime recordedEnd = limit.GetLimitEndTime();
-        // 记录的是本期结束时间 → 说明本期已初始化过，不能重复清零
         bool isNewPeriod = recordedEnd == DateTime.MinValue || recordedEnd != currentEnd;
         if (!isNewPeriod) return;
 
-        if (limit.buyCount != 0)
-        {
-            Debug.Log($"[Shop] 特惠礼包 {nameId} 进入新活动期，限购次数 {limit.buyCount} → 0");
-            limit.buyCount = 0;
-            resetDone = true;
-        }
-
-        // 打上本次活动标记并记录本期结束时间：
-        //   1) 本期再次调用不会重复重置；
-        //   2) 结算页复购候选会把「活动礼包」排除掉（BuildRepurchaseCandidates 里的 IsActivityPack）。
-        limit.isActivityPack = true;
         limit.SetLimitEndTime(currentEnd);
+        changed = true;
+
+        if (limit.buyCount > 0)
+        {
+            Debug.Log($"[Shop] 特惠礼包 {nameId} 进入新活动期（至 {currentEnd:yyyy-MM-dd HH:mm}），" +
+                      $"已购 {limit.buyCount} 次 → 永久限购生效，不再重置");
+        }
     }
 }
 //（注：内容由AI生成）

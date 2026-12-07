@@ -722,14 +722,16 @@ public partial class ShopManager : MonoBehaviour
         NotifySettlementGiftChanged();
     }
 
-    // ======================= 结算页礼包：活动期间可反复购买 =======================
+    // ======================= 结算页礼包：成交状态 =======================
 
     /// <summary>
-    /// 结算页礼包「已成交」状态：破冰 / 复购礼包在活动期间<b>允许反复购买</b>，
-    /// 购买后入口按钮继续保留到活动倒计时结束（由 ClearSettlementGift 收起），点击可再次打开弹窗购买。
-    /// 保留该属性只是为了接口兼容，恒为 false。
+    /// 结算页礼包「已成交」状态。
+    /// ★ 需求（2026-12-07）：复购礼包在<b>活动期间也只能购买一次</b>，成交后入口立即消失，
+    ///   本活动期不再重新登记 / 不再弹窗（与破冰礼包同口径）。
+    /// 破冰由 IsBreakIcePurchasedInCurrentOffer 单独判定，这里只在复购成交后返回 true。
     /// </summary>
-    public bool IsSettlementGiftPurchased => false;
+    public bool IsSettlementGiftPurchased =>
+        CurrentSettlementGift == SettlementGiftKind.Repurchase && IsRepurchasePurchasedInCurrentOffer;
 
     /// <summary>
     /// 结算页礼包登记变化事件（登记 / 清空 / 购买 / 过期）。
@@ -2306,29 +2308,50 @@ public partial class ShopManager : MonoBehaviour
 
         if (candidates.Count == 0)
         {
-             Debug.Log($"[Shop]  1号位共享决策: 候选为空（迎新礼包已剔除且无其它候选），本次入口={slot}");
+            _slot1Decision = null;
+            _slot1DecisionKey = null;
+             Debug.Log($"[Shop]  1号位共享决策: 候选为空（迎新礼包已剔除且无其它候选），清空决策缓存，本次入口={slot}");
             return null;
         }
 
         string key = BuildSlot1DecisionKey();
 
+        // 缓存复用前重新校验当前决策权重：权重可能因失败分/冷却/推送指数变化而归零，
+        // 不能直接复用旧的 >0 决策，否则会绕过本次「1 号位只推权重 > 0」的规则。
+        float cachedWeight = _slot1Decision != null
+            ? EvaluateDecisionWeight(_slot1Decision, GetCfg(_slot1Decision.produceNameId), slot).decision
+            : 0f;
+
         if (_slot1Decision != null
             && _slot1DecisionKey == key
             && !IsLimitedOut(_slot1Decision)
             && !IsExcludedPack(_slot1Decision, excludeIds)
-            && candidates.Any(c => c != null && c.id == _slot1Decision.id))
+            && candidates.Any(c => c != null && c.id == _slot1Decision.id)
+            && cachedWeight > 0f)
         {
-             Debug.Log($"[Shop]  1号位共享决策: 复用 {_slot1Decision.produceNameId}（本次入口={slot}）" +
-                      $"—— 同一关卡内两个商店共用同一份决策，本次未重算权重（权重拆解见本关卡首次决策的日志）");
+             Debug.Log($"[Shop]  1号位共享决策: 复用 {_slot1Decision.produceNameId}（本次入口={slot}，当前权重={cachedWeight:F2}）" +
+                      $"—— 同一关卡内两个商店共用同一份决策，本次未重算完整权重拆解");
             return new List<ShopDataItem> { _slot1Decision };
         }
 
-        var winner = DecideWinner(candidates, slot);
+        if (_slot1Decision != null && _slot1DecisionKey == key && cachedWeight <= 0f)
+        {
+             Debug.Log($"[Shop]  1号位共享决策: 缓存礼包 {_slot1Decision.produceNameId} 当前决策权重={cachedWeight:F2}≤0，不复用，重新决策");
+        }
+
+        var winner = DecideWinner(candidates, slot, requirePositiveWeight: true);
         if (winner != null && winner.Count > 0)
         {
             _slot1DecisionKey = key;
             _slot1Decision = winner[0];
              Debug.Log($"[Shop]  1号位共享决策: 新决策 {winner[0].produceNameId}（本次入口={slot}），后续两个商店共用");
+        }
+        else
+        {
+            // 权重全 0（或无有效候选）时清掉旧决策，避免同关卡另一个商店入口误复用。
+            _slot1Decision = null;
+            _slot1DecisionKey = null;
+             Debug.Log($"[Shop]  1号位共享决策: 本次无决策权重>0的礼包，清空决策缓存（本次入口={slot}）");
         }
 
         return winner;
@@ -2397,12 +2420,15 @@ public partial class ShopManager : MonoBehaviour
     }
 
     /// <summary>
-    /// 有效限购次数（配置值 + 活动期特惠礼包规则）。
+    /// 有效限购次数（配置值 + 特惠礼包永久限购规则）。
     ///
     /// ★ 特惠礼包 A/B（周末/节日特惠礼包）不能直接写死在 shop 表：
-    ///   周一到周五它们也会按权重推送，只是**不带限时**、不限制购买次数；
-    ///   只有处于周末/节日活动期（有「周末特惠 / 节日特惠」限时）时，才限购 1 次。
-    ///   所以这里按当天是否活动期动态返回，表里「限购次数」保持为空。
+    ///   周一到周五它们也会按权重推送，只是**不带限时**、不限制购买次数。
+    ///
+    /// ★ 需求（2026-12-06）：这两个礼包改成**永久限购**——
+    ///   只要历史上买过一次（buyCount &gt; 0 或 lastBuyTime 有值），
+    ///   不论当天是不是周末/节日、跨多少个活动期，都返回限购次数 1 → 永久售罄、入口不再出现。
+    ///   以前是按活动期返回限购 1 次，周末一开新活动期就把 buyCount 清零 → 每周末都能再买一次。
     /// </summary>
     public int GetEffectiveLimited(ShopDataItem item)
     {
@@ -2411,16 +2437,39 @@ public partial class ShopManager : MonoBehaviour
         // 表里明确配了限购次数 → 以配置为准（迎新礼包等）
         if (item.limited > 0) return item.limited;
 
-        // 特惠礼包 A/B：仅活动期限购 1 次
-        if (IsSpecialOfferPack(item) && IsHolidayOrWeekend()) return SpecialOfferActivityLimited;
+        if (IsSpecialOfferPack(item))
+        {
+            // 买过 → 永久限购（任何一天都算售罄）
+            if (HasSpecialOfferEverPurchased(item)) return SpecialOfferActivityLimited;
+            // 没买过 → 活动期仍限购 1 次，工作日不限购（原口径不变）
+            if (IsHolidayOrWeekend()) return SpecialOfferActivityLimited;
+        }
 
         return 0;
     }
 
-    /// <summary>特惠礼包在活动期内的限购次数。</summary>
+    /// <summary>
+    /// 特惠礼包 A/B 历史上是否已经买过（永久限购判定的依据）。
+    /// - buyCount &gt; 0：主依据（改动后不再按活动期清零，会一直累计）；
+    /// - lastBuyTime 有值：兜底老存档——上线前每个活动期都会把 buyCount 清零，
+    ///   老玩家身上的 buyCount 可能已经是 0，但购买时间只写不清，仍能证明「买过」。
+    /// </summary>
+    public bool HasSpecialOfferEverPurchased(ShopDataItem item)
+    {
+        if (item == null) return false;
+        ShopLimitData data = GetLimitData(item);
+        if (data == null) return false;
+        return data.buyCount > 0 || data.GetLastBuyTime() != DateTime.MinValue;
+    }
+
+    /// <summary>特惠礼包的限购次数（活动期 1 次 / 买过之后永久 1 次）。</summary>
     public const int SpecialOfferActivityLimited = 1;
 
-    /// <summary>该礼包当前是否处于「活动期限购」状态（用于 UI 显示"仅限一次"）。</summary>
+    /// <summary>
+    /// 该礼包当前是否处于「活动期限购」状态（用于 UI 显示"仅限一次"）。
+    /// ★ 与永久限购无关：买过之后卡片已被 IsLimitedOut 隐藏，不会走到文案层；
+    ///   未买过的包仍只在活动期显示"仅限一次"（工作日不限购，不显示）。
+    /// </summary>
     public bool IsSpecialOfferLimitActive(ShopDataItem item)
     {
         return item != null && item.limited <= 0 && IsSpecialOfferPack(item) && IsHolidayOrWeekend();
@@ -2741,9 +2790,10 @@ public partial class ShopManager : MonoBehaviour
     /// </param>
     public List<ShopDataItem> GetRecommendPacks(RecommendSlot slot, ICollection<int> excludeIds = null)
     {
-        // ★ 特惠礼包（周末/节日）限购 1 次且按活动期重置：进入新活动期先清零购买次数，
-        //   否则上一期买过之后，这一期永远处于售罄状态、入口再也不出现。
-        EnsureSpecialOfferLimitResetIfHolidayEnded();
+        // ★ 特惠礼包（周末/节日）：维护本期活动标记与结束时间（用于限时标签、复购候选排除、冷却系数）。
+        //   ★ 需求（2026-12-06）：这两个礼包改为永久限购，这里**不再清零 buyCount**
+        //     （旧实现每周末开新活动期就清零一次，导致每个周末都能再买一次）。
+        EnsureSpecialOfferPeriodMarked();
 
         int maxFeatured = 1;
         
@@ -2801,12 +2851,18 @@ public partial class ShopManager : MonoBehaviour
                 continue;
             }
 
+            // ★ 固定商店 / 动态商店共用的 1 号位：无论候选是否为空，都必须走下面的补位决策。
+            //   否则「候选数=0」（如迎新礼包已购买被剔除、featured=1 无其它礼包）会被 continue 掉，
+            //   1 号位直接空着，不会触发去广告补位 —— 这正是「1号位全0/无候选 + 去广告未购买应显示去广告」漏掉的场景。
+            bool isSlot1 = (slot == RecommendSlot.DynamicStore || slot == RecommendSlot.FixedStore) && featured == 1;
+
             List<ShopDataItem> candidates = FilterExcludedPacks(GetSlotCandidates(slot, featured), excludeIds);
              Debug.Log($"[Shop]  featured={featured}, 候选数={candidates.Count}, 候选=[{string.Join(",", candidates.Select(x => x.produceNameId))}]");
 
-            if (candidates.Count == 0) continue;
+            // 非 1 号位的空候选照旧跳过；1 号位空候选继续往下交给 DecideSharedSlot1Winner → 补位逻辑。
+            if (candidates.Count == 0 && !isSlot1) continue;
 
-            if ((slot == RecommendSlot.DynamicStore || slot == RecommendSlot.FixedStore) && featured == 1)
+            if (isSlot1)
             {
                 // ★ bug52：固定商店与动态商店的 1 号位是同一个推荐位，必须展示同一个礼包。
                 //   两个入口各自调一次 GetRecommendPacks，之前每次都是「重新决策」（还有随机并列兜底、
@@ -2816,7 +2872,7 @@ public partial class ShopManager : MonoBehaviour
                 if (winners == null || winners.Count == 0)
                 {
                     slot1Empty = true;
-                     Debug.Log($"[Shop]  {slot} 一号位无胜出礼包, 判定去广告补位, IsRemoveAdsOwned={IsRemoveAdsOwned()}");
+                     Debug.Log($"[Shop]  {slot} 一号位无决策权重>0的胜出礼包，进入补位: IsRemoveAdsOwned={IsRemoveAdsOwned()}");
                     if (!IsRemoveAdsOwned())
                     {
                         ShopDataItem ad = allShopItems.FirstOrDefault(x => x.produceNameId == ProductRemoveAds);
@@ -2863,7 +2919,7 @@ public partial class ShopManager : MonoBehaviour
         return distinctResult;
     }
 
-    private List<ShopDataItem> DecideWinner(List<ShopDataItem> candidates, RecommendSlot slot)
+    private List<ShopDataItem> DecideWinner(List<ShopDataItem> candidates, RecommendSlot slot, bool requirePositiveWeight = false)
     {
          Debug.Log($"[Shop]    --- DecideWinner 开始: slot={slot}, 初始候选数={candidates.Count} ---");
 
@@ -2937,6 +2993,22 @@ public partial class ShopManager : MonoBehaviour
 
         // 胜出只在可展示池里挑（与旧逻辑等价）
         List<KeyValuePair<ShopDataItem, float>> selectableScored = scored.Where(kv => pool.Contains(kv.Key)).ToList();
+
+        // ★ 固定商店 / 动态商店共用的 1 号位：只推决策权重 > 0 的礼包。
+        //   若所有可展示礼包最终权重都为 0，返回空位，由 GetRecommendPacks 进入补位逻辑：
+        //   去广告未购买 → 1 号位展示去广告；去广告已购买 → 2 号位展示权重前两名。
+        //   其它推荐位（灯泡/复活/火箭/时钟、动态商店 2 号位）保持原行为，不过滤 0 权重。
+        if (requirePositiveWeight)
+        {
+            int scoredCount = selectableScored.Count;
+            selectableScored = selectableScored.Where(kv => kv.Value > 0f).ToList();
+            if (selectableScored.Count == 0)
+            {
+                 Debug.Log($"[Shop]    DecideWinner 结果: 1号位可展示礼包决策权重均≤0（可展示候选={scoredCount}），返回空位");
+                return null;
+            }
+        }
+
         float max = selectableScored.Max(x => x.Value);
         var top = selectableScored.Where(x => Mathf.Approximately(x.Value, max)).ToList();
 
@@ -3146,6 +3218,8 @@ public partial class ShopManager : MonoBehaviour
     private const string PrefPayInvokePrefix = "shop_pay_invoke_";
     // 复购弹窗是否真的在结束页弹出过（「本活动期已弹过」的倒计时在策略阶段就会落盘，这里单独记「实际弹过」）
     private const string PrefRepurchasePopupShown = "shop_repurchase_popup_shown";
+    // 复购礼包已成交：本活动期的截止时间（成交后入口立即收起，且本活动期不再出现）
+    private const string PrefRepurchasePurchasedUntil = "shop_repurchase_purchased_until";
 
     // 破冰礼包：冷却起点（倒计时结束时间）+ 已展示次数（决定冷却 7/10/13 天）
     private const string PrefBreakIceCooldownStart = "shop_breakice_cooldown_start";
@@ -3172,6 +3246,7 @@ public partial class ShopManager : MonoBehaviour
         PlayerPrefs.DeleteKey(PrefRepurchaseLastPopupEnd);
         PlayerPrefs.DeleteKey(PrefRepurchaseLastOfferPack);
         PlayerPrefs.DeleteKey(PrefRepurchasePopupShown);
+        PlayerPrefs.DeleteKey(PrefRepurchasePurchasedUntil);
         PlayerPrefs.DeleteKey(PrefBreakIceCooldownStart);
         PlayerPrefs.DeleteKey(PrefBreakIceCount);
         PlayerPrefs.DeleteKey(PrefBreakIcePopupShown);
@@ -3290,6 +3365,48 @@ public partial class ShopManager : MonoBehaviour
         PlayerPrefs.SetInt(PrefRepurchasePopupShown, 1);
         PlayerPrefs.Save();
          Debug.Log("[Shop][复购] 结束页弹窗已触发 → 之后主页/结束页入口可展示");
+    }
+
+    /// <summary>
+    /// 复购礼包是否已在「本轮活动期」内成交。
+    /// ★ 需求（2026-12-07）：活动期间只允许购买一次；成交后入口立即收起，
+    ///   本轮活动结束前不再重新登记 / 不再弹窗（与破冰礼包 2026-11-21 口径一致）。
+    /// </summary>
+    public bool IsRepurchasePurchasedInCurrentOffer
+    {
+        get
+        {
+            string s = PlayerPrefs.GetString(PrefRepurchasePurchasedUntil, "");
+            DateTime until;
+            if (!DateTime.TryParse(s, out until)) return false;
+            return DateTime.Now < until;
+        }
+    }
+
+    /// <summary>
+    /// 记录「复购礼包已成交」：写入本轮活动期的截止时间。
+    /// 活动没有明确截止时间（endTime = MinValue）→ 按成交时刻起 RepurchaseCooldownDays 天内不再推。
+    /// </summary>
+    private void MarkRepurchasePurchased(DateTime offerEndTime)
+    {
+        if (offerEndTime == DateTime.MinValue)
+            offerEndTime = DateTime.Now.AddDays(RepurchaseCooldownDays);
+
+        PlayerPrefs.SetString(PrefRepurchasePurchasedUntil, offerEndTime.ToString("yyyy-MM-dd HH:mm:ss"));
+        PlayerPrefs.Save();
+         Debug.Log($"[Shop][复购] 礼包已成交 → 入口立即收起，本活动期（至 {offerEndTime:yyyy-MM-dd HH:mm}）不再展示");
+    }
+
+    /// <summary>
+    /// 这笔购买是否算「本次登记的复购礼包成交」：按登记的礼包 ID 比对。
+    /// 复购礼包候选池已排除去广告、只取 type=2，所以不需要像破冰那样额外判断去广告商品。
+    /// </summary>
+    private bool IsRepurchasePackPurchase(ShopDataItem item)
+    {
+        if (item == null) return false;
+        return _settlementGiftItem != null
+            && !string.IsNullOrEmpty(_settlementGiftItem.produceNameId)
+            && _settlementGiftItem.produceNameId == item.produceNameId;
     }
 
     /// <summary>记录破冰礼包本次展示：冷却起点 + 累计次数（本地持久化）。</summary>
@@ -4426,16 +4543,23 @@ public partial class ShopManager : MonoBehaviour
             SaveRepurchaseLastPack(shopDataItem);
         }
 
-        // ★ 破冰 / 复购礼包在活动期间可反复购买：购买后【不加】任何「已购买」锁，
-        //   结算页入口照常保留到活动倒计时结束，玩家可以继续点开再次购买。
-        //
-        // ★ 需求（2026-11-21）：破冰礼包例外 —— 买过之后入口必须立即隐藏，本活动期也不再出现
+        // ★ 需求（2026-11-21）：破冰礼包 —— 买过之后入口必须立即隐藏，本活动期也不再出现
         //   （破冰是「首购引导」型礼包，卖的是去广告周卡，重复推没有意义）。
-        //   复购礼包仍保持「活动期内可反复购买」，不受影响。
+        //
+        // ★ 需求（2026-12-07）：复购礼包 —— 活动期间<b>也只能购买一次</b>，成交后入口立即消失，
+        //   本活动期不再重新登记 / 不再弹窗（口径与破冰对齐，取代原「活动期内可反复购买」）。
+        //
+        //   注意：两个分支都必须在 ClearSettlementGift 之前取截止时间与礼包 ID，
+        //   因为 Clear 会把 _settlementGiftItem / _settlementGiftEndTime 一起清空。
         if (CurrentSettlementGift == SettlementGiftKind.BreakIce && IsBreakIcePackPurchase(shopDataItem))
         {
             MarkBreakIcePurchased(GetSettlementGiftEndTime());
             ClearSettlementGift("破冰礼包已购买，入口立即收起");
+        }
+        else if (CurrentSettlementGift == SettlementGiftKind.Repurchase && IsRepurchasePackPurchase(shopDataItem))
+        {
+            MarkRepurchasePurchased(GetSettlementGiftEndTime());
+            ClearSettlementGift("复购礼包已购买，入口立即收起");
         }
 
         ShopLimitData limit = GetOrCreateLimitData(shopDataItem);
@@ -4518,10 +4642,9 @@ public partial class ShopManager : MonoBehaviour
 
         limit.buyCount++;
 
-        // ★ 特惠礼包 A/B 在活动期内购买后，必须保留「本期结束时间」：
-        //   它是 EnsureSpecialOfferLimitResetIfHolidayEnded 判断「本期已初始化」的唯一依据，
-        //   一旦清成 MinValue，下一次推荐位刷新就会把刚买完的 buyCount 清零 → 限购失效、能连续买。
-        //   非活动期（周一到周五推送的那两次）仍走通用逻辑清空，这样周末活动期会正常重新计数。
+        // ★ 特惠礼包 A/B 在活动期内购买后，保留「本期结束时间」（限时标签 / 复购候选排除 / 冷却系数要用）。
+        // ★ 需求（2026-12-06）：这两个礼包已改为**永久限购**，售罄靠 buyCount 累积（见 GetEffectiveLimited），
+        //   不再依赖「本期结束时间」做重置判断；这里清不清 limitEndTime 都不会让它们复活。
         if (IsSpecialOfferPack(shopDataItem) && IsHolidayOrWeekend())
         {
             limit.isActivityPack = true;

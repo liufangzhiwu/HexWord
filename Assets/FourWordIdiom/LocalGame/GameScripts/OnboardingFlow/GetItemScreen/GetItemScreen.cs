@@ -48,6 +48,9 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
 
     /// <summary>本次弹窗内的购买数量</summary>
     private int _buyCount = 1;
+    /// <summary>进入弹窗时初始化得到的数量（默认数量）。用于「金币不足」是否标红：
+    /// 默认 1 → 即使总价 &gt; 金币也保持白色；默认 &gt; 1 且总价 &gt; 金币才标红。</summary>
+    private int _initBuyCount = 1;
     /// <summary>本次是否展示数量 UI（火箭恒为 true；灯泡看金币 &gt; 2P）</summary>
     private bool _showBuyCount;
     /// <summary>本次打开时道具折扣是否生效（生效：数量回 1、首件折后价、加购原价）</summary>
@@ -516,6 +519,7 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
         _showBuyCount = false;
         _discountActive = false;
         _buyCount = UserData.ToolBuyCountDefault;
+        _initBuyCount = UserData.ToolBuyCountDefault;
 
         if (limitRewordType != LimitRewordType.Tipstool && limitRewordType != LimitRewordType.AutoComplete)
         {
@@ -566,6 +570,7 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
         // ★ 折扣生效：数量回到 1，玩家上次的数量设置本次不生效（也不覆盖记忆）
         if (_discountActive)
         {
+            _initBuyCount = 1;
             SetBuyCount(1, false);
             LogGetItem($"购买数量：折扣生效，数量=1（首件 {_firstUnitPrice} / 原价 {_unitPrice}）");
             return;
@@ -582,6 +587,7 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
         }
         count = Mathf.Clamp(count, 1, UserData.ToolBuyCountMax);
 
+        _initBuyCount = count;
         SetBuyCount(count, false);
         LogGetItem($"购买数量：记忆={saved}, 金币={userData.Gold}, P={_unitPrice}, 实际={count}");
     }
@@ -615,7 +621,10 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
         _goldCostText.text = total.ToString();
 
         int gold = GameDataManager.Instance != null ? GameDataManager.Instance.UserData.Gold : 0;
-        bool notEnough = _showBuyCount && total > gold;
+        // ★ 标红条件（20261205 调整）：
+        //   - 进入时默认数量 > 1 且总价 > 金币 → 红；
+        //   - 默认数量 = 1 时不标红；但玩家点「+」把数量加到超过默认值后再超金币 → 红。
+        bool notEnough = _showBuyCount && (_initBuyCount > 1 || _buyCount > _initBuyCount) && total > gold;
         _goldCostText.color = notEnough ? notEnoughGoldColor : _goldCostNormalColor;
     }
 
