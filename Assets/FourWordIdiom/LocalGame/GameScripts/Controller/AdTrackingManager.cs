@@ -1077,6 +1077,11 @@ public class AdTrackingManager : MonoBehaviour
         user.adTrackingEnabled = granted ? "1" : "0";
         if (GameDataManager.Instance != null) GameDataManager.Instance.CommitGameData();
 
+        // ★ 授权结果回来后立刻刷新广告模块的 OAID 缓存：
+        //   oaid.txt 是 ArkTS 侧在授权回调之后才写的，Ads_harmony 的 _uniqueId 在 SDK Init
+        //   时读到的还是空值，不刷新的话后续激励/插屏请求会一直带空 oaid（只能走非个性化）。
+        Game.self?.RefreshOaidCache();
+
         // ---------- 埋点（通用数数方案：系统权限弹窗结果） ----------
         // ★ 只报"我方发起"的授权结果：如果这次系统框不是引导页/设置流程拉起的（外部提前弹了），
         //   报 accept/refuse 会变成"没有 Pop_up 曝光却有结果"的脏漏斗，这里直接跳过。

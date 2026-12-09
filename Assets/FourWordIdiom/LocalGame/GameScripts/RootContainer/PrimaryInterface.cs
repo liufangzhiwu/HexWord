@@ -54,6 +54,17 @@ public class PrimaryInterface : UIWindow
     [SerializeField] private Image fishrankimage;
     [SerializeField] private Text fishrankcount;
     [SerializeField] private GameObject fishLock;   // 捕鱼入口锁图标（WT 预留，未挂则为空）
+
+    /// <summary>
+    /// 竞速「可结算」感叹号角标的底图资源名。
+    /// ★ 目前工程没有专属感叹号素材，先复用灰底 + "!" 文本；
+    ///   美术补 fishexclam.png（建议 51×51，打进 UI_Universal 图集）后改成 "fishexclam" 即可。
+    /// </summary>
+    private const string FishExclamSprite = "fishbtngrey";
+    /// <summary>名次文本的原始字号，用于感叹号放大后还原</summary>
+    private int fishRankCountDefaultFontSize = -1;
+    /// <summary>名次文本原始的「自动适配字号」开关（感叹号要放大，需临时关掉 BestFit）</summary>
+    private bool fishRankCountDefaultBestFit = true;
  
     [Header("UI Butterfly")]
     [SerializeField] private GameObject ButterflyTime;
@@ -495,121 +506,200 @@ public class PrimaryInterface : UIWindow
         // 这里不能被活动时间文本覆盖，否则锁态下会显示成时间串。
         if (!FishBtn.interactable) return;
 
-        if (!FishInfoController.Instance.RoundFishIsOver())
+        // 断网态由 UpdateFishRank 统一渲染（wifi 图标 + 隐藏文本），这里不要反向把文本点亮
+        if (!GameCoreManager.Instance.IsNetworkActive) return;
+
+        // 入口显隐（每天 8:00 开启，次日 0:00 关闭）
+        if (FishInfoController.Instance.IsOpen())
         {
-            fishtimetext.text = time;
-            if (FishInfoController.Instance.IsOpen())
-            {
-                FishBtn.gameObject.SetActive(FishInfoController.Instance.GetOpenFishFunction());
-            }
+            FishBtn.gameObject.SetActive(FishInfoController.Instance.GetOpenFishFunction());
         }
-        else
-        {
-            fishtimetext.text="已结束";
-        }
-        
-        // if (!fishtimetext.transform.parent.gameObject.activeSelf)
-        // {
-        //     fishtimetext.transform.parent.gameObject.SetActive(true);
-        // }
-            
-        //UpdateFishRank();
+
+        // 文本/角标统一由 UpdateFishRank 重算（三态：剩余时间 / a/X / 已完成）
+        UpdateFishRank();
     }
     
     
+    /// <summary>
+    /// 竞速入口角标与状态刷新（需求口径）：
+    ///   1) 未解锁        → 锁态「第X关」，无任何活动状态；
+    ///   2) 断网          → 断网态（wifi 图标 + 图标置灰 + 隐藏文本/角标），点击只提示、不进活动页；
+    ///   3) 本轮已结束未领 → 角标变感叹号，文本「已完成」，提示可进入结算；
+    ///   4) 有排名        → 角标「#N」，与莲心榜同格式；
+    ///   5) 无排名        → 无角标。
+    /// 文本三态（未加入=活动剩余时间 / 进度中=a/X / 完成=已完成）由 GetEntryText() 统一给出。
+    /// </summary>
     private void UpdateFishRank()
     {
-        // 如果按钮未解锁，强制隐藏所有附属状态！
+        // ---------- 1) 未解锁：锁态 ----------
         if (!FishBtn.interactable)
         {
             fishtimetext.gameObject.SetActive(true);
             fishtimetext.text = $"第{AppGameSettings.UnlockRequirements.FishOpenLevel}关";
-
-            if (fishtimetext.transform.parent != null)
-            {
-                Image bg = fishtimetext.transform.parent.GetComponent<Image>();
-                if (bg != null) bg.enabled = true;
-            }
-            fishrankimage.gameObject.SetActive(false);
+            SetFishTimeBg(true);
+            HideFishRankBadge();
             FishClaim.gameObject.SetActive(false);
             fishwifiimage.gameObject.SetActive(false);
             return;
         }
-        if (GameCoreManager.Instance.IsNetworkActive)
-        {
-            fishwifiimage.gameObject.SetActive(false);
-            if (GameDataManager.Instance.FishUserSave.rank > 0&& !string.IsNullOrEmpty(GameDataManager.Instance.FishUserSave.roundstarttime))
-            {
-                int rank = GameDataManager.Instance.FishUserSave.rank;
-                switch (rank)
-                {
-                    case 1:
-                        fishrankimage.sprite = LoadCommonIcon("fishbtnred");
-                        break;
-                    case 2:
-                        fishrankimage.sprite = LoadCommonIcon("fishbtnblue");
-                        break;
-                    case 3:
-                        fishrankimage.sprite = LoadCommonIcon("fishbtngreen");
-                        break;
-                    case 4:
-                    case 5:
-                        fishrankimage.sprite = LoadCommonIcon("fishbtngrey");
-                        break;
-                }
 
-                if (!FishInfoController.Instance.RoundFishIsOver())
-                {
-                    fishtimetext.transform.parent.gameObject.SetActive(true);
-                    fishrankimage.gameObject.SetActive(true);
-                    fishrankcount.text = rank.ToString();
-                    fishtimetext.gameObject.SetActive(true);
-                    if (fishtimetext.transform.parent != null)
-                    {
-                        Image bg = fishtimetext.transform.parent.GetComponent<Image>();
-                        if (bg != null) bg.enabled = true;
-                    }
-                }
-                else
-                {
-                    FishClaim.gameObject.SetActive(true);
-                    //fishtimetext.transform.parent.gameObject.SetActive(false);
-                    fishtimetext.text = "已结束";
-                    fishrankimage.gameObject.SetActive(false);
-                    fishtimetext.gameObject.SetActive(false);
-                    if (fishtimetext.transform.parent != null)
-                    {
-                        Image bg = fishtimetext.transform.parent.GetComponent<Image>();
-                        if (bg != null) bg.enabled = false;
-                    }
-                }
-            }
-            else
-            {
-                fishtimetext.transform.parent.gameObject.SetActive(true);
-                fishtimetext.gameObject.SetActive(true);
-                if (fishtimetext.transform.parent != null)
-                {
-                    Image bg = fishtimetext.transform.parent.GetComponent<Image>();
-                    if (bg != null) bg.enabled = true;
-                }
-                fishrankimage.gameObject.SetActive(false);
-                FishClaim.gameObject.SetActive(false);
-            }
+        var save = GameDataManager.Instance.FishUserSave;
+        // 「有排名」的判定：本轮已开始（roundstarttime 非空）且算出过名次
+        bool hasRank = save.rank > 0 && !string.IsNullOrEmpty(save.roundstarttime);
+
+        // ---------- 2) 断网：断网态 ----------
+        if (!GameCoreManager.Instance.IsNetworkActive)
+        {
+            fishwifiimage.gameObject.SetActive(true);
+            HideFishRankBadge();
+            FishClaim.gameObject.SetActive(false);
+            // 文本隐藏，避免和 wifi 图标叠在一起
+            fishtimetext.gameObject.SetActive(false);
+            SetFishTimeBg(false);
+            SetFishIconDimmed(true);
+            return;
+        }
+
+        fishwifiimage.gameObject.SetActive(false);
+        SetFishIconDimmed(false);
+        FishClaim.gameObject.SetActive(false);
+
+        // 活动时间窗兜底：每天 8:00 开、次日 0:00 关。
+        // 挂机跨 0 点时入口要能自动收起（倒计时协程会先 break，之后没人再刷显隐）。
+        FishInfoController.Instance.EnsureFishTimeWindow();
+        FishBtn.gameObject.SetActive(FishInfoController.Instance.GetOpenFishFunction());
+
+        // ---------- 3) 角标：感叹号 / #N / 无 ----------
+        if (hasRank && FishInfoController.Instance.RoundFishIsOver() && !save.iscliam)
+        {
+            ShowFishExclamBadge();
+        }
+        else if (hasRank)
+        {
+            ApplyFishRankBadge(save.rank);
         }
         else
         {
-            fishtimetext.transform.parent.gameObject.SetActive(true);
-            fishtimetext.gameObject.SetActive(true);
-            if (fishtimetext.transform.parent != null)
-            {
-                Image bg = fishtimetext.transform.parent.GetComponent<Image>();
-                if (bg != null) bg.enabled = true;
-            }
-            fishrankimage.gameObject.SetActive(false);
-            fishwifiimage.gameObject.SetActive(true);
-            FishClaim.gameObject.SetActive(false);
+            HideFishRankBadge();
         }
+
+        // ---------- 4) 文本三态：未加入=剩余时间 / 进度中=a/X / 完成=已完成 ----------
+        ApplyFishEntryText();
+    }
+
+    /// <summary>
+    /// 主页入口文本三态（与结算页入口同一口径，由 FishInfoController.GetEntryText() 统一给出）：
+    ///   1) 未加入本轮竞速 → 活动限时剩余时间（每天 8:00 开、次日 0:00 关）；
+    ///   2) 进度中        → 词量目标进度「a/X」（X 为本轮目标词数，a 为当前答词进度）；
+    ///   3) 本轮完成      → 「已完成」。空串则隐藏文本。
+    /// </summary>
+    private void ApplyFishEntryText()
+    {
+        if (fishtimetext == null) return;
+
+        string text = FishInfoController.Instance.GetEntryText();
+        if (string.IsNullOrEmpty(text))
+        {
+            fishtimetext.gameObject.SetActive(false);
+            SetFishTimeBg(false);
+            return;
+        }
+
+        if (fishtimetext.transform.parent != null)
+            fishtimetext.transform.parent.gameObject.SetActive(true);
+
+        fishtimetext.gameObject.SetActive(true);
+        fishtimetext.text = text;
+        SetFishTimeBg(true);
+    }
+
+    /// <summary>倒计时底图显隐（统一处理，避免各处重复取 Image）</summary>
+    private void SetFishTimeBg(bool enabled)
+    {
+        if (fishtimetext == null || fishtimetext.transform.parent == null) return;
+        Image bg = fishtimetext.transform.parent.GetComponent<Image>();
+        if (bg != null) bg.enabled = enabled;
+    }
+
+    /// <summary>入口鱼图标置灰（断网 / 未解锁态用）</summary>
+    private void SetFishIconDimmed(bool dimmed)
+    {
+        if (FishBtn == null || FishBtn.transform.childCount == 0) return;
+        Image fish = FishBtn.transform.GetChild(0).GetComponent<Image>();
+        if (fish != null) fish.color = dimmed ? new Color(1, 1, 1, 0.5f) : Color.white;
+    }
+
+    /// <summary>隐藏排名角标并清空文本，防止节点复用时残留上一次的 "#3"</summary>
+    private void HideFishRankBadge()
+    {
+        if (fishrankimage != null) fishrankimage.gameObject.SetActive(false);
+        if (fishrankcount != null)
+        {
+            fishrankcount.text = "";
+            RestoreFishRankCountFontSize();
+        }
+    }
+
+    /// <summary>名次角标：底色按名次，文本统一「#N」（与莲心榜一致）</summary>
+    private void ApplyFishRankBadge(int rank)
+    {
+        if (fishrankimage == null || fishrankcount == null) return;
+
+        switch (rank)
+        {
+            case 1:
+                fishrankimage.sprite = LoadCommonIcon("fishbtnred");
+                break;
+            case 2:
+                fishrankimage.sprite = LoadCommonIcon("fishbtnblue");
+                break;
+            case 3:
+                fishrankimage.sprite = LoadCommonIcon("fishbtngreen");
+                break;
+            default:
+                // ★ 兜底：rank>5 等异常值也走灰底，避免残留上一轮的红/蓝/绿
+                fishrankimage.sprite = LoadCommonIcon("fishbtngrey");
+                break;
+        }
+
+        RestoreFishRankCountFontSize();
+        fishrankimage.gameObject.SetActive(true);
+        fishrankcount.text = "#" + rank;
+    }
+
+    /// <summary>
+    /// 感叹号角标：本轮名次已定、可以进结算。
+    /// ★ 底图说明：工程里暂无专属感叹号素材（fishIcons 只有 red/blue/green/grey）。
+    ///   美术补 fishexclam.png 后，把 FishExclamSprite 改成 "fishexclam" 即可，无需改其他逻辑。
+    /// </summary>
+    private void ShowFishExclamBadge()
+    {
+        if (fishrankimage == null || fishrankcount == null) return;
+
+        fishrankimage.sprite = LoadCommonIcon(FishExclamSprite);
+        fishrankimage.gameObject.SetActive(true);
+
+        // prefab 里名次文本开了 BestFit，fontSize 会被忽略；感叹号要放大需先关掉
+        if (fishRankCountDefaultFontSize < 0)
+        {
+            fishRankCountDefaultFontSize = fishrankcount.fontSize;
+            fishRankCountDefaultBestFit = fishrankcount.resizeTextForBestFit;
+        }
+        fishrankcount.resizeTextForBestFit = false;
+        fishrankcount.fontSize = Mathf.RoundToInt(fishRankCountDefaultFontSize * 1.25f);
+        fishrankcount.text = "!";
+    }
+
+    private void RestoreFishRankCountFontSize()
+    {
+        if (fishrankcount == null) return;
+        if (fishRankCountDefaultFontSize < 0)
+        {
+            fishRankCountDefaultFontSize = fishrankcount.fontSize;
+            fishRankCountDefaultBestFit = fishrankcount.resizeTextForBestFit;
+        }
+        fishrankcount.resizeTextForBestFit = fishRankCountDefaultBestFit;
+        fishrankcount.fontSize = fishRankCountDefaultFontSize;
     }
 
 
@@ -740,6 +830,10 @@ public class PrimaryInterface : UIWindow
         if (fish != null) fish.color = Color.white;
         // 活动未开（入口已隐藏）时不再跑排名刷新协程，避免空转
         if (!isVisible) return;
+
+        // ★ 进入主页刷新一次活动进度（间隔不足 30s 时只累计、不推进）
+        FishInfoController.Instance.RefreshRaceProgress(FishInfoController.RaceRefreshReason.EnterHome, 0);
+
         StartCoroutine(UpdateFishRankUI());
     }
 

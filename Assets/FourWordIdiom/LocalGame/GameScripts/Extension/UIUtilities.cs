@@ -112,8 +112,21 @@ public static class UIUtilities
         return 0f;
     }
     
-    public static string GetDateDayStyle(TimeSpan timeSpan)
+    /// <summary>
+    /// 给「固定字号的 Text」打开 BestFit 自适应（配置/多语言文案长度不定时的兜底）。
+    /// 基准字号只在第一次设置时取一次，避免界面反复开关把 max/min 越压越小。
+    /// </summary>
+    public static void EnableBestFit(Text text)
     {
+        if (text == null || text.resizeTextForBestFit) return;
+
+        int baseSize = text.fontSize > 0 ? text.fontSize : 40;
+        text.resizeTextMaxSize = baseSize;
+        text.resizeTextMinSize = Mathf.Max(16, baseSize / 2);
+        text.resizeTextForBestFit = true;
+    }
+
+    public static string GetDateDayStyle(TimeSpan timeSpan)    {
         int days = (int)timeSpan.TotalDays;
         int hour = timeSpan.Hours;
 
