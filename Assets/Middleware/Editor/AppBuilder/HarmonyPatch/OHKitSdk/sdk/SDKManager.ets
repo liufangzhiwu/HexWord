@@ -261,22 +261,52 @@ export class SDKManager {
     });
   }
 
+  /**
+   * 广告请求前补 OAID 的兜底（Unity 传来的 oaid 可能是空串）。
+   *
+   * 背景：Unity 侧 Ads_harmony._uniqueId 只在 SDK Init 时读一次 oaid.txt，
+   * 而那一刻本文件的 SendOAID 还没把 OAID 写进文件（要等授权回调之后），
+   * 所以全屏广告（激励/插屏）请求会一路带着空 oaid 到 AdsKit，只能走非个性化出价。
+   *
+   * 取值顺序：SendOAID 缓存 → 向系统取一次。
+   * 全程不抛异常：取不到就返回空串，AdsKit 允许无 OAID 请求。
+   *
+   * 注意：这里刻意不收 AdRequestParams/Advertisement 的 oaid 当入参 ——
+   * 当前 SDK 的 @ohos.advertising.d.ts 里 AdRequestParams 并没有声明 oaid，
+   * 把该字段作为表达式传参会触发编译错误（Type 'number'/'Object' is not assignable
+   * to type 'string'）。赋值不受影响，读值统一走这里。
+   */
+  private static async resolveOaid(): Promise<string> {
+    // ① SendOAID 缓存（授权成功后由 getOAID 写入，形如 xxxxxxxx-xxxx-...）
+    const cached: string = SendOAID.oaid;
+    if (cached != null && cached.indexOf('-') > 0 &&
+        cached !== '00000000-0000-0000-0000-000000000000') {
+      return cached;
+    }
+
+    // ② 缓存无效（还没取过 / 取失败写了错误文案），向系统再取一次
+    try {
+      const oaid: string = await identifier.getOAID();
+      if (oaid != null && oaid !== '00000000-0000-0000-0000-000000000000') {
+        SendOAID.oaid = oaid;   // 回写缓存，同一会话内后续请求不再调系统接口
+        hilog.info(0x0000, 'SDKKit', 'resolveOaid: 已补 OAID');
+        return oaid;
+      }
+      hilog.warn(0x0000, 'SDKKit', 'resolveOaid: OAID 为空或全零，按非个性化请求');
+    } catch (error) {
+      const e = error as BusinessError;
+      hilog.warn(0x0000, 'SDKKit', `resolveOaid 失败: ${e.code}, ${e.message}`);
+    }
+
+    return '';
+  }
+
   static async AdsLoad(adParamJson: string, adOptionsJson: string): Promise<Array<string>> {
     let adParam: advertising.AdRequestParams = JSON.parse(adParamJson) as advertising.AdRequestParams;
     let adOptions: advertising.AdOptions = json.parse(adOptionsJson) as advertising.AdOptions;
 
-   /* try {
-      const oaid = await identifier.getOAID();
-      if (oaid && oaid !== '00000000-0000-0000-0000-000000000000') {
-        adParam.oaid = oaid;
-        hilog.info(0x0000, 'SDKKit', `Succeeded in getting adsIdentifierInfo by promise: ${oaid}`);
-      } else {
-        hilog.warn(0x0000, 'SDKKit', 'OAID is empty or all zero, ad may fail to load');
-      }
-    } catch (error) {
-      let e = error as BusinessError;
-      hilog.error(0x0000, 'SDKKit', `Failed to get adsIdentifierInfo: ${e.code}, ${e.message}`);
-    }*/
+    // ★ 请求前补 OAID（Unity 侧可能传空串）
+    adParam.oaid = await SDKManager.resolveOaid();
 
     return new Promise((resolve) => {
       SDKHandler.getInstance().handleAdsLoad(adParam, adOptions, globalThis.AbilityContext).then((data: string) => {
@@ -398,20 +428,13 @@ export class SDKManager {
     let adParams: advertising.AdRequestParams[] = JSON.parse(adParamsJson) as advertising.AdRequestParams[];
     let adOptions: advertising.AdOptions = json.parse(adOptionsJson) as advertising.AdOptions;
 
-   /* try {
-      const oaid = await identifier.getOAID();
-      if (oaid && oaid !== '00000000-0000-0000-0000-000000000000') {
-        for (let i = 0; i < adParams.length; i++) {
-          adParams[i].oaid = oaid;
-        }
-        hilog.info(0x0000, 'SDKKit', `Succeeded in getting adsIdentifierInfo by promise: ${oaid}`);
-      } else {
-        hilog.warn(0x0000, 'SDKKit', 'OAID is empty or all zero, multi-slots ad may fail to load');
+    // ★ 请求前补 OAID（Unity 侧可能传空串）：整批广告位共用一次取值结果
+    const resolvedOaid: string = await SDKManager.resolveOaid();
+    if (resolvedOaid.length > 0) {
+      for (let i = 0; i < adParams.length; i++) {
+        adParams[i].oaid = resolvedOaid;
       }
-    } catch (error) {
-      let e = error as BusinessError;
-      hilog.error(0x0000, 'SDKKit', `Failed to get adsIdentifierInfo: ${e.code}, ${e.message}`);
-    }*/
+    }
 
     return new Promise((resolve) => {
       SDKHandler.getInstance().handleMultiSlotsAdLoad(adParams, adOptions, globalThis.AbilityContext as common.UIAbilityContext).then((data: string) => {
@@ -429,18 +452,8 @@ export class SDKManager {
     let ad: advertising.Advertisement = JSON.parse(advertisementJson) as advertising.Advertisement;
     let displayOptions: advertising.AdDisplayOptions = json.parse(adDisplayOptionsJson) as advertising.AdDisplayOptions;
 
-   /* try {
-      const oaid = await identifier.getOAID();
-      if (oaid && oaid !== '00000000-0000-0000-0000-000000000000') {
-        ad.oaid = oaid;
-        hilog.info(0x0000, 'SDKKit', `Succeeded in getting adsIdentifierInfo by promise: ${oaid}`);
-      } else {
-        hilog.warn(0x0000, 'SDKKit', 'OAID is empty or all zero, ad may fail to show');
-      }
-    } catch (error) {
-      let e = error as BusinessError;
-      hilog.error(0x0000, 'SDKKit', `Failed to get adsIdentifierInfo: ${e.code}, ${e.message}`);
-    }*/
+    // ★ 展示前再补一次 OAID：加载与展示之间可能刚完成授权，缓存里已有有效值
+    ad.oaid = await SDKManager.resolveOaid();
 
     return new Promise((resolve) => {
       SDKHandler.getInstance().handleAdsShow(ad, displayOptions, globalThis.AbilityContext as common.UIAbilityContext).then((data: string) => {

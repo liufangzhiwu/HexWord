@@ -479,11 +479,49 @@ namespace Middleware
         public string GetOAID()
         {
 #if UNITY_OPENHARMONY
-            var filePath = Path.Combine(Application.persistentDataPath, "files", "oaid.txt");
-            if (!File.Exists(filePath)) return null;
-            return File.ReadAllText(filePath).Trim();
+            // ★ 兼容两种落盘布局，避免"文件明明写了却读不到"导致广告请求带空 oaid：
+            //   新包：{persistentDataPath}/files/oaid.txt（SendOAID.sendToFile 写 filesDir/files）
+            //   旧包：{persistentDataPath}/oaid.txt（早期直接把 filesDir 当目标目录）
+            var root = Application.persistentDataPath;
+            var candidates = new[]
+            {
+                Path.Combine(root, "files", "oaid.txt"),
+                Path.Combine(root, "oaid.txt"),
+            };
+
+            foreach (var filePath in candidates)
+            {
+                try
+                {
+                    if (!File.Exists(filePath)) continue;
+
+                    var value = File.ReadAllText(filePath).Trim();
+                    if (value.Length > 0) return value;
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning($"[OAID] 读取 {filePath} 失败：{e.Message}");
+                }
+            }
+
+            return null;
 #else
             return SystemInfo.deviceUniqueIdentifier;
+#endif
+        }
+
+        /// <summary>
+        /// 广告追踪授权状态变化后，通知广告模块丢弃 OAID 缓存、下次请求重新读盘。
+        /// 背景：Ads_harmony._uniqueId 只在 SDK Init 时取过一次，而那一刻 oaid.txt 还没被
+        /// ArkTS 侧写出来（授权回调之后才写），不刷新的话全屏广告请求会一直带空 oaid。
+        /// </summary>
+        public void RefreshOaidCache()
+        {
+#if UNITY_OPENHARMONY
+            if (Ads is Ads_harmony harmonyAds)
+            {
+                harmonyAds.RefreshOaid();
+            }
 #endif
         }
         

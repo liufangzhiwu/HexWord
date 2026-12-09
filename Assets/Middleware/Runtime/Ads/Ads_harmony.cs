@@ -313,6 +313,41 @@ namespace Middleware
             return true;
         }
 
+        /// <summary>
+        /// 取本次请求可用的 OAID：缓存为空时重新读一次 oaid.txt。
+        ///
+        /// 为什么不能只用 _uniqueId：它在 SDK Init 时取过一次，而那一刻 ArkTS 侧的
+        /// SendOAID 还没把 OAID 写进文件（要等授权回调之后），所以首启必然是 null，
+        /// 之后又从不刷新 → 全屏广告（激励/插屏）请求的 oaid 一直是空串，
+        /// AdsKit 只能当非个性化流量出价。
+        /// </summary>
+        private string GetOaidForRequest()
+        {
+            if (string.IsNullOrEmpty(_uniqueId) && Game.self != null)
+            {
+                var latest = Game.self.GetOAID();
+                if (!string.IsNullOrEmpty(latest))
+                {
+                    _uniqueId = latest;
+                    Debug.Log("[AD] OAID 已就绪（按需补读 oaid.txt）");
+                }
+            }
+
+            return _uniqueId ?? string.Empty;
+        }
+
+        /// <summary>
+        /// 授权状态变化后由 Game.RefreshOaidCache() 调用：强制重新读盘。
+        /// 与 GetOaidForRequest 的区别是不判空 —— 拒授权时也要把旧值清掉，
+        /// 避免玩家在系统设置里关掉「广告关联」后仍然带着旧 OAID 出价。
+        /// </summary>
+        public void RefreshOaid()
+        {
+            var latest = Game.self != null ? Game.self.GetOAID() : null;
+            _uniqueId = string.IsNullOrEmpty(latest) ? null : latest;
+            Debug.Log($"[AD] OAID 缓存已刷新：{(string.IsNullOrEmpty(_uniqueId) ? "<空>" : "已就绪")}");
+        }
+
         private void DoPreload(AdPreloadInfo info)
         {
             info.isLoading = true;
@@ -334,18 +369,22 @@ namespace Middleware
                 adHeight = 1280;
             }
 
+            var requestOaid = GetOaidForRequest();
+
             var adRequestParams = new AdRequestParams()
             {
                 adType = (int)info.adType,
                 adId = info.adId,
-                oaid = _uniqueId,
+                oaid = requestOaid,
                 isPreload = true,
                 adWidth = adWidth,
                 adHeight = adHeight
             };
             var adOptions = new AdOptions();
 
-            Debug.Log($"[AD] 发起预加载 {info.adId}，尺寸={adWidth}x{adHeight}，队列长度={_submitQueue.Count}，当前池={GetPoolCount(info)}/{maxpool}");
+            Debug.Log($"[AD] 发起预加载 {info.adId}，尺寸={adWidth}x{adHeight}，" +
+                      $"oaid={(string.IsNullOrEmpty(requestOaid) ? "<空>" : "已就绪")}，" +
+                      $"队列长度={_submitQueue.Count}，当前池={GetPoolCount(info)}/{maxpool}");
             OHSDKKitManager.Instance.LoadAds(adRequestParams, adOptions);
         }
 
@@ -653,17 +692,16 @@ namespace Middleware
 
             // 注：横幅不再等广告追踪授权。未授权时 oaid 为空串，AdsKit 仍可请求（非个性化），
             //     之前"等授权再拉横幅"会让没弹过追踪框的用户整局看不到横幅。
-            // 授权通过后 OAID 才会写进 oaid.txt，这里每次都取最新的，
+            // 授权通过后 OAID 才会写进 oaid.txt，这里每次都按需补读，
             // 保证"先拒绝 → 后来在设置里开启"之后横幅能带上 OAID 出价
-            string latestOaid = Game.self != null ? Game.self.GetOAID() : null;
-            if (!string.IsNullOrEmpty(latestOaid)) _uniqueId = latestOaid;
-           
+            var bannerOaid = GetOaidForRequest();
+
             var adRequestParams = new AdRequestParams()
             {
                 // 必须传鸿蒙原生横幅类型 8（不是 C# 内部 AdType.Banner=3）
                 adType = HARMONY_AD_TYPE_BANNER,
                 adId = BANNER_AD_ID,
-                oaid = _uniqueId ?? string.Empty,
+                oaid = bannerOaid,
                 adWidth = BANNER_WIDTH_VP,
                 adHeight = BANNER_HEIGHT_VP
             };
@@ -891,7 +929,7 @@ namespace Middleware
         private void HandleManualCloseNoReward()
         {
             Debug.Log("[AD] 玩家手动关闭激励视频且未获得奖励，回调 false");
-            //CallbackAd(false);
+            CallbackAd(false);
         }
 
         private void OnLoadAdsTrigger(SignalBase signal)
