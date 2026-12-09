@@ -529,6 +529,7 @@ public class AdRuleManager : MonoBehaviour
         if (ShopManager.shopManager != null && ShopManager.shopManager.IsSettlementGiftBlockingInterstitial)
         {
             Debug.Log("[AdRule] 插屏让位：结算页礼包弹窗（破冰/复购）正在展示");
+            AdsFailReason.SetInterstitial("插屏让位：结算页礼包弹窗（破冰/复购）正在展示，本次不发广告");
             onComplete?.Invoke(false);
             return;
         }
@@ -537,6 +538,9 @@ public class AdRuleManager : MonoBehaviour
         if (!CanShowInterstitial())
         {
             Debug.Log($"[AdRule] 插屏拦截掉了 (当前分层配置 InterAdsSwitch={InterAdsSwitch})");
+            // 具体是哪条规则拦的，见上一行 [AdRule] 被拦截(xx) 日志；这里把结论带进统一失败原因，
+            // 让业务侧「调用广告插屏 False」那一行也能一眼看出是规则拦截、不是广告层没填充
+            AdsFailReason.SetInterstitial("被广告规则拦截（具体规则见同一次调用的 [AdRule] 被拦截(xx) 日志）");
             onComplete?.Invoke(false);
             // 礼包可能正在等这次插屏：插屏播不了，礼包立刻补弹，别让玩家白等
             if (ShopManager.shopManager != null)

@@ -741,6 +741,61 @@ public partial class ChessPlayArea
     }
 
     /// <summary>
+    /// 取「禅意分牌」这颗棋子的飞入落点（世界坐标）。
+    /// ★ 美术在 Zentable 下摆了一个 1×1 的空节点 floatpoint 专门做落点，
+    ///   它才是分数牌的视觉中心；而 _zenScoreText 是 Text，锚点/对齐方式一变
+    ///   它的 transform.position 就会偏到左边或上下不对齐的边缘。
+    ///   所以这里优先用 floatpoint 的矩形中心，找不到才退回分数文本。
+    /// </summary>
+    private Transform GetZenScoreFlyAnchor()
+    {
+        if (_zenScoreFlyAnchor != null) return _zenScoreFlyAnchor;
+
+        Transform root = zentable != null
+            ? zentable.transform
+            : (_zenScoreText != null ? _zenScoreText.transform.parent : null);
+
+        Transform anchor = root != null ? root.Find("floatpoint") : null;
+        if (anchor == null && _zenScoreText != null && _zenScoreText.transform.parent != null)
+            anchor = _zenScoreText.transform.parent.Find("floatpoint");
+
+        _zenScoreFlyAnchor = anchor;
+        return _zenScoreFlyAnchor;
+    }
+
+    /// <summary>
+    /// 取 RectTransform 真实矩形的中心点世界坐标。
+    /// ★ 不能直接用 transform.position：它对应的是 pivot 点，
+    ///   只有 pivot=(0.5,0.5) 时才等于中心；换布局后 pivot 一改就会偏。
+    /// </summary>
+    private static Vector3 GetRectCenterWorld(RectTransform rt)
+    {
+        if (rt == null) return Vector3.zero;
+        Rect r = rt.rect;
+        return rt.TransformPoint(new Vector3(
+            (0.5f - rt.pivot.x) * r.width,
+            (0.5f - rt.pivot.y) * r.height,
+            0f));
+    }
+
+    /// <summary>
+    /// 剩余时间兑换禅意分：粒子的最终落点（世界坐标）。
+    /// 优先 floatpoint 中心，兜底分数文本中心。
+    /// </summary>
+    private Vector3 GetZenScoreFlyTargetPosition()
+    {
+        Transform anchor = GetZenScoreFlyAnchor();
+        if (anchor is RectTransform rt) return GetRectCenterWorld(rt);
+        if (anchor != null) return anchor.position;
+
+        if (_zenScoreText != null)
+            return GetRectCenterWorld(_zenScoreText.rectTransform);
+
+        Debug.LogWarning("[时间兑换禅意分] 未找到 floatpoint / 分数文本，飞分终点退化为屏幕中心");
+        return Vector3.zero;
+    }
+
+    /// <summary>
     /// 剩余时间兑换禅意分表现流水线 
     /// (滚动清空时间 -> 复刻 FlyToZenScore 的轨迹 -> 调用 UpdateZenScoreUI 结算)
     /// </summary>
@@ -749,7 +804,8 @@ public partial class ChessPlayArea
         if (bonusScore <= 0) yield break;
 
         Vector3 startPos = _timerText != null ? _timerText.transform.position : Vector3.zero;
-        Vector3 endPos = _zenScoreText.transform.position;
+        // ★ 落点改为 Zentable/floatpoint 的矩形中心（分数牌视觉中心），不是分数文本的 pivot
+        Vector3 endPos = GetZenScoreFlyTargetPosition();
 
         Transform timeUIRoot = _timerText != null ? _timerText.transform.parent : null;
         Color originalBgColor = Color.white;

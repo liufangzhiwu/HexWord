@@ -902,7 +902,25 @@ public class ChessDynamicHardManager : MonoBehaviour
         if (!IsOpenDynamicHard()) return change;
 
         if (!GameDataManager.Instance.ChessDynamicHardSave.IsEnergy) return change;
-        
+
+        // ★ 老用户升级口径（2026-12-08 策划）：
+        //   · 关卡进度 > 100：变体包已无内容（AbilityPackRouter.VariantEndLevel = 100），
+        //     按 cypz_levelDifficultyChange 正常生效动态难度；
+        //   · 关卡进度 1~100：难度由「能力分层变体包」负责（E∈[12,18]→高手、E>18→大师、其余→标准），
+        //     动态难度**不再介入**，否则同一个号会同时吃到「高手包（初始字更少）+ 动态难度再减 N 字」的双重加难。
+        //   · 注意：90~100 关的 E 值仍会在结算时正常累积（AdjustEnergyValue 不受此处影响），
+        //     只是不改字；到 101 关直接按已积累的 E 生效，不会出现"过 100 关从 0 开始"的断层。
+        if (level <= AbilityPackRouter.VariantEndLevel)
+        {
+            int layer = GameDataManager.Instance != null && GameDataManager.Instance.UserData != null
+                ? GameDataManager.Instance.UserData.abilityLayer
+                : 0;
+            Debug.Log($"<color=#00FFFF>[动态难度-区间跳过]</color> 关卡 <b>{level}</b> ≤ 变体包上限 " +
+                      $"<b>{AbilityPackRouter.VariantEndLevel}</b>，难度交给能力分层（当前分层 {layer} " +
+                      $"{AbilityTierManager.LayerName(layer)}），动态难度不改字（E值 {GameDataManager.Instance.ChessDynamicHardSave.EnergyValue:F2} 仅记录）");
+            return change;
+        }
+
         float playerEValue = GameDataManager.Instance.ChessDynamicHardSave.EnergyValue;
         Debug.Log($"<color=#00FFFF>[动态难度-开局判定]</color> 正在进入关卡 <b>{level}</b> | 玩家当前E值: <color=#FFD700>{playerEValue}</color>");
         LevelDifficultyData levelDiff = GetLevelDifficultyDataByEValue(playerEValue, level);

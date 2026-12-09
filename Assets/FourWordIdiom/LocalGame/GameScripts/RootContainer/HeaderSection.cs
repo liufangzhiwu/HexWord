@@ -184,32 +184,51 @@ public class HeaderSection : UIWindow
         EventDispatcher.instance.OnHighlightHeaderUI += HighlightEnergy;
         EventDispatcher.instance.OnHighlightGoldAndEnergy += HighlightGoldAndEnergy;
         
+        ApplyLayoutByPanels();
+
+        if (_levelPuzzleCoroutine != null)
+        {
+            StopCoroutine(_levelPuzzleCoroutine);
+            _levelPuzzleCoroutine = null;
+        }
+        _levelPuzzleCoroutine = StartCoroutine(CheckLevelPuzzleVisibility());
+    }
+
+    /// <summary>
+    /// 按「当前还开着哪些面板」重算顶栏布局（主页 / 关卡内 / 结算页各一套）。
+    /// 从 OnEnable 抽出来，供侧滑退出关卡后强制刷新使用：那时顶栏往往是 active 的，
+    /// OnEnable 不会重跑，布局会停在关卡页形态（返回键 + 蝶蛹、没有商店/体力按钮）。
+    /// </summary>
+    private void ApplyLayoutByPanels()
+    {
+        if (SystemManager.Instance == null) return;
+
         bool ishomeshow = SystemManager.Instance.PanelIsShowing(PanelType.PrimaryInterface);
         GmBtn.gameObject.SetActive(ishomeshow);
         BackBtn.gameObject.SetActive(!ishomeshow);
         energyBtn.gameObject.SetActive(ishomeshow);
         ShopBtn.gameObject.SetActive(ishomeshow);
         PupaTable.gameObject.SetActive(false);
-        
+
         if (SystemManager.Instance.PanelIsShowing(PanelType.StageFinishView) || SystemManager.Instance.PanelIsShowing(PanelType.ChessFinishView))
         {
-            BackBtn.GetComponent<Image>().sprite =AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("UI_Icon_Home");
+            BackBtn.GetComponent<Image>().sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("UI_Icon_Home");
         }
         else
         {
             BackBtn.GetComponent<Image>().sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("UI_Icon_back");
         }
         EventDispatcher.instance.TriggerChangeTopRaycast(true);
-        EventDispatcher.instance.TriggerChangeGoldUI(0,false);       
-        
+        EventDispatcher.instance.TriggerChangeGoldUI(0, false);
+
         // ★ 2026-11-30：「关内词语」按钮的显隐**只由** CheckLevelPuzzleVisibility 收口，
         //   这里不再逐分支 SetActive。原来结算分支无条件 SetActive(true)，紧接着协程又把
         //   alpha 归零、0.8s 后才重新淡入，表现为「出现→消失→出现」的闪烁。
-        if (SystemManager.Instance.PanelIsShowing(PanelType.GamePlayArea)||SystemManager.Instance.PanelIsShowing(PanelType.HexGamePlayArea))
-        { 
+        if (SystemManager.Instance.PanelIsShowing(PanelType.GamePlayArea) || SystemManager.Instance.PanelIsShowing(PanelType.HexGamePlayArea))
+        {
             BackBtn.gameObject.SetActive(true);
-            PupaTable.gameObject.SetActive(StageHexController.Instance.CurStageData.PupaDatas!=null);
-            if (StageHexController.Instance.CurStageData.PupaDatas != null&&!GameDataManager.Instance.ButterflyData.IsOpenButterfly)
+            PupaTable.gameObject.SetActive(StageHexController.Instance.CurStageData.PupaDatas != null);
+            if (StageHexController.Instance.CurStageData.PupaDatas != null && !GameDataManager.Instance.ButterflyData.IsOpenButterfly)
             {
                 GameDataManager.Instance.ButterflyData.IsOpenButterfly = true;
             }
@@ -217,8 +236,8 @@ public class HeaderSection : UIWindow
         else if (SystemManager.Instance.PanelIsShowing(PanelType.ChessPlayArea))
         {
             ShopBtn.gameObject.SetActive(false);
-           
-            if (ChessStageController.Instance.CurrStageData.PupaDatas != null&&!GameDataManager.Instance.ButterflyData.IsOpenButterfly)
+
+            if (ChessStageController.Instance.CurrStageData.PupaDatas != null && !GameDataManager.Instance.ButterflyData.IsOpenButterfly)
             {
                 GameDataManager.Instance.ButterflyData.IsOpenButterfly = true;
             }
@@ -228,7 +247,7 @@ public class HeaderSection : UIWindow
             BackBtn.gameObject.SetActive(true);
             ShopBtn.gameObject.SetActive(true);
         }
-        else if(SystemManager.Instance.PanelIsShowing(PanelType.ChessFinishView))
+        else if (SystemManager.Instance.PanelIsShowing(PanelType.ChessFinishView))
         {
             BackBtn.gameObject.SetActive(true);
             ShopBtn.gameObject.SetActive(true);
@@ -236,12 +255,42 @@ public class HeaderSection : UIWindow
 
         InitPupaUI();
         InitEnergyUI();
-        if (_levelPuzzleCoroutine != null)
+    }
+
+    /// <summary>顶栏隐藏动画（Animator 状态名），用于判断面板是否「active 但实际看不见」。</summary>
+    private const string HeaderHideStateName = "Hide";
+
+    /// <summary>
+    /// 把顶栏强制拉回「主页可见」形态。侧滑 / 退出关卡回大厅后调用。
+    ///
+    /// 为什么不能只靠 ShowPanel：
+    ///   ① 面板可能本来就是 active，只是 Animator 停在 Hide 状态（隐藏动画末尾的 SetActive(false) 没跑到），
+    ///      ShowPanel 对已激活对象只会 SetActive(true)，不会触发 OnEnable，于是「显示」了却依然看不见；
+    ///   ② 面板可能停在关卡内布局——OnEnable 是按「当前还开着哪些面板」分支的，
+    ///      如果拉顶栏时关卡面板的关闭动画还没跑完，读到的就是「关卡内」，顶栏会被摆成返回键 + 蝶蛹的形态。
+    /// 这里：卡在 Hide 状态就做一次「关 → 开」（Animator 重新启用会回默认 Top 状态，并重跑完整 OnEnable）；
+    /// 正常可见则只按最新面板状态重算布局，不重播入场动画。
+    /// </summary>
+    public void ForceShowAsLobbyHeader()
+    {
+        if (_windowAnimator == null) TryGetComponent(out _windowAnimator);
+
+        if (!gameObject.activeSelf)
         {
-            StopCoroutine(_levelPuzzleCoroutine);
-            _levelPuzzleCoroutine = null;
+            gameObject.SetActive(true);   // 触发 OnEnable：完整初始化 + 布局 + 金币刷新
+            return;
         }
-        _levelPuzzleCoroutine = StartCoroutine(CheckLevelPuzzleVisibility());
+
+        if (_windowAnimator != null && _windowAnimator.isActiveAndEnabled &&
+            _windowAnimator.GetCurrentAnimatorStateInfo(0).IsName(HeaderHideStateName))
+        {
+            gameObject.SetActive(false);
+            gameObject.SetActive(true);
+            return;
+        }
+
+        ApplyLayoutByPanels();
+        EventDispatcher.instance.TriggerUpdateLayerCoin(false, true, false);
     }
 
     // ======================= 无限体力辅助 =======================

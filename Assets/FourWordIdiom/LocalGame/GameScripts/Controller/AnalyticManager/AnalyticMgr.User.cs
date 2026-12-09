@@ -454,7 +454,7 @@ public partial class AnalyticMgr
     /// 用户属性（user_set）全量上报：金币/道具/关卡/去广告状态/用户分层等。
     /// 调用时机：登出（SetLogoutProperties）、用户分层变化（NotifyUserLayerChanged）。
     /// </summary>
-    private static void UserPropertie()
+    public static void UserPropertie()
     {
         var userData = GameDataManager.Instance != null ? GameDataManager.Instance.UserData : null;
         if (userData == null) return;

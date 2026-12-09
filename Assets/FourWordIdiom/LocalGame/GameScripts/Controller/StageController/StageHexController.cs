@@ -359,6 +359,9 @@ public class StageHexController
                     {
                         AnalyticMgr.InsetAdFail("关卡插屏");
                     }
+                    // 与拼字结算页保持一致的失败原因输出（规则拦截 / 没填充 / 展示超时）
+                    Debug.Log($"[AdRule] 调用广告插屏 {issuccess}" +
+                              (issuccess ? "" : $" | 失败原因：{Middleware.AdsFailReason.GetInterstitialOrFallback()}"));
                 });
             }
             

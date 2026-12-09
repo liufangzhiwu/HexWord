@@ -715,6 +715,10 @@ public partial class ChessPlayArea
         }
 
         DestroyTimeUpBannerObject();
+
+        // ★ 拦截层与横幅同生共死：横幅收掉（弹失败界面 / 复活 / 退关 / 开局兜底）就必须撤掉，
+        //   否则会留一张看不见的全屏挡板，玩家在下一局里"点什么都没反应"。
+        DestroyTimeUpInputBlocker();
     }
 
     /// <summary>
@@ -786,6 +790,76 @@ public partial class ChessPlayArea
     }
 
     #endregion
+
+    #region 时间到期间的全屏输入拦截
+
+    /// <summary>「时间到」全屏拦截层的节点名（引用丢了时按名字兜底清理）</summary>
+    private const string TimeUpBlockerName = "TimeUpInputBlocker";
+    /// <summary>拦截层排序值：低于「时间到！」横幅（10），高于玩法 UI / 顶栏</summary>
+    private const int TimeUpBlockerSortingOrder = 9;
+    /// <summary>时间到演出期间盖住玩法界面的全屏透明拦截层</summary>
+    private GameObject _timeUpInputBlocker;
+
+    /// <summary>
+    /// 时间到瞬间拉起全屏拦截层，把拼字玩法界面的一切点击 / 拖动都吃掉。
+    /// ★ 为什么不用 SetToolButtonsEnabled(false)：那个会把按钮底色刷成灰色，局内闪一下很难看；
+    ///   这里只放一张完全透明的全屏 Image（raycastTarget = true）盖在玩法之上，
+    ///   拦截在 EventSystem 层完成，不需要给暂停 / 皮肤 / 词库 / 破冰广告逐个补判定。
+    /// ★ 排序层与横幅同一层、order 小 1：横幅仍能压在它上面正常显示。
+    /// </summary>
+    private void ShowTimeUpInputBlocker()
+    {
+        DestroyTimeUpInputBlocker();   // 防叠层（重复触发时间到时只留一层）
+
+        GameObject root = new GameObject(TimeUpBlockerName, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        _timeUpInputBlocker = root;
+
+        RectTransform rt = root.GetComponent<RectTransform>();
+        rt.SetParent(transform, false);
+        rt.SetAsLastSibling();
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+
+        Image img = root.GetComponent<Image>();
+        img.color = new Color(0f, 0f, 0f, 0f);   // 完全透明：只挡射线，不改观感
+        img.raycastTarget = true;
+
+        Canvas canvas = root.AddComponent<Canvas>();
+        // ★ 赋值顺序与 ShowTimeUpBanner 一致：先 open overrideSorting，再 order，最后层名
+        canvas.overrideSorting = true;
+        canvas.sortingOrder = TimeUpBlockerSortingOrder;
+        canvas.sortingLayerName = UIPanelLayer.TopPanel;
+        canvas.pixelPerfect = false;
+        root.AddComponent<GraphicRaycaster>();
+    }
+
+    /// <summary>
+    /// 撤掉时间到拦截层。失败界面弹出 / 复活 / 退关 / 下一关开局兜底都要走到。
+    /// </summary>
+    private void DestroyTimeUpInputBlocker()
+    {
+        if (_timeUpInputBlocker != null)
+        {
+            Destroy(_timeUpInputBlocker);
+            _timeUpInputBlocker = null;
+            return;
+        }
+
+        // 兜底：引用被清掉（面板失活掐断协程 / 旧实例被替换）时按名字扫一遍，
+        // 避免看不见的挡板留在最上层，表现为"下一局点什么都没反应"。
+        for (int i = transform.childCount - 1; i >= 0; i--)
+        {
+            Transform child = transform.GetChild(i);
+            if (child != null && child.name == TimeUpBlockerName)
+            {
+                Destroy(child.gameObject);
+            }
+        }
+    }
+
+    #endregion
     
     /// <summary>
     /// 复活接口：看完广告后调用此方法重新开始。
@@ -817,7 +891,10 @@ public partial class ChessPlayArea
         
         ResetTimeWarning();
         ResetTimeUpRedScreen();   // 复活时清掉时间到的红屏
-        DestroyTimeUpBanner();    // 复活时收掉可能还在显示的「时间到！」横幅
+        DestroyTimeUpBanner();    // 复活时收掉可能还在显示的「时间到！」横幅（顺带撤掉全屏拦截层）
+
+        // ★ 时间到那一刻打开的棋盘输入锁要在这里放开，否则复活后能看见棋盘却怎么点都没反应。
+        if (chessboardGrid != null) chessboardGrid.IsBlockInput = false;
 
         // ★ 进入不限时：关掉倒计时显示，后续 Update 不再扣时间
         SetUnlimitedTime(true);

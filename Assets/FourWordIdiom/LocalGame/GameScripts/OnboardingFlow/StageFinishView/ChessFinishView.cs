@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using DG.Tweening;
 using FourWordIdiom.LocalGame.GameScripts.Controller;
+using Middleware;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -1319,7 +1320,10 @@ public class ChessFinishView : UIWindow
                 {
                     AnalyticMgr.InsetAdFail("关卡插屏");
                 }
-                Debug.Log($"[AdRule] 调用广告插屏 {issuccess}");
+                // ★ 失败原因由广告层旁路记录（加载失败 noFill / 展示超时 / 底层 fail 状态 / 规则拦截），
+                //   避免只看到 False 却不知道是"规则拦了"还是"没填充"
+                Debug.Log($"[AdRule] 调用广告插屏 {issuccess}" +
+                          (issuccess ? "" : $" | 失败原因：{Middleware.AdsFailReason.GetInterstitialOrFallback()}"));
             });
         }
         // 将按钮显示逻辑提出来，并加一个安全判定。确保流程走到这里时，必定会展示按钮
@@ -1440,8 +1444,7 @@ public class ChessFinishView : UIWindow
             //yield return new WaitForSeconds(1.2f);
         }
 
-        // 等待限时活动进度更新
-        //yield return new WaitForSeconds(0.5f);
+        AnalyticMgr.UserPropertie();
         
 #if Unity_ShowLog || UNITY_EDITOR
         if (GameCoreManager.Instance.IsTrueAuto)

@@ -131,16 +131,12 @@ public class UserHeadScreen : UIWindow
         int headBorderid = GameDataManager.Instance.UserData.UserHeadBorderId;
         List<AvatarFrameItem> avatarFrameItems= AchievementManager.Instance.GetAllAvatarFrameItems();
 
-        int avatarFrameCount = 13;
-        
+        // ★ 槽位数量直接跟随配置表行数（原为硬编码 13，表里加行不会自动出现）
         for (int i = 0; i < avatarFrameItems.Count; i++)
         {
             int index = i;
-            if (index > avatarFrameCount)
-            {
-                break;
-            }
-            int iconindex = i+1;
+            // 表 ID 从 1 起，贴图与存档从 0 起：判定用表 ID，取图用 0 基索引
+            int iconindex = avatarFrameItems[i].id;
             GameObject HeadBorderItemObj = Instantiate(HeadBorderItemBtn.gameObject, HeadBorderItemParent);
             
             HeadBorderItemObj.gameObject.SetActive(true);
@@ -281,10 +277,13 @@ public class UserHeadScreen : UIWindow
     private void UpdateAllHeadBorderIconList(int headborderid=0, bool show = false)
     {
         
+        List<AvatarFrameItem> avatarFrameItems = AchievementManager.Instance.GetAllAvatarFrameItems();
+
         for (int i = 0; i < HeadBorderitems.Count; i++)
         {
             int index = i;
-            int iconindex = i+1;
+            // 与 InitHeadBorderIconList 保持一致：判定用表 ID，不能写死 i+1
+            int iconindex = (i < avatarFrameItems.Count) ? avatarFrameItems[i].id : i + 1;
             GameObject HeadborderItemObj = HeadBorderitems[index];
             
             if (newHeadBorderIonIndex == index)

@@ -128,13 +128,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 27063315}
   - component: {fileID: 27063314}
   - component: {fileID: 27063313}
   - component: {fileID: 27063312}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Canvas
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -231,11 +232,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 97656342}
   - component: {fileID: 97656343}
   m_Layer: 0
+  m_HasEditorInfo: 1
   m_Name: Audio
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -686,7 +688,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 701668027}
   - component: {fileID: 701668029}
@@ -695,6 +697,7 @@ GameObject:
   - component: {fileID: 701668035}
   - component: {fileID: 701668036}
   m_Layer: 0
+  m_HasEditorInfo: 1
   m_Name: MainCamera
   m_TagString: MainCamera
   m_Icon: {fileID: 0}
@@ -762,6 +765,8 @@ Camera:
   m_TargetEye: 3
   m_HDR: 0
   m_AllowMSAA: 1
+  m_enableGDRP: 1
+  m_backfaceCulling: 0
   m_AllowDynamicResolution: 0
   m_ForceIntoRT: 0
   m_OcclusionCulling: 1
@@ -826,7 +831,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 752339124}
   - component: {fileID: 752339128}
@@ -841,6 +846,7 @@ GameObject:
   - component: {fileID: 752339135}
   - component: {fileID: 752339136}
   m_Layer: 0
+  m_HasEditorInfo: 1
   m_Name: Game
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -921,6 +927,8 @@ MonoBehaviour:
   ProductSpecialPackageB: SpecialPackageB
   pendingGiftPopupMode: 0
   paysuccess: 0
+  payinvoked: 0
+  payfailapplied: 0
   shopMode: 0
 --- !u!114 &752339130
 MonoBehaviour:
@@ -961,6 +969,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   isRelease: 1
   clearPermanentRemoveAdsOnStart: 0
+  printStackTrace: 0
+  keepErrorStackTrace: 1
 --- !u!114 &752339133
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -993,6 +1003,11 @@ MonoBehaviour:
   TimeThresholds5: []
   EChanges5: []
   LevelDifficultyDatas: []
+  PayEffectSwitch: 1
+  PayEffectQStage: 1000
+  PayEffectPMin: 0.1
+  PayEffectProtectReset: 1
+  PayEffectTiers: []
 --- !u!114 &752339134
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1095,11 +1110,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1043957436}
   - component: {fileID: 1043957435}
   m_Layer: 0
+  m_HasEditorInfo: 1
   m_Name: PushMessageReceiver
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1139,12 +1155,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1589642336}
   - component: {fileID: 1589642335}
   - component: {fileID: 1589642334}
   m_Layer: 0
+  m_HasEditorInfo: 1
   m_Name: EventSystem
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1207,13 +1224,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1876557639}
   - component: {fileID: 1876557643}
   - component: {fileID: 1876557642}
   - component: {fileID: 1876557641}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: QuitCanvas
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1339,12 +1357,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4798504568715667367}
   - component: {fileID: 5374948756078124744}
   - component: {fileID: 8204513128843706127}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Logo
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1376,12 +1395,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4987095611232908723}
   - component: {fileID: 6684114217946407554}
   - component: {fileID: 6684114217946407555}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Background
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1476,13 +1496,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4833058832080162750}
   - component: {fileID: 920039941879765683}
   - component: {fileID: 1970396217}
   - component: {fileID: 1759944865449728546}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Launch
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1495,12 +1516,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 57142182577996902}
   - component: {fileID: 3293191454982600370}
   - component: {fileID: 1036080538403408808}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Copyright
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1636,13 +1658,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 175918250364172654}
   - component: {fileID: 4037488400302352378}
   - component: {fileID: 876296524207695389}
   - component: {fileID: 7272165435020577492}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: AgeTip
   m_TagString: Untagged
   m_Icon: {fileID: 0}

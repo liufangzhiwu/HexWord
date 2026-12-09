@@ -49,6 +49,7 @@ public class DebugMenu : UIWindow
     [SerializeField] private Button AddPerfectBtn;
     [SerializeField] private Button SetInsertAdsBtn;
     [SerializeField] private Button SetStageTimeBtn; // 设置当前关卡倒计时剩余时间（秒）
+    [SerializeField] private Button OpenIapBtn; // 直接弹出「复购礼包」弹窗（AdsDiscountScreen）
 
     public InputField EmailText; 
     public Text FPSText; 
@@ -115,6 +116,30 @@ public class DebugMenu : UIWindow
         // 设置当前关卡倒计时剩余时间（输入框填秒数，点按钮生效）
         if (SetStageTimeBtn != null)
             SetStageTimeBtn.AddClickAction(OnSetStageTimeClick);
+        // 直接弹出「复购礼包」弹窗（AdsDiscountScreen），不校验任何业务条件
+        if (OpenIapBtn != null)
+            OpenIapBtn.AddClickAction(OnOpenIapClick);
+    }
+
+    /// <summary>
+    /// GM：直接弹出「复购礼包」弹窗（AdsDiscountScreen）。
+    /// 走 ShopManager.DebugShowRepurchasePopup —— 用户层 / 金币 / 周末 / 冷却 / 已购买 全部跳过，
+    /// 礼包按「最近购买的 A → 任意可售礼包」兜底，保证一定能看到界面。
+    /// 弹窗前先把 GM 面板收起来，否则会被 GM 面板盖住看不见。
+    /// </summary>
+    private void OnOpenIapClick()
+    {
+        if (ShopManager.shopManager == null)
+        {
+            MessageSystem.Instance.ShowTip("ShopManager 未初始化，无法弹复购礼包");
+            return;
+        }
+
+        if (SystemManager.Instance != null)
+            SystemManager.Instance.HidePanel(PanelType.DebugMenu);
+
+        if (!ShopManager.shopManager.DebugShowRepurchasePopup())
+            MessageSystem.Instance.ShowTip("复购礼包展示失败（没有可用礼包），请看日志");
     }
 
     private void InitUIData()

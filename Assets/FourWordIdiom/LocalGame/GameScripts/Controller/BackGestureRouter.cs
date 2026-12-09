@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using DG.Tweening;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -344,21 +345,97 @@ public static class BackGestureRouter
         return IsPopupCategory(panel.WindowCategory);
     }
 
-    /// <summary>六边形 / 消消关卡侧滑 = 返回主页（对齐 HeaderSection 返回按钮的行为）。</summary>
+    /// <summary>本次「退出关卡」是否已经收尾过顶栏，避免关闭回调 + 兜底延时重复处理。</summary>
+    private static bool _exitStageHeaderEnsured;
+
+    /// <summary>
+    /// 六边形 / 消消关卡侧滑 = 退出本局回主页，并保证顶部金币栏出现。
+    /// </summary>
     private static void BackToHome()
     {
         if (AudioManager.Instance != null)
             AudioManager.Instance.TriggerVibration(40, 50);
 
-        if (SystemManager.Instance.PanelIsShowing(PanelType.HexGamePlayArea))
-            SystemManager.Instance.HidePanel(PanelType.HexGamePlayArea);
+        SystemManager sm = SystemManager.Instance;
+        if (sm == null) return;
 
-        if (SystemManager.Instance.PanelIsShowing(PanelType.GamePlayArea))
-            SystemManager.Instance.HidePanel(PanelType.GamePlayArea);
+        // 先记下大厅是不是已经在后台常驻：
+        //   被 HidePanel 掉的面板，ShowPanel 会 SetActive(true) → OnEnable → ShowTopPanel，顶栏自己回来；
+        //   但大厅只是被关卡盖住（蝶园 → 收集蝴蝶进关这条链）时它一直是 active，
+        //   ShowPanel 不会再触发 OnEnable，于是既不会重算 PanelState，也不会拉顶栏。
+        bool lobbyAlreadyVisible = sm.PanelIsShowing(PanelType.PrimaryInterface);
+        bool stageShowing = sm.PanelIsShowing(PanelType.HexGamePlayArea)
+                            || sm.PanelIsShowing(PanelType.GamePlayArea);
+
+        _exitStageHeaderEnsured = false;
 
         GameDataManager.Instance.UserData.EndStageTime();
-        // 主页出现时会自己把 HeaderSection 拉起来（PrimaryInterface.ShowTopPanel）
-        SystemManager.Instance.ShowPanel(PanelType.PrimaryInterface);
+
+        // 大厅先出现（之前被隐藏的话，这一步会走 OnEnable → ShowTopPanel 拉起顶栏）
+        sm.ShowPanel(PanelType.PrimaryInterface);
+
+        // 大厅没走 OnEnable 时，PanelState 会停在 GameHexPanel：
+        // 之后开商店 / 榜单 / 主题，关掉时会误判「玩家还在关卡」又把关卡面板弹回来。
+        if (lobbyAlreadyVisible && GameCoreManager.Instance != null)
+            GameCoreManager.Instance.PanelState = PanelState.MainMenuPanel;
+
+        if (!stageShowing)
+        {
+            EnsureLobbyHeader();
+            return;
+        }
+
+        // 关卡面板还在：关掉它，等它真正隐藏后再收尾顶栏。
+        // ⚠️ 不能在 HidePanel 的 onComplete 里直接收尾 —— CloseImmediately 是「先回调、后 SetActive(false)」，
+        //    回调那一刻关卡面板还 active，顶栏 OnEnable 会把自己摆成关卡内形态（返回键 + 蝶蛹、没有金币钮）。
+        if (sm.PanelIsShowing(PanelType.HexGamePlayArea))
+            sm.HidePanel(PanelType.HexGamePlayArea, true, () => DOVirtual.DelayedCall(0.02f, EnsureLobbyHeader));
+        else
+            sm.HidePanel(PanelType.GamePlayArea, true, () => DOVirtual.DelayedCall(0.02f, EnsureLobbyHeader));
+
+        // 兜底：关闭动画事件丢失 / 面板不在懒加载字典里导致回调不触发时，延时再收一次（幂等）
+        DOVirtual.DelayedCall(0.9f, EnsureLobbyHeader);
+    }
+
+    /// <summary>
+    /// 退出关卡后的统一收尾：把顶栏(HeaderSection)拉回主页形态并刷新金币。
+    /// 幂等：同一次退出里被多处触发（关闭回调 + 兜底延时）只真正执行一次；
+    /// 关卡面板还没真正关掉时会直接跳过，等下一次触发再做。
+    /// </summary>
+    private static void EnsureLobbyHeader()
+    {
+        SystemManager sm = SystemManager.Instance;
+        if (sm == null || _exitStageHeaderEnsured) return;
+
+        // 关卡面板还开着 → 顶栏会被摆成关卡内布局，宁可不做，等关闭完成后的下一次触发
+        if (sm.PanelIsShowing(PanelType.HexGamePlayArea) || sm.PanelIsShowing(PanelType.GamePlayArea))
+            return;
+
+        UIWindow header = sm.GetPanel(PanelType.HeaderSection);
+        if (header == null)
+        {
+            Debug.LogWarning("[BackGesture] HeaderSection 尚未加载，退出关卡时补加载一次");
+            header = sm.ShowPanel(PanelType.HeaderSection);
+            if (header == null)
+            {
+                Debug.LogError("[BackGesture] HeaderSection 加载失败，顶栏无法显示");
+                return;
+            }
+        }
+        else
+        {
+            HeaderSection hs = header as HeaderSection;
+            if (hs != null)
+                hs.ForceShowAsLobbyHeader();     // 卡在 Hide 动画 / 停在关卡内布局，都在这里兜住
+            else if (!header.gameObject.activeSelf)
+                sm.ShowPanel(PanelType.HeaderSection);
+        }
+
+        EventDispatcher.instance.TriggerUpdateLayerCoin(false, true, false);
+        _exitStageHeaderEnsured = true;
+
+        Debug.Log($"[BackGesture] 退出关卡收尾：顶栏 active={header.gameObject.activeSelf}，"
+                  + $"面板状态={(GameCoreManager.Instance != null ? GameCoreManager.Instance.PanelState.ToString() : "null")}");
     }
 
     #endregion

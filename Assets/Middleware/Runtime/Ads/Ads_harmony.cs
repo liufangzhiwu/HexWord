@@ -392,6 +392,11 @@ namespace Middleware
 
                 MessageSystem.Instance.HideLoadingAnimation();
                 Debug.Log($"[AD] 点播请求失败，回调 false：{info.adId}");
+                if (info.adType == AdType.Interstitial)
+                {
+                    AdsFailReason.SetInterstitial(
+                        $"加载失败（noFill={isNoFill}，retry={info.retryCount}，adId={info.adId}）");
+                }
                 cb?.Invoke(false);
 
                 PumpPreload();
@@ -597,6 +602,9 @@ namespace Middleware
             
             CreateAdsObj();
 
+            // 清掉上一次的失败原因，保证本次回调读到的一定是本次失败的原因
+            AdsFailReason.ClearInterstitial();
+
             _completeCallback = callback;
             _adType = AdType.Interstitial;
             _isNeedShow_Field = true;
@@ -797,6 +805,11 @@ namespace Middleware
                 {
                     _adShowTimeoutTriggered = true;
                     Debug.LogError($"[AD] 展示超时 {SHOW_TIMEOUT_SECONDS}s 仍未收到 onAdOpen，强制回调 false");
+                    if ((AdType)ad.adType == AdType.Interstitial)
+                    {
+                        AdsFailReason.SetInterstitial(
+                            $"展示超时（{SHOW_TIMEOUT_SECONDS}s 未收到 onAdOpen，底层没把广告拉起来）");
+                    }
                     CallbackAd(false);
                 }
             }, UnityTimer.TimerTimeSource.UnscaledTime);
@@ -825,6 +838,10 @@ namespace Middleware
         {
             var endedType = _adType;
             var slot = _currentSlot;
+
+            // 成功收口时清掉失败原因，避免把上一次的旧原因带到下一次失败日志里
+            if (success && endedType == AdType.Interstitial)
+                AdsFailReason.ClearInterstitial();
 
             IsPlaying = false;
             _isNeedShow_Field = false;
@@ -939,6 +956,11 @@ namespace Middleware
             if (_isNeedShow_Field && _completeCallback != null)
             {
                 MessageSystem.Instance.HideLoadingAnimation();
+                if (_adType == AdType.Interstitial)
+                {
+                    AdsFailReason.SetInterstitial(
+                        $"加载信号失败（code={signal.code}, msg={msg}, noFill={IsNoFillMessage(msg)}）");
+                }
                 CallbackAd(false);
             }
         }
@@ -1077,6 +1099,10 @@ namespace Middleware
                         }
                         else if (_adType == AdType.Interstitial)
                         {
+                            if (isFail)
+                            {
+                                AdsFailReason.SetInterstitial($"底层返回失败状态（status={currentStatus}）");
+                            }
                             CallbackAd(!isFail);
                         }
                     }
@@ -1091,6 +1117,11 @@ namespace Middleware
 
                     if (_adType != AdType.Banner && _completeCallback != null)
                     {
+                        if (_adType == AdType.Interstitial)
+                        {
+                            AdsFailReason.SetInterstitial(
+                                $"底层信号异常（status={currentStatus}, code={signal.code}, msg={signal.message}）");
+                        }
                         CallbackAd(false);
                     }
                 }
@@ -1102,6 +1133,10 @@ namespace Middleware
                 IsPlaying = false;
                 if (MessageSystem.Instance != null)
                     MessageSystem.Instance.HideLoadingAnimation();
+                if (_adType == AdType.Interstitial)
+                {
+                    AdsFailReason.SetInterstitial($"处理广告状态异常（{ex.Message}）");
+                }
                 CallbackAd(false);
             }
         }

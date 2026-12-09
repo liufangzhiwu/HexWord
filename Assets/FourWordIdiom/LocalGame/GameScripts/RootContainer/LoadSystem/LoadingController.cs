@@ -38,6 +38,7 @@ public class LoadingController : MonoBehaviour
     [SerializeField] private Slider progressSlider;   // 进度条组件
     [SerializeField] private GameObject Loading;      // 进度条容器
     [SerializeField] private RectTransform rollingObject;   // 滚动的方块 (Image)
+    [SerializeField] private FullScreenBackgroundFitter backgroundFitter; // 背景图适配器（子节点 Bg，铺满裁切防变形）
     private float _objectRadius;    // 方块半径
 
     private AsyncOperation sceneLoadOperation;        // 场景加载操作
@@ -99,7 +100,18 @@ public class LoadingController : MonoBehaviour
     private IEnumerator InitBg()
     {
         IsLocalDataNull = GameDataManager.Instance.UserData.LocalDataIsNull();
-        this.transform.GetComponent<Image>().color = Color.black;
+
+        // ★ 背景图不再铺在根节点上：根节点本身是「全屏拉伸」的容器（anchor 0~1），
+        //   背景图挂在这里会被按屏幕比例硬拉，iPad（4:3）上会明显横向变形。
+        //   现在根节点只留纯黑兜底，真正的背景图在子节点 Bg 上，由 FullScreenBackgroundFitter
+        //   按图片比例等比放大到盖满屏幕（cover），多余部分裁掉 —— 不变形、不留黑边。
+        Image rootImage = this.transform.GetComponent<Image>();
+        if (rootImage != null)
+        {
+            rootImage.sprite = null;
+            rootImage.color = Color.black;
+        }
+
         yield return AdvancedBundleLoader.SharedInstance.LoadAtlas(
             "ui_theme",
             "UI_Theme");
@@ -107,8 +119,17 @@ public class LoadingController : MonoBehaviour
 
         ThemeDataItem curDataItem = ThemeManager.Instance.GetThemeDataItem(GameDataManager.Instance.UserData.userthemeid);
         Sprite sprite = GetSprite(curDataItem.iconName);
-        this.transform.GetComponent<Image>().sprite = sprite;
-        this.transform.GetComponent<Image>().color = Color.white;
+
+        if (backgroundFitter != null)
+        {
+            backgroundFitter.SetSprite(sprite, resetTintWhenEmpty: true);
+        }
+        else if (rootImage != null)
+        {
+            // 兜底：没挂适配器时退回老逻辑（会拉伸，但至少背景能出来）
+            rootImage.sprite = sprite;
+            rootImage.color = sprite != null ? Color.white : Color.black;
+        }
     }
 
 

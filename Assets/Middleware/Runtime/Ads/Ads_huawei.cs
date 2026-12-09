@@ -377,6 +377,8 @@ namespace Middleware
                 UnityMainThreadDispatcher.Instance().Enqueue(() =>
                 {
                     MessageSystem.Instance.HideLoadingAnimation();
+                    // 记录失败原因，供结算页「调用广告插屏 False」那行日志直接读到
+                    AdsFailReason.SetInterstitial($"华为插屏加载/展示失败（errorCode={arg0}）");
                     _callback?.Invoke(false);
                 });
             }

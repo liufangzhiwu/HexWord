@@ -302,7 +302,7 @@ public class AdsFailScreen : UIWindow
         if (priceText != null)
         {
             priceText.gameObject.SetActive(item.price > 0);
-            priceText.text = item.price > 0 ? string.Format("¥{0:0.##}", item.price) : "";
+            priceText.text = item.price > 0 ? string.Format("¥{0:0.00}", item.price) : "";
         }
 
         // 折扣标签文案取内购配置表（discountZh 优先）
@@ -310,7 +310,7 @@ public class AdsFailScreen : UIWindow
         {
             string discount = !string.IsNullOrEmpty(item.discountZh) ? item.discountZh : item.discount;
             bool hasDiscount = !string.IsNullOrEmpty(discount);
-            discountText.gameObject.SetActive(hasDiscount);
+            discountText.transform.parent.gameObject.SetActive(hasDiscount);
             if (hasDiscount) discountText.text = discount;
         }
         if (discountTable != null && discountText == null)

@@ -32,6 +32,8 @@ public partial class ChessPlayArea : UIWindow
     [Header("禅意分数展示")]
     [SerializeField] private GameObject zentable;
     [SerializeField] private Text _zenScoreText;        // 总分数展示文本 (图里的 "188")
+    [Tooltip("禅意分飞入落点（美术锚点）。留空时运行时自动取 Zentable/floatpoint")]
+    [SerializeField] private Transform _zenScoreFlyAnchor; // 飞分落点：分数牌的视觉中心
     [SerializeField] private Image _scoreBorder;        // 分数牌的边框 (用于闪红/闪黄)
     [SerializeField] private GameObject _floatingScoreOriginalPos;          // 记录飘字的初始坐标
     [SerializeField] private GameObject _lotusParticle; // 莲花图标周围的光点粒子节点
@@ -650,6 +652,15 @@ public partial class ChessPlayArea : UIWindow
 
         // 屏蔽屏幕操作
         EventDispatcher.instance.TriggerChangeTopRaycast(false);
+
+        // ★ 时间到演出期间（约 2.5s，直到失败界面弹出）必须彻底封住拼字操作：
+        //   TriggerChangeTopRaycast 只关了顶栏（HeaderSection）的 blocksRaycasts，
+        //   棋盘拖字、下方字盘、道具按钮都还能点。所以这里补两刀：
+        //   ① 打开棋盘输入锁 —— ChessView.OnPointerDown / ChessBowlGrid.OnPuzzleSelected /
+        //      UseTips / UseComplete 都读这个标记，挡掉数据层的落子；
+        //   ② 盖一层全屏透明拦截层 —— 连暂停、皮肤、词库、破冰广告这些不读锁的按钮一起挡掉。
+        if (chessboardGrid != null) chessboardGrid.IsBlockInput = true;
+        ShowTimeUpInputBlocker();
 
         StartCoroutine(CoHandleTimeOut());
     }

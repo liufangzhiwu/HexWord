@@ -582,20 +582,20 @@ public partial class ShopManager : MonoBehaviour
     {
         if (userData == null) return 0;
 
-#if Unity_ShowLog || UNITY_EDITOR
-        // 调试：按首次登录日期实时算生命周期天数，改本地时间即可生效
-        if (!string.IsNullOrEmpty(userData.firstLoginTime) &&
-            DateTime.TryParse(userData.firstLoginTime, out var firstLogin))
-        {
-            int lifeDays = (DateTime.Now.Date - firstLogin.Date).Days + 1;
-            return lifeDays > 0 ? lifeDays : 1;
-        }
-        // 首次登录时间缺失时回退累加值
-        return userData.activeDayCnt;
-#else
+// #if Unity_ShowLog || UNITY_EDITOR
+//         // 调试：按首次登录日期实时算生命周期天数，改本地时间即可生效
+//         if (!string.IsNullOrEmpty(userData.firstLoginTime) &&
+//             DateTime.TryParse(userData.firstLoginTime, out var firstLogin))
+//         {
+//             int lifeDays = (DateTime.Now.Date - firstLogin.Date).Days + 1;
+//             return lifeDays > 0 ? lifeDays : 1;
+//         }
+//         // 首次登录时间缺失时回退累加值
+//         return userData.activeDayCnt;
+// #else
         //活跃周期天数
         return userData.activeDayCnt;
-#endif
+//#endif
     }
 
     /// <summary>
@@ -1976,6 +1976,69 @@ public partial class ShopManager : MonoBehaviour
         Debug.Log($"[Shop] 结算礼包 复购 弹最近一次成功购买礼包的优惠款：{a.produceNameId}(price={a.price})");
         return a;
     }
+
+    #region GM：强制展示复购礼包
+
+    /// <summary>
+    /// GM（调试菜单）：直接弹出「复购礼包」弹窗（AdsDiscountScreen），
+    /// <b>忽略</b>用户层 / 金币 &lt; 200 / 周末节假日 / 活动期冷却 / 本活动期已购买 等全部业务条件。
+    ///
+    /// 选包顺序（只为保证 GM 一定弹得出来）：
+    ///   1. 最近一次成功购买的礼包 A（GetRepurchaseBasePack）；
+    ///   2. 没有购买记录 / A 已售罄 → 商店表里第一款可售的 type=2 礼包（排除去广告、限购售罄、活动礼包）；
+    ///   3. 还找不到 → 任意一款可售礼包。
+    /// 优惠款：按正常口径「加量不加价」（额外金币 = 取整(礼包金币价值 × 10%)）。
+    /// 限时：本次周末 / 节假日结束时间；不在活动期则给 24 小时，避免倒计时显示成 0。
+    /// </summary>
+    public bool DebugShowRepurchasePopup()
+    {
+        if (shopItems == null || shopItems.Count == 0)
+        {
+            Debug.LogWarning("[Shop][GM] 商店商品表还没加载完，无法弹复购礼包");
+            return false;
+        }
+
+        // 礼包 A：优先真实购买记录，其次任一可售礼包（GM 兜底）
+        ShopDataItem a = GetRepurchaseBasePack();
+        if (a == null || IsLimitedOut(a))
+        {
+            a = shopItems.FirstOrDefault(x => x != null && x.type == 2
+                                              && !IsRemoveAdsProduct(x.produceNameId)
+                                              && !IsLimitedOut(x)
+                                              && !IsActivityPack(x))
+                ?? shopItems.FirstOrDefault(x => x != null && !IsLimitedOut(x));
+        }
+
+        if (a == null)
+        {
+            Debug.LogWarning("[Shop][GM] 商店里没有可用的礼包，无法弹复购礼包");
+            return false;
+        }
+
+        // 候选与选包都按线上口径走（PickRepurchasePack），GM 只跳过前置条件，不改选包结果：
+        //   金币 < 100 → 取调起次数最多的候选（无记录则弹 A）；否则 / 候选为空 → 弹 A 的优惠款。
+        float basePrice = Mathf.Max(a.price, RepurchaseMinBasePrice);
+        List<ShopDataItem> candidates = BuildRepurchaseCandidates(basePrice);
+        ShopDataItem chosen = PickRepurchasePack(a, candidates, GetPlayerGold()) ?? a;
+
+        int bonusGold = Mathf.RoundToInt(chosen.coinValue * 0.1f);
+
+        DateTime endTime = GetCurrentHolidayEndTime();
+        if (endTime == DateTime.MinValue || endTime <= DateTime.Now)
+            endTime = DateTime.Now.AddDays(1);
+
+        // 清掉上一次结算可能残留的「本次不弹窗」标记，否则 ShowSettlementGift 会直接 return
+        _settlementGiftPopupSuppressed = false;
+        _settlementGiftSuppressReason = null;
+
+        Debug.Log($"[Shop][GM] 强制展示复购礼包: A={a.produceNameId}, chosen={chosen.produceNameId}, " +
+                  $"price={chosen.price}, 加赠金币={bonusGold}, 限时截止={endTime:yyyy-MM-dd HH:mm:ss}");
+
+        ShowRepurchasePopup(chosen, a, bonusGold, endTime);
+        return true;
+    }
+
+    #endregion
 
     /// <summary>展示复购弹窗：展示用副本里补一条加赠金币，真实商品数据不动，加赠只在成交那一单发放。</summary>
     private void ShowRepurchasePopup(ShopDataItem pack, ShopDataItem basePack, int bonusGold, DateTime endTime)

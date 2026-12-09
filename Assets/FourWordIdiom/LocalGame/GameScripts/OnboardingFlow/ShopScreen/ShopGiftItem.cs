@@ -1329,7 +1329,7 @@ public class ShopGiftItem : ShopItemBase
 
         var rt = shopPriceText.rectTransform;
         Vector2 pos = rt.anchoredPosition;
-        pos.y = hasDiscount ? -20f : 0f;
+        pos.y = hasDiscount ? -18f : 7f;
         rt.anchoredPosition = pos;
     }
 

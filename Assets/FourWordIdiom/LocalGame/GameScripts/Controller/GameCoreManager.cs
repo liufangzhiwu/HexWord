@@ -43,6 +43,18 @@ public sealed class GameCoreManager : MonoBehaviour
     [SerializeField] private Image backgroundImage;
     [SerializeField] private GameObject changjing01_texiao;
 
+    /// <summary>大厅背景图的「铺满裁切」适配器（挂在 Background 节点上，iPad 上防拉伸变形）</summary>
+    private FullScreenBackgroundFitter _bgFitter;
+    private FullScreenBackgroundFitter BgFitter
+    {
+        get
+        {
+            if (_bgFitter == null && backgroundImage != null)
+                _bgFitter = backgroundImage.GetComponent<FullScreenBackgroundFitter>();
+            return _bgFitter;
+        }
+    }
+
     // ======================= 大厅场景特效（按主题 id 动态加载） =======================
     /// <summary>
     /// 主题 id → 大厅场景特效预制体名（放在 Resources/LobbyEffect 下）。
@@ -384,7 +396,12 @@ public sealed class GameCoreManager : MonoBehaviour
 
     public void ChangeBackgroundImage(Sprite image)
     {
-        backgroundImage.sprite = image;
+        // ★ 走适配器：换图后按新图宽高比重新做「铺满裁切」，iPad（4:3）上不会被横向拉扁。
+        //   颜色不动 —— 大厅背景靠 Image.color 做压暗/淡入淡出。
+        if (BgFitter != null)
+            BgFitter.SetSprite(image);
+        else
+            backgroundImage.sprite = image;
 
         // 清理旧的模糊缓存，更新原图记录
         _originalBgSprite = image;

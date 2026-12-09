@@ -41,6 +41,18 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
     /// <summary>礼包图所在图集名</summary>
     private const string GiftArtAtlas = "ShopGifts";
 
+    /// <summary>
+    /// 默认礼包背景图（图集 ShopGifts）。
+    /// 礼包在 GiftBgSprites 里没有映射、或映射的图取不到时，用这张兜底，不再回退 Prefab 上的旧图。
+    /// </summary>
+    private const string DefaultGiftBgSprite = "tehuibg";
+
+    /// <summary>
+    /// 默认礼包 Icon（图集 ShopGifts）。
+    /// 礼包在 GiftIconSprites 里没有映射、或映射的图取不到时，用这张兜底。
+    /// </summary>
+    private const string DefaultGiftIconSprite = "newgift";
+
     /// <summary>加赠奖励项节点路径（GiftItem 预制体实例）</summary>
     private const string GiftAddItemPath = "UIBase/GiftAddItem";
 
@@ -277,7 +289,10 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
 
     /// <summary>
     /// 按礼包 ID 换掉弹窗的「礼包大图」和「背景图」（都取自图集 ShopGifts）。
-    /// 映射表里没有的礼包 / 取图失败时，回填 Prefab 上的默认图，不会留空。
+    /// 背景图：映射表里没有的礼包 / 取图失败时，统一用 tehuibg 兜底（见 DefaultGiftBgSprite）；
+    ///         连 tehuibg 都取不到才回退 Prefab 上的默认图。
+    /// 礼包大图：映射表里没有 / 取图失败时，统一用 newgift 兜底（见 DefaultGiftIconSprite）；
+    ///           连 newgift 都取不到才回退 Prefab 上的默认图。
     /// </summary>
     private void ApplyGiftArt(string produceNameId)
     {
@@ -303,7 +318,19 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
                 : AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas(iconName, GiftArtAtlas);
             if (icon == null && !string.IsNullOrEmpty(iconName))
                 Debug.LogWarning($"[AdsDiscountScreen] 礼包大图缺失: {iconName} @ {GiftArtAtlas}（{produceNameId}）");
-            giftIcon.sprite = icon != null ? icon : _defaultGiftIcon;
+
+            // 没有映射 / 取图失败 → 统一用 newgift 兜底；连它都取不到才回退 Prefab 默认图
+            if (icon == null)
+            {
+                icon = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas(DefaultGiftIconSprite, GiftArtAtlas);
+                if (icon == null)
+                {
+                    Debug.LogWarning($"[AdsDiscountScreen] 默认礼包大图缺失: {DefaultGiftIconSprite} @ {GiftArtAtlas}，回退 Prefab 默认图");
+                    icon = _defaultGiftIcon;
+                }
+            }
+
+            giftIcon.sprite = icon;
         }
 
         if (giftBgImage != null)
@@ -313,10 +340,24 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
                 : AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas(bgName, GiftArtAtlas);
             if (bg == null && !string.IsNullOrEmpty(bgName))
                 Debug.LogWarning($"[AdsDiscountScreen] 礼包背景图缺失: {bgName} @ {GiftArtAtlas}（{produceNameId}）");
-            giftBgImage.sprite = bg != null ? bg : _defaultGiftBg;
+
+            // 没有映射 / 取图失败 → 统一用 tehuibg 兜底；连它都取不到才回退 Prefab 默认图
+            if (bg == null)
+            {
+                bg = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas(DefaultGiftBgSprite, GiftArtAtlas);
+                if (bg == null)
+                {
+                    Debug.LogWarning($"[AdsDiscountScreen] 默认背景图缺失: {DefaultGiftBgSprite} @ {GiftArtAtlas}，回退 Prefab 默认图");
+                    bg = _defaultGiftBg;
+                }
+            }
+
+            giftBgImage.sprite = bg;
         }
 
-        Debug.Log($"[AdsDiscountScreen] 礼包图: {produceNameId} → icon={iconName ?? "默认"}, bg={bgName ?? "默认"}");
+        Debug.Log($"[AdsDiscountScreen] 礼包图: {produceNameId} → " +
+                  $"icon={(string.IsNullOrEmpty(iconName) ? DefaultGiftIconSprite + "(默认)" : iconName)}, " +
+                  $"bg={(string.IsNullOrEmpty(bgName) ? DefaultGiftBgSprite + "(默认)" : bgName)}");
     }
 
     /// <summary>

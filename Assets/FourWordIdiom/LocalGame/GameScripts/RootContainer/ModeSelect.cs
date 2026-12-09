@@ -57,35 +57,84 @@ public class ModeSelect : UIWindow, IBackGestureClosePanel
 
     private void InitDefaulLevelType()
     {
-        // wordBtn.transform.GetChild(1).gameObject.SetActive(false);
-        // chessBtn.transform.GetChild(1).gameObject.SetActive(false);
-        // hexaBtn.transform.GetChild(1).gameObject.SetActive(false);
-        
-        if (GameDataManager.Instance.UserData.levelMode == (int)LevelType.BlockWord)
+        int levelMode = NormalizeMode(GameDataManager.Instance.UserData.levelMode);
+
+        // 当前模式排到最前面
+        Button currentBtn = GetModeButton(levelMode);
+        if (currentBtn != null) currentBtn.transform.SetAsFirstSibling();
+
+        ApplySelectionState(levelMode);
+    }
+
+    /// <summary>
+    /// 把存档里的模式号收敛到当前 UI 真正存在的三种模式，非法值按拼字处理（与原默认值一致）。
+    /// </summary>
+    private int NormalizeMode(int mode)
+    {
+        if (mode == (int)LevelType.BlockWord
+            || mode == (int)LevelType.ChessWord
+            || mode == (int)LevelType.HexWord)
         {
-            hexaBtn.transform.SetAsFirstSibling();
+            return mode;
         }
-        else if (GameDataManager.Instance.UserData.levelMode == (int)LevelType.ChessWord)
+
+        return (int)LevelType.ChessWord;
+    }
+
+    /// <summary>
+    /// 模式 → 入口卡片。成语消（BlockWord）卡片在当前预制体里是关闭的，
+    /// 这种情况下回落到层层消，与点击该卡片的实际行为保持一致。
+    /// </summary>
+    private Button GetModeButton(int mode)
+    {
+        switch ((LevelType)mode)
         {
-            chessBtn.transform.SetAsFirstSibling();
-        }
-        else if (GameDataManager.Instance.UserData.levelMode == (int)LevelType.HexWord)
-        {
-            hexaBtn.transform.SetAsFirstSibling();
-        }
-        
-        int levelmode = GameDataManager.Instance.UserData.levelMode;
-        
-        switch ((LevelType)levelmode)
-        {
-            case LevelType.BlockWord:
-            case LevelType.HexWord:
-                hexaBtn.transform.GetChild(1).gameObject.SetActive(true);
-                break;
             case LevelType.ChessWord:
-                chessBtn.transform.GetChild(1).gameObject.SetActive(true);
-                break;
+                return chessBtn;
+            case LevelType.BlockWord:
+                return (wordBtn != null && wordBtn.gameObject.activeSelf) ? wordBtn : hexaBtn;
+            case LevelType.HexWord:
+                return hexaBtn;
+            default:
+                return null;
         }
+    }
+
+    /// <summary>
+    /// 卡片里的勾选节点叫 Select，但三张卡的下标并不统一（成语消是第 2 个子节点，另两张是第 4 个），
+    /// 所以按名字取，取不到再退回原下标 3。
+    /// </summary>
+    private static Transform GetSelectNode(Button btn)
+    {
+        if (btn == null) return null;
+
+        Transform select = btn.transform.Find("Select");
+        if (select == null && btn.transform.childCount > 3)
+        {
+            select = btn.transform.GetChild(3);
+        }
+
+        return select;
+    }
+
+    /// <summary>
+    /// 按模式刷新三个勾选框：只让当前模式那张卡显示勾选。
+    /// 重启游戏时预制体默认勾在拼字卡上，必须由存档的 levelMode 覆盖。
+    /// </summary>
+    private void ApplySelectionState(int mode)
+    {
+        Button currentBtn = GetModeButton(mode);
+        if (currentBtn == null) return;
+
+        Button[] allBtns = { wordBtn, chessBtn, hexaBtn };
+        foreach (Button btn in allBtns)
+        {
+            Transform select = GetSelectNode(btn);
+            if (select == null) continue;
+            select.gameObject.SetActive(btn == currentBtn);
+        }
+
+        Debug.Log($"[SelectMode] 选择框同步：levelMode={mode}({(LevelType)mode})，卡片={currentBtn.name}");
     }
 
     private void InitUI()
@@ -93,7 +142,10 @@ public class ModeSelect : UIWindow, IBackGestureClosePanel
         InitLevelType(LevelType.BlockWord);
         InitLevelType(LevelType.ChessWord);
         InitLevelType(LevelType.HexWord);
-        
+
+        // 每次打开都按当前存档重新勾选，避免别的入口改了 levelMode 后勾选还是旧的
+        ApplySelectionState(NormalizeMode(GameDataManager.Instance.UserData.levelMode));
+
         GameCoreManager.Instance.ToggleBackgroundBlur(true);
     }
 
@@ -181,31 +233,16 @@ public class ModeSelect : UIWindow, IBackGestureClosePanel
 
     private void SelectMode(int mode)
     {
-        
-            Button LevelBtn = null;
-            Transform select = null;
-            int stage = 0;
-           
-            hexaBtn.transform.GetChild(3).gameObject.SetActive(false);
-            chessBtn.transform.GetChild(3).gameObject.SetActive(false);
-        
-            switch ((LevelType)mode)
-            {
-                case LevelType.BlockWord:
-                case LevelType.HexWord:
-                    LevelBtn = hexaBtn;
-                    break;
-                case LevelType.ChessWord:
-                    LevelBtn = chessBtn;
-                    break;
-            }
-            select= LevelBtn.transform.GetChild(3);
-            // Debug.Log("当前选择的模式" + (mode+1));
-            GameDataManager.Instance.UserData.levelMode = mode;
-            select.gameObject.SetActive(true);
-            GameDataManager.Instance.UserData.SaveData();
-      
-       
+        mode = NormalizeMode(mode);
+
+        // Debug.Log("当前选择的模式" + (mode+1));
+        GameDataManager.Instance.UserData.levelMode = mode;
+
+        // 只显示当前模式的勾选，另外两个关掉（勾选节点下标不统一，统一走 Select 名字查找）
+        ApplySelectionState(mode);
+
+        GameDataManager.Instance.UserData.SaveData();
+
         ClosePopup();
     }
 

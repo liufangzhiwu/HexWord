@@ -124,7 +124,6 @@ SpriteAtlas:
     - 69dc1a731a767ca4c8203c38bd998a52: 21300000
     - 7ac78b83f59ff4b4eac68ec574551ad1: 21300000
     - 5037919353f52434f8625049c01489ab: 21300000
-    - d2e9d6938e062c04cb9313fd5af3f17e: 21300000
     - e7267a93ed9d3724ebb69a30c1c67c54: 21300000
     - 4666b2a30de3c264b9f0eca09e364d19: 21300000
     - 2e8dc4a39533b124aa80325e6ffd83ed: 21300000
@@ -420,7 +419,6 @@ SpriteAtlas:
   - {fileID: 21300000, guid: 69dc1a731a767ca4c8203c38bd998a52, type: 3}
   - {fileID: 21300000, guid: 7ac78b83f59ff4b4eac68ec574551ad1, type: 3}
   - {fileID: 21300000, guid: 5037919353f52434f8625049c01489ab, type: 3}
-  - {fileID: 21300000, guid: d2e9d6938e062c04cb9313fd5af3f17e, type: 3}
   - {fileID: 21300000, guid: e7267a93ed9d3724ebb69a30c1c67c54, type: 3}
   - {fileID: 21300000, guid: 4666b2a30de3c264b9f0eca09e364d19, type: 3}
   - {fileID: 21300000, guid: 2e8dc4a39533b124aa80325e6ffd83ed, type: 3}
@@ -715,7 +713,6 @@ SpriteAtlas:
   - List Container
   - bg_lotusleaf_2
   - name_select
-  - "\u590D\u6D3B\u5F39\u7A971@1x"
   - infolevel_bg
   - wordDetailbg
   - leftbtn
