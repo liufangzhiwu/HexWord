@@ -23,7 +23,8 @@ public class ZenRankStartScreen : UIWindow, IBackGestureClosePanel
     [SerializeField] private Slider progressBar;          // 进度条
     
     [Header("匹配规则设置")]
-    [SerializeField] private int targetPlayerCount = 30;     // 逻辑上需要匹配的总人数
+    [SerializeField] private int targetPlayerCount = 30;     // 莲心榜逻辑上需要匹配的总人数
+    [SerializeField] private int fishTargetPlayerCount = 5;  // 竞速假匹配人数（你 + 4 个对手，更贴近一局的 5 人规模）
     [SerializeField] private int maxVisualAvatars = 4;       // 视觉上雷达图最多同时显示的头像数量 (防止拥挤)
     
     [Header("雷达图设置")]
@@ -33,6 +34,11 @@ public class ZenRankStartScreen : UIWindow, IBackGestureClosePanel
     [SerializeField] private RectTransform radarCircle;    // 雷达中心的园从小变大到420
     [SerializeField] private RectTransform radarLine; // 雷达扫描的线
     [SerializeField] private float radarRotateDuration = 2.5f; //  转一圈需要几秒（越小转得越快）
+    [SerializeField] private float fishMatchSpeedScale = 0.5f; // 竞速雷达「转速」倍率（越小越快，0.5≈1.25s/圈）；仅作用于竞速，不改莲心榜 30 人匹配
+    // ★ 竞速假匹配「总时长」独立参数（秒）：目标约 1.8s（0.2 前置 + 1.4 进度条 + 0.2 收尾）。
+    //   与上面的转速解耦——雷达仍快速旋转（约 1.25s/圈），但整个「加入→进竞速页」过程控制在约 1.8s。
+    //   调这一个值即可改总时长，不影响莲心榜 30 人匹配。
+    [SerializeField] private float fishMatchDuration = 1.8f;
     [SerializeField] private float avatarMinDistance = 120f; // 头像之间的最小安全距离（请根据实际头像 UI 的宽高/直径在 Inspector 中调整）
     
     private Vector2 _originalCircleSize; //用于缓存雷达圆的初始大小
@@ -46,6 +52,28 @@ public class ZenRankStartScreen : UIWindow, IBackGestureClosePanel
     private bool _isForcedMode = false;
     // 变量类型改为 string
     private string _returnTargetPanel = PanelType.PrimaryInterface;
+
+    // ===== 竞速（Fish）复用同一套雷达假匹配 =====
+    /// <summary>是否处于竞速模式：跳过阶段1与莲心榜联网加入，只表演雷达匹配，结束后回调进竞速页。</summary>
+    private bool _fishMode;
+    /// <summary>匹配完成后的回调（竞速进入 DashCompetition）。</summary>
+    private System.Action _fishMatchCallback;
+
+    /// <summary>
+    /// 静态请求标记：调用方必须在 ShowPanel 之前调用本方法。
+    /// 面板是被懒加载/复用的，OnEnable 早于外部拿到组件，靠实例方法设模式会赶不上，
+    /// 所以用「先置静态标记 → OnEnable 消费」的方式保证首次打开就是竞速模式。
+    /// </summary>
+    private static bool _fishMatchRequested;
+    private static System.Action _fishMatchCallbackPending;
+
+    /// <summary>请求以「竞速假匹配」方式打开本面板（须在 ShowPanel 之前调用）。</summary>
+    public static void RequestFishMatch(System.Action onMatched)
+    {
+        _fishMatchRequested = true;
+        _fishMatchCallbackPending = onMatched;
+    }
+
     protected override void InitializeUIComponents()
     {
         // 绑定按钮点击事件
@@ -72,6 +100,21 @@ public class ZenRankStartScreen : UIWindow, IBackGestureClosePanel
         InitLanguageAndData();
         ResetRadarUI();
         ClearAllAvatars();
+
+        // ★ 竞速假匹配：跳过阶段1与莲心榜的联网逻辑，直接播放雷达匹配，结束后回调进竞速页
+        if (_fishMatchRequested)
+        {
+            _fishMatchRequested = false;
+            _fishMatchCallback = _fishMatchCallbackPending;
+            _fishMatchCallbackPending = null;
+            PlayFishMatch();
+            return;
+        }
+
+        _fishMode = false;
+        _fishMatchCallback = null;
+        _fishMatchCallbackPending = null;
+
         if (ZenRankManager.Instance != null)
         {
             ZenRankManager.Instance.OnRankTimerTick += UpdateTimerUI;
@@ -98,6 +141,8 @@ public class ZenRankStartScreen : UIWindow, IBackGestureClosePanel
         }
         radarLine?.DOKill();
         radarCircle?.DOKill();
+        _fishMode = false;
+        _fishMatchCallback = null;
         foreach (var avatar in activeAvatars)
         {
             if (avatar != null)
@@ -171,6 +216,33 @@ public class ZenRankStartScreen : UIWindow, IBackGestureClosePanel
             }
         }
     }
+    /// <summary>
+    /// 竞速假匹配：直接展示阶段2（雷达），复用莲心榜同一套头像散布 / 进度条 / 雷达动画。
+    /// 与莲心榜的区别只有两点：① 不订阅榜单计时器、不拉榜单；② 结束后不请求服务器加入，直接回调进竞速页。
+    /// </summary>
+    private void PlayFishMatch()
+    {
+        _fishMode = true;
+        _isForcedMode = false;
+
+        stage1Panel.SetActive(false);
+        stage2Panel.SetActive(true);
+        closeButton.gameObject.SetActive(true);
+        startGameButton.interactable = false;
+
+        // 提示文案与莲心榜共用 Multilingual 的 Matching（MatchLanguage 里没有这个 key）
+        if (stage2TipText != null)
+            stage2TipText.text = MultilingualManager.Instance.GetString("Matching");
+
+        ResetRadarUI();
+        ClearAllAvatars();
+
+        if (matchCoroutine != null)
+            StopCoroutine(matchCoroutine);
+        matchCoroutine = StartCoroutine(SimulateMatchmaking(true));
+        StartRadarAnimations(true);
+    }
+
     // 点击开始游戏按钮
     private void OnStartGameClicked()
     {
@@ -184,15 +256,17 @@ public class ZenRankStartScreen : UIWindow, IBackGestureClosePanel
             StopCoroutine(matchCoroutine);
         }
         // 开始模拟匹配协程
-        matchCoroutine = StartCoroutine(SimulateMatchmaking());
-        StartRadarAnimations();
+        matchCoroutine = StartCoroutine(SimulateMatchmaking(false));
+        StartRadarAnimations(false);
     }
-    // [新增] 启动雷达动画逻辑
-    private void StartRadarAnimations()
+    // 启动雷达动画逻辑（fishMode=竞速假匹配：整体时长按倍率缩短）
+    private void StartRadarAnimations(bool fishMode)
     {
+        float rotateDuration = GetRotateDuration(fishMode);
+
         // 1. 雷达线逻辑：无限匀速旋转
         radarLine?.DOKill();
-        radarLine?.DORotate(new Vector3(0, 0, -360), radarRotateDuration, RotateMode.FastBeyond360)
+        radarLine?.DORotate(new Vector3(0, 0, -360), rotateDuration, RotateMode.FastBeyond360)
             .SetLoops(-1, LoopType.Restart)
             .SetEase(Ease.Linear);
 
@@ -202,12 +276,18 @@ public class ZenRankStartScreen : UIWindow, IBackGestureClosePanel
             radarCircle.DOKill();
             radarCircle.sizeDelta = _originalCircleSize; // 确保开始时是原始尺寸
             
-            // 使用 DOTween 的 Sequence 实现“等待然后变大”的过程
+            // 使用 DOTween 的 Sequence 实现"等待然后变大"的过程
             Sequence circleSeq = DOTween.Sequence().SetLink(gameObject);
-            circleSeq.AppendInterval(0.4f); // 等待配置的时间
-            circleSeq.Append(radarCircle.DOSizeDelta(new Vector2(616,616), radarRotateDuration*2).SetEase(Ease.OutQuad)); // 慢慢变大
+            circleSeq.AppendInterval(fishMode ? 0.15f : 0.4f); // 竞速假匹配缩短前置等待
+            circleSeq.Append(radarCircle.DOSizeDelta(new Vector2(616,616), rotateDuration*2).SetEase(Ease.OutQuad)); // 慢慢变大
             // Sequence 执行完毕后自动停止，圆不再继续变大，而雷达线还在继续转
         }
+    }
+
+    /// <summary>当前匹配模式使用的雷达一圈时长：竞速按 fishMatchSpeedScale 加速，莲心榜保持 prefab 原值。</summary>
+    private float GetRotateDuration(bool fishMode)
+    {
+        return fishMode ? Mathf.Max(0.2f, radarRotateDuration * fishMatchSpeedScale) : radarRotateDuration;
     }
     /// <summary>侧滑 = 点关闭按钮。</summary>
     public void CloseFromBackGesture()
@@ -224,20 +304,34 @@ public class ZenRankStartScreen : UIWindow, IBackGestureClosePanel
             SystemManager.Instance.ShowPanel(PanelType.HeaderSection);
         });
     }
-    // 模拟匹配过程
-    private IEnumerator SimulateMatchmaking()
+    // 模拟匹配过程（fishMode = true 时为竞速假匹配：不联网加入，结束后回调进竞速页）
+    private IEnumerator SimulateMatchmaking(bool fishMode)
     {
+        // ★ 竞速用独立人数（5），莲心榜维持原值（30）；循环上限 / 文案都走这个局部变量
+        int total = fishMode ? Mathf.Max(2, fishTargetPlayerCount) : targetPlayerCount;
+        float rotateDuration = GetRotateDuration(fishMode); // 雷达转速：竞速按倍率加速，莲心榜保持 prefab 原值
+        // ★ 进度条走满所需时间（与雷达转速解耦）：
+        //   竞速 → 用 fishMatchDuration 减去前后固定等待（0.2 + 0.2）≈1.4s，让「加入→进竞速页」总时长约 1.8s；
+        //   莲心榜 → 沿用原「转速 × 1.5」节奏，行为不变。
+        float matchSpan = fishMode
+            ? Mathf.Max(0.5f, fishMatchDuration - 0.4f)
+            : rotateDuration * 1.5f;
+
         int currentPlayerCount = 1; // 初始只有玩家自己
-        UpdateProgressUI(currentPlayerCount);
+        UpdateProgressUI(currentPlayerCount, total);
         ClearAllAvatars(); // 清理旧头像
-        yield return new WaitForSeconds(0.5f);
+        yield return new WaitForSeconds(fishMode ? 0.2f : 0.5f);
         
         // ========== 2. 预先计算所有头像的触发时间点 ==========
         // 在整个 [0, matchTotalDuration] 区间内随机撒点，再排序
+        // 竞速 5 人只撒 4 个对手头像，避免出现「5 人局却刷一堆头像」的违和感
         List<float> avatarSpawnTimes = new List<float>();
-        for (int i = 0; i < 12; i++)
+        int spawnPointCount = fishMode ? Mathf.Max(1, total - 1) : 12;
+        for (int i = 0; i < spawnPointCount; i++)
         {
-            avatarSpawnTimes.Add(Random.Range(0f, radarRotateDuration));
+            // 竞速头像撒点铺满整个匹配时长（≈3.4s），让 4 个对手头像逐步出现，节奏对齐视频倒计时；
+            // 莲心榜仍撒在雷达一圈时间内，行为不变。
+            avatarSpawnTimes.Add(Random.Range(0f, fishMode ? matchSpan : rotateDuration));
         }
         avatarSpawnTimes.Sort();
         
@@ -247,18 +341,20 @@ public class ZenRankStartScreen : UIWindow, IBackGestureClosePanel
         int nextAvatarIndex = 0;
         float lastProgressUpdate = -progressUpdateInterval;
        
-        while (currentPlayerCount < targetPlayerCount)
+        while (currentPlayerCount < total)
         {
             elapsed += Time.deltaTime;
             // ---- 3.1 进度条推进 ----
             if (elapsed - lastProgressUpdate >= progressUpdateInterval)
             {
                 lastProgressUpdate = elapsed;
-                // 用缓动曲线让进度条从 1 平滑到 30（OutQuad 更自然，前快后慢）
-                float t = Mathf.Clamp01(elapsed / (radarRotateDuration * 1.5f));
-                float eased = 1f - (1f - t) * (1f - t); // OutQuad
-                currentPlayerCount = Mathf.RoundToInt(Mathf.Lerp(1, targetPlayerCount, eased));
-                UpdateProgressUI(currentPlayerCount);
+                // ★ 进度条推进：
+                //   竞速 → 用 matchSpan（≈1.4s）线性走满，配合头像逐步出现，总时长约 1.8s；
+                //   莲心榜 → 保留原 OutQuad（前快后慢）+ 原分母，行为不变。
+                float t = Mathf.Clamp01(elapsed / matchSpan);
+                float eased = fishMode ? t : (1f - (1f - t) * (1f - t));
+                currentPlayerCount = Mathf.RoundToInt(Mathf.Lerp(1, total, eased));
+                UpdateProgressUI(currentPlayerCount, total);
             }
             // ---- 3.2 到点就生成头像 ----
             // 注意：这里用 while 是为了防止一帧内跨过多个触发点
@@ -270,12 +366,25 @@ public class ZenRankStartScreen : UIWindow, IBackGestureClosePanel
             }
             yield return null;
         }
-        UpdateProgressUI(targetPlayerCount);
+        UpdateProgressUI(total, total);
         while (activeAvatars.Count < maxVisualAvatars)
         {
             SpawnRandomAvatar();
             yield return new WaitForSeconds(0.05f);
         }
+
+        // ★ 竞速假匹配：表演到此结束，不做服务器加入，关面板后把控制权交回调用方（进竞速页）
+        if (fishMode)
+        {
+            yield return new WaitForSeconds(0.2f);
+
+            System.Action callback = _fishMatchCallback;
+            _fishMatchCallback = null;
+
+            SystemManager.Instance.HidePanel(PanelType.ZenRankStartScreen, true, () => callback?.Invoke());
+            yield break;
+        }
+
         bool isSuccess = false;
         yield return StartCoroutine(ZenRankManager.Instance.RequestJoinZenRankRoutine((res) =>
         {
@@ -312,17 +421,17 @@ public class ZenRankStartScreen : UIWindow, IBackGestureClosePanel
         }
     }
 
-    // 更新进度条和文字
-    private void UpdateProgressUI(int count)
+    // 更新进度条和文字（total 由调用方按模式传入：竞速 5 / 莲心榜 30）
+    private void UpdateProgressUI(int count, int total)
     {
         if (progressBar != null)
         {
-            float progress = (float)count / targetPlayerCount;
+            float progress = total > 0 ? (float)count / total : 0f;
             progressBar.DOValue(progress,0.1f);
         }
         if (stage2ProgressText != null)
         {
-            stage2ProgressText.text = $"<color=#FFDC74>{count}</color>/{targetPlayerCount}";
+            stage2ProgressText.text = $"<color=#FFDC74>{count}</color>/{total}";
         }
     }
 

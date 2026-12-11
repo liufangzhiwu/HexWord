@@ -11,19 +11,18 @@ public class CompetitionFail : UIWindow
 {        
     [SerializeField] private Button closeBtn; // 关闭按钮
     [SerializeField] private Text wordtips;
+    [SerializeField] private Text awardCount;
+    [SerializeField] private Image awardIcon; 
     [SerializeField] private Image titleImage; 
+
+    /// <summary>本次在面板里实际发出去的安慰莲花分（用于回主页后补播飞入动效）</summary>
+    private int _grantedZen;
+    /// <summary>莲花的起飞点（面板里莲花图标的世界坐标）</summary>
+    private Vector3 _grantedZenStart;
+    
     
     protected void Start()
     {
-        //switch (GameDataManager.MainIntance.UserData.LanguageCode)
-        //{
-        //    case "Japanese":
-        //        titleImage.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("riMatchFail");
-        //        break;  
-        //    case "ChineseTraditional":
-        //        titleImage.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("fanMatchFail");
-        //        break;
-        //}
         InitButton();
     }
     
@@ -36,8 +35,50 @@ public class CompetitionFail : UIWindow
 
     private void InitUI()
     {
-        int index=Random.Range(1, 6);
-        wordtips.text = MultilingualManager.Instance.GetString("CarpMatchFailDes0"+index);
+        // ★ 按轮次的失败文案（MatchLanguage.csv）：FailTitle1「错失机遇！」+ FailText{round}
+        wordtips.text = FishInfoController.Instance.GetFailText(GameDataManager.Instance.FishUserSave.rank);
+        UIUtilities.EnableBestFit(wordtips);
+
+        // 安慰奖励（莲花分）：即使没跑完名次（rank = 0）也发，计入莲心榜，并在界面上展示数量与图标。
+        // ★ 2026-12-09 新 MatchConfig 删掉了 encourageZen 列，莲花分并进了 4/5 名那一列（纯莲花分），
+        //   未完成名次按「本轮最低档」取，见 FishInfoController.GetFailCompensationZen()。
+        int encourageZen = FishInfoController.Instance.GetFailCompensationZen();
+        bool hasEncourage = encourageZen > 0;
+
+        if (awardCount != null)
+        {
+            awardCount.gameObject.SetActive(hasEncourage);
+            if (hasEncourage) awardCount.text = "\u00d7 " + encourageZen.ToString();
+        }
+        if (awardIcon != null)
+        {
+            awardIcon.gameObject.SetActive(hasEncourage);
+            if (hasEncourage)
+            {
+                //   UI_Universal/Lotus_Light
+                Sprite lotus = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("Lotus_Light");
+                awardIcon.sprite = lotus;
+            }
+        }
+
+        // 发放只做一次：面板若被重复 OnEnable（关闭动画未结束又被打开），不能重复加莲花分。
+        //   复用 iscliam（本轮奖励已领取）作幂等标记，Close 时 ResetFishData 会清掉。
+        var save = GameDataManager.Instance.FishUserSave;
+        if (hasEncourage && !save.iscliam)
+        {
+            GameDataManager.Instance.UserData.zenCount += encourageZen;
+            GameDataManager.Instance.UserData.overallZenScore += encourageZen;
+            save.iscliam = true;
+            _grantedZen += encourageZen;
+            Debug.Log($"[Fish] 未完成名次安慰莲花分发放 +{encourageZen}（第 {save.curround} 轮，zenCount={GameDataManager.Instance.UserData.zenCount}）");
+        }
+        if (hasEncourage)
+        {
+            // 兜底起点：主页正常情况下是用 ZenTable/loust 作为起飞点的，
+            //   只有在主页找不到分数锚点时才退回到这里的莲花图标位置。
+            Transform startNode = awardIcon != null ? awardIcon.transform : closeBtn != null ? closeBtn.transform : transform;
+            _grantedZenStart = startNode.position;
+        }
     }
    
     protected void InitButton()
@@ -53,13 +94,33 @@ public class CompetitionFail : UIWindow
         TimeSpan ts = DateTime.Now.Subtract(DateTime.Parse(GameDataManager.Instance.FishUserSave.roundstarttime));
         AnalyticMgr.ActivityComplete("竞速活动",(int)ts.TotalSeconds);
        
-        GameDataManager.Instance.FishUserSave.UpdateRound(-1);
+        // ★ 需求6：挑战失败（未完赛/未晋级）→ 回到阶段1，玩家在活动周期内可从第一阶段重新参与
+        //   （原来是不退阶段、可再次挑战当前阶段；更早是 UpdateRound(-1) 退上一阶段）
+        GameDataManager.Instance.FishUserSave.curround = 1;
         GameDataManager.Instance.FishUserSave.ResetFishData();
         FishInfoController.Instance.FishMatchOver();
 
+        // ★ 安慰莲花分是在 OnEnable 里直接加到 UserData 的，这里显式落盘（含云端推送），
+        //   避免玩家看完界面直接杀进程导致莲花分丢失。
+        GameDataManager.Instance.CommitGameData();
+
+        // ★ 回主页后补播动效：先在 ZenTable/loust/Text 上把莲花分逐级加上去，
+        //   加完再从这朵莲花起飞，飞向主页的 ZenRank 按钮（与关卡结算页同款手感）。
+        //   在本面板里播会被关闭动画盖住，所以登记给常驻的 CustomFlyInManager，由主页消费。
+        //   只有确实要回大厅时才登记；其余去向直接丢弃，避免动画延迟到很久以后才冒出来。
+        QueuePendingZenFlyIn();
+
         if (GameCoreManager.Instance.PanelState == PanelState.MainMenuPanel)
         {
-            SystemManager.Instance.ShowPanel(PanelType.PrimaryInterface);
+            UIWindow lobby = SystemManager.Instance.ShowPanel(PanelType.PrimaryInterface);
+            // ★ 竞速过程中主页通常一直 active（竞速面板只是盖在上面），
+            //   这时 ShowPanel 不会触发 PrimaryInterface.OnEnable，
+            //   所以显式叫一次莲花飞入（内部有 pending 判空 + 防重入，两处都调也只播一次）。
+            PrimaryInterface primary = lobby as PrimaryInterface;
+            if (primary != null)
+                primary.PlayPendingZenFlyIn();
+            else
+                Debug.LogWarning("[ZenFlyIn] 拿不到 PrimaryInterface 实例，跳过莲花飞入（莲花分已入账）");
         }else if (GameCoreManager.Instance.PanelState == PanelState.FinishHexPanel)
         {
             //SystemManager.Instance.ShowPanel(PanelType.StageFinishView);
@@ -73,6 +134,34 @@ public class CompetitionFail : UIWindow
     public override void OnHideAnimationEnd()
     {
         base.OnHideAnimationEnd();
+    }
+
+    /// <summary>
+    /// 把本次领到的安慰莲花分登记给飞入管理器，等回主页再播「分数上涨 + 飞入莲心榜入口」。
+    /// 只有「回大厅」这一条路径才登记（PanelState == MainMenuPanel），
+    /// 其它去向（结算页/关卡内）直接丢弃，避免动画延迟到很久以后才冒出来。
+    /// </summary>
+    private void QueuePendingZenFlyIn()
+    {
+        if (_grantedZen <= 0) return;
+
+        if (CustomFlyInManager.Instance == null)
+        {
+            _grantedZen = 0;
+            return;
+        }
+
+        if (GameCoreManager.Instance.PanelState == PanelState.MainMenuPanel)
+        {
+            CustomFlyInManager.Instance.QueueZenFlyIn(_grantedZen, _grantedZenStart);
+            Debug.Log($"[Fish] 已登记回主页播放的莲花飞入 +{_grantedZen}");
+        }
+        else
+        {
+            CustomFlyInManager.Instance.ClearPendingZen("失败页关闭后不是回主页");
+        }
+
+        _grantedZen = 0;
     }
 
     protected override void OnDisable()

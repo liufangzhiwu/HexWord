@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using DG.Tweening;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 public static class UIUtilities
@@ -69,34 +70,54 @@ public static class UIUtilities
         });
     }
     
-    public static void AddVibraClickAction(this Button targetButton, UnityAction onClickAction, string soundName = "Button", bool includeAnimation = true)
+    /// <summary>
+    /// 按钮点击反馈：音效、震动、点击事件都在点击瞬间同步触发；缩放只是视觉反馈，不阻塞事件。
+    /// ★ 原来 onClickAction 挂在 DOScale(0.9) 的 OnComplete 里，要等 0.11s 缩完才执行，
+    ///   表现为「点了没反应、缩完才触发」，与同文件的 AddClickAction 口径不一致，已改成立即触发。
+    /// </summary>
+    public static void AddVibraClickAction(this Button targetButton, UnityAction onClickAction, string soundName = "Button", bool includeAnimation = true, bool playSound = true)
     {
         targetButton.onClick.AddListener(() =>
         {
-            if (!string.IsNullOrEmpty(soundName))
+            // 1. 点击反馈立即生效：不等待任何动画
+            if (playSound)
             {
-                AudioManager.Instance.PlaySoundEffect(soundName);
+                string playClip = string.IsNullOrEmpty(soundName) ? "Button" : soundName;
+                AudioManager.Instance.PlaySoundEffect(playClip);
             }
-            else
-            {
-                AudioManager.Instance.PlaySoundEffect("Button");
-            }
-
-            if (includeAnimation)
-            {
-                targetButton.transform.DOScale(new Vector3(0.85f, 0.85f, 0.85f), 0.11f).OnComplete(() =>
-                {
-                    onClickAction?.Invoke();
-                    targetButton.transform.DOScale(Vector3.one, 0.11f);
-                });
-            }
-            else
-            {
-                onClickAction?.Invoke();
-            }
-
             AudioManager.Instance.TriggerVibration(40, 50);
+            onClickAction?.Invoke();
+
+            // 2. 缩放动画独立播放（onClickAction 可能已关闭/销毁面板，这里判空后再播）
+            if (!includeAnimation || targetButton == null || targetButton.transform == null) return;
+
+            targetButton.transform.DOScale(new Vector3(0.9f, 0.9f, 0.9f), 0.11f).OnComplete(() =>
+            {
+                if (targetButton != null && targetButton.transform != null)
+                    targetButton.transform.DOScale(Vector3.one, 0.11f);
+            });
         });
+    }
+
+    /// <summary>
+    /// 按下瞬间就发声（不等 <see cref="Button.onClick"/> 的抬手）。
+    /// Button.onClick 在**抬手**时触发，本身比"按下"晚 50~100ms；再叠加设备音频延迟，
+    /// 像「关闭」这种 0.13s 就退场结束的按钮，听感就变成"面板都没了才响"。
+    /// ★ 必须配合 <see cref="AddVibraClickAction"/> 的 playSound:false 使用，否则会叠两次音。
+    /// </summary>
+    public static void AddPressSound(this Button targetButton, string soundName = "Button")
+    {
+        if (targetButton == null) return;
+
+        EventTrigger trigger = targetButton.GetComponent<EventTrigger>();
+        if (trigger == null) trigger = targetButton.gameObject.AddComponent<EventTrigger>();
+
+        EventTrigger.Entry entry = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
+        entry.callback.AddListener(_ =>
+        {
+            AudioManager.Instance.PlaySoundEffect(string.IsNullOrEmpty(soundName) ? "Button" : soundName);
+        });
+        trigger.triggers.Add(entry);
     }
 
     public static float ConvertPercentageToDecimal(string percentageText)

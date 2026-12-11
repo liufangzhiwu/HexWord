@@ -12,11 +12,12 @@ public class DashCompetition : UIWindow
 {               
     [SerializeField] private Button CloseBtn; // 关闭按钮    
     [SerializeField] private Button HelpBtn; // 关闭按钮    
+    [SerializeField] private Button StartBtn; // 开始按钮    
     [SerializeField] private Image Background; // 关闭按钮    
   
           
     [SerializeField] private GameObject BoxsParent;        
-    [SerializeField] private Image titleImage;        
+    [SerializeField] private Text titleText;        
     [SerializeField] private Text timeText;        
     [SerializeField] private Text tipsText; 
     [SerializeField] private GameObject FishLists;   
@@ -54,6 +55,15 @@ public class DashCompetition : UIWindow
         Game.self?.Ads?.HideBanner();
         FishInfoController.Instance.OnFishTimeUpdated += UpdateFishTime;
         FishInfoController.Instance.OnFishMatchOver += OnClosePanel;
+
+        // ★ 开始按钮只在「本轮尚未开局」时显示：
+        //   匹配完成进面板后等玩家点开始；比赛中从主页/结算页回来看进度时不再显示。
+        EnsureStartButton();
+        if (StartBtn != null)
+            StartBtn.gameObject.SetActive(string.IsNullOrEmpty(GameDataManager.Instance.FishUserSave.roundstarttime));
+
+        // ★ 进入活动页即刷新一次活动进度（间隔不足 30s 时只累计、不推进）
+        FishInfoController.Instance.RefreshRaceProgress(FishInfoController.RaceRefreshReason.EnterPanel, 0);
 
         if (fishItems.Count >= 4)
         {
@@ -163,6 +173,9 @@ public class DashCompetition : UIWindow
 
         while (!fishSave.iscliam)
         {
+            // ★ 活动页驻留时按 30s 节奏推进机器人（内部有最小间隔保护）
+            FishInfoController.Instance.RefreshRaceProgress(FishInfoController.RaceRefreshReason.Tick, 0);
+
             progressComplete=FishInfoController.Instance.RoundFishIsOver();
             FishInfoController.Instance.RoundResultFishRank();
             // 合并UI更新逻辑
@@ -268,9 +281,11 @@ public class DashCompetition : UIWindow
             
             if (GameDataManager.Instance.FishUserSave.isRoundOver)
             {
-                if (GameDataManager.Instance.FishUserSave.rank <= 3&&GameDataManager.Instance.FishUserSave.rank >0)
+                // ★ 新配置：所有排名皆有奖励 → 1~5 名统一走结算面板领奖。
+                //   原来只有 1~3 名进 MatchSuccess，4/5 名进 CompetitionFail（无奖励可领）。
+                if (GameDataManager.Instance.FishUserSave.rank > 0)
                 {
-                    yield return new WaitForSeconds(1.2f);
+                    yield return new WaitForSeconds(GameDataManager.Instance.FishUserSave.rank <= 3 ? 1.2f : 0.8f);
                     SystemManager.Instance.ShowPanel(PanelType.MatchSuccess);
                 }
                 else
@@ -291,28 +306,28 @@ public class DashCompetition : UIWindow
         if (UIUtilities.IsiPad())
         {
             Background.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("fishbigbg");
-            FishLists.GetComponent<VerticalLayoutGroup>().spacing = -40;
-            BoxsParent.transform.localScale = new Vector3(1.071f, 1.071f, 1f);
-            BoxsParent.GetComponent<HorizontalLayoutGroup>().spacing =15f;
-            BoxsParent.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -685);
-            titleImage.transform.parent.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -970);
+            FishLists.GetComponent<VerticalLayoutGroup>().spacing = -15;
+            // BoxsParent.transform.localScale = new Vector3(1.071f, 1.071f, 1f);
+            // BoxsParent.GetComponent<HorizontalLayoutGroup>().spacing =15f;
+            // BoxsParent.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -685);
+            //titleText.transform.parent.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -970);
          
             // 设置偏移值
-            rectTransform.offsetMax = new Vector2(0, -1120.8f); // right 和 top
+            rectTransform.offsetMax = new Vector2(0, -993f); // right 和 top
             rectTransform.offsetMin = new Vector2(0, 1543.05f); // Left 和 Bottom
         }
         else
         {
             Background.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("fishbg");
             float scale=UIUtilities.GetScreenRatio();
-            FishLists.GetComponent<VerticalLayoutGroup>().spacing =Math.Clamp(-40 * scale, -40,100);
-            BoxsParent.transform.localScale = Vector3.one*scale;
-            BoxsParent.GetComponent<HorizontalLayoutGroup>().spacing = 40f*scale;
-            BoxsParent.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -670);
-            titleImage.transform.parent.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -985);
+            FishLists.GetComponent<VerticalLayoutGroup>().spacing = -52;
+            // BoxsParent.transform.localScale = Vector3.one*scale;
+            // BoxsParent.GetComponent<HorizontalLayoutGroup>().spacing = 40f*scale;
+            // BoxsParent.GetComponent<RectTransform>().anchoredPosition = new Vector2(0f, -670);
+            //titleText.transform.parent.GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -985);
             // 设置偏移值
             //rectTransform.offsetMax = new Vector2(0, -1180); // right 和 top
-            rectTransform.offsetMax = new Vector2(0, -1180); // right 和 top
+            rectTransform.offsetMax = new Vector2(0, -993); // right 和 top
             rectTransform.offsetMin = new Vector2(0, 1683); // Left 和 Bottom
         }
         
@@ -321,9 +336,19 @@ public class DashCompetition : UIWindow
     
     private void InitUI()
     {
-        int round= GameDataManager.Instance.FishUserSave.curround;
-        FishaiInfoItem infoItem = FishInfoController.Instance.GetCurrFishItem(round);
-        tipsText.text= string.Format( MultilingualManager.Instance.GetString("CarpMatchDes"), infoItem?.wordCount ?? 100 );
+        int round = Mathf.Clamp(GameDataManager.Instance.FishUserSave.curround, 1, FishInfoController.RoundCount);
+        // ★ 按轮次取目标词量（新表 MatchRobatTable 已无「词量」列，按轮次常量 30/50/100/150）
+        int targetWordCount = FishInfoController.Instance.GetRoundTargetWordCount(round);
+        // FishItem 内部按全局静态值比较进度，这里同步校准成本轮目标
+        AppGameSettings.FishTargetWordCount = targetWordCount;
+
+        // 活动页顶部说明：MatchLanguage 的 CarpMatchDes =「答对 {0} 个词赢得奖励，前 {1} 名晋级！」
+        // ★ 数字与开始界面一致：由 FormatMatchNumber 补 <size=70><color=#DD4400> 强调样式，语言表只放纯数字。
+        int upNumber = FishInfoController.Instance.GetUpNumber(round);
+        tipsText.text = FishInfoController.FormatMatchText(
+            FishInfoController.Instance.GetMatchText("CarpMatchDes"),
+            FishInfoController.FormatMatchNumber(targetWordCount),
+            FishInfoController.FormatMatchNumber(upNumber));
     }
    
     private void UpdateFishTime(string time="")
@@ -335,6 +360,46 @@ public class DashCompetition : UIWindow
     {
         CloseBtn.AddVibraClickAction(OnClosePanel); // 绑定关闭按钮事件
         HelpBtn.AddClickAction(OnHelpPanel);
+
+        // ★ 开始按钮：prefab 上 StartBtn 引用原先是空的，这里兜底按路径找一次再绑定
+        EnsureStartButton();
+        if (StartBtn != null)
+            StartBtn.AddVibraClickAction(OnStartBtn);
+    }
+
+    /// <summary>prefab 未绑定 StartBtn 时的兜底查找（节点路径 UIBase/StartBtn）</summary>
+    private void EnsureStartButton()
+    {
+        if (StartBtn != null) return;
+        Transform t = transform.Find("UIBase/StartBtn");
+        if (t != null) StartBtn = t.GetComponent<Button>();
+    }
+
+    /// <summary>
+    /// 玩家点「开始」→ 本轮竞速才正式计时，并留在面板内看鱼跑（不关闭面板）。
+    /// 这段逻辑原先放在 CompetitionStart「加入」时执行，导致匹配一完成就开始跑、玩家还没点开始。
+    /// </summary>
+    private void OnStartBtn()
+    {
+        var save = GameDataManager.Instance.FishUserSave;
+        // 防连点：已开局（roundstarttime 非空）直接忽略
+        if (save == null || !string.IsNullOrEmpty(save.roundstarttime)) return;
+        if (StartBtn != null) StartBtn.gameObject.SetActive(false);
+
+        // 正式开局：清玩家进度 / 开计时 / 打点（OpenRoundTime 现在不再清 AI 数据）
+        save.OpenRoundTime();
+        AchievementManager.Instance.DisableFinishAchieveTable();
+        AnalyticMgr.ActivityBegin("竞速活动");
+
+        // ★ 不再重建 AI 数据：
+        //   4 个对手在「加入 + 假匹配」进入本面板时已由 CrateFishAIItem() 匹配好，
+        //   写入 save.aiSaveDatas 并绑定到 fishItems；OpenRoundTime 也不再清空它们。
+        //   原先这里再调一次 InitializeAIData，等于把已匹配好的机器人又刷新了一遍
+        //   （昵称 / 能力 / 关卡全变，SetAiFishData 还会重绑），现移除。
+        //   驻留的 UpdateFishItemUI 协程在新计时下继续推进，鱼随进度往终点游。
+
+        // 玩家鱼归位到起点（进度已由 OpenRoundTime 清零）
+        if (userfishItem != null) userfishItem.UpdateUI(false);
     }
  
     private void OnHelpPanel()

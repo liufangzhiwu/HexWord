@@ -2046,6 +2046,12 @@ public class UserData
     {
         int toolId = GetToolIdByType(type);
 
+        // ★ 竞速玩法：关卡内消耗道具会削弱机器人（宽容系数 Z：灯泡1 / 蝴蝶0.5 / 火箭3）
+        if (value < 0)
+        {
+            FishInfoController.Instance?.NoteToolUsed(type);
+        }
+
         if (toolInfo.ContainsKey(toolId))
         {
             toolInfo[toolId].count += value;

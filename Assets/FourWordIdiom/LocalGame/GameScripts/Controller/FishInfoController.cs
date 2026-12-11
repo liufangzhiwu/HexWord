@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -10,9 +10,16 @@ public class FishaiInfoItem
     public int id;
     //轮次
     public int round;
-    //时间系数
-    public float timeFactor;
+    //能力系数（值越大机器人越强）
+    public float ability;
+    //目标词量（本轮）
     public int wordCount;
+    //每次刷新允许不通关的机器人数量上限
+    public int laxityNumber;
+    //晋级人数（0 = 最后一轮，无晋级）
+    public int upNumber;
+    //旧字段：保留以兼容老配置表
+    public float timeFactor;
     public float minTimer;
 }
 
@@ -25,6 +32,15 @@ public class FishAwardItem
     public List<List<int>> rewardTwo;
     //第三名奖励内容
     public List<List<int>> rewardThree;
+    //★ 第四名奖励内容（新配置：所有排名皆有奖励；旧表没有该列时为 null）
+    public List<List<int>> rewardFour;
+    //★ 第五名奖励内容（旧表没有该列时为 null）
+    public List<List<int>> rewardFive;
+    //★ 鼓励奖励（莲花分，所有参与者都有）
+    public int encourageZen;
+    //★ 按轮次的结算文案 key
+    public string winTextKey;
+    public string loseTextKey;
 }
 
 /// <summary>
@@ -41,6 +57,22 @@ public class FishInfoController : MonoBehaviour
 {
     #region 单例模式
     public static FishInfoController Instance;
+    #endregion
+
+    #region 竞速规则常量（新玩法）
+    /// <summary>活动阶段数（1~4，目标词量 30/50/100/150）</summary>
+    public const int RoundCount = 4;
+    /// <summary>活动每天开放时间（8 点开，次日 0 点关）</summary>
+    public const int DailyOpenHour = 8;
+    /// <summary>两次进度刷新的最小间隔（秒）：间隔不足则只累计、不结算</summary>
+    public const float MinRefreshInterval = 30f;
+    /// <summary>单次刷新可回放的最大时间间隔（秒），防止离线多天后机器人瞬间冲线</summary>
+    public const float MaxRefreshInterval = 600f;
+    /// <summary>玩家速度 V 缺省值（词/秒，≈ 3 秒一个词）</summary>
+    public const float DefaultPlayerSpeed = 0.33f;
+    /// <summary>非通关节点刷新时，玩家"本次通关词量"的固定口径</summary>
+    public const int FixedWordsChess = 10;   // 填字 / 方块消
+    public const int FixedWordsHex = 30;     // 六边形（暂定）
     #endregion
 
     #region 核心字段
@@ -119,106 +151,85 @@ public class FishInfoController : MonoBehaviour
 
     public List<List<int>> GetAwardItems()
     {
-        FishAwardItem awardItem = fishAwardItems.Find((item)=>item.roundid==GameDataManager.Instance.FishUserSave.curround);
-        switch (GameDataManager.Instance.FishUserSave.rank)
+        var save = GameDataManager.Instance.FishUserSave;
+        FishAwardItem awardItem = fishAwardItems.Find((item) => item.roundid == save.curround);
+        if (awardItem == null)
+        {
+            Debug.LogWarning($"[Fish] 未找到轮次 {save.curround} 的奖励配置(MatchConfig)");
+            return new List<List<int>>();
+        }
+
+        // ★ 新配置：所有排名皆有奖励。4/5 名缺列时逐级回退，保证任何名次都能拿到一份奖励，
+        //   不会因为配置漏填而出现"结算页空奖励"。
+        switch (save.rank)
         {
             case 1:
-                return awardItem.rewardOne;
+                return awardItem.rewardOne ?? new List<List<int>>();
             case 2:
-                return awardItem.rewardTwo;
+                return awardItem.rewardTwo ?? awardItem.rewardOne ?? new List<List<int>>();
             case 3:
-                return awardItem.rewardThree;
+                return awardItem.rewardThree ?? awardItem.rewardTwo ?? awardItem.rewardOne ?? new List<List<int>>();
+            case 4:
+                return awardItem.rewardFour ?? awardItem.rewardThree ?? awardItem.rewardTwo ?? awardItem.rewardOne ?? new List<List<int>>();
+            case 5:
+                return awardItem.rewardFive ?? awardItem.rewardFour ?? awardItem.rewardThree ?? awardItem.rewardTwo ?? awardItem.rewardOne ?? new List<List<int>>();
         }
-        
-        return null;
+
+        return new List<List<int>>();
     }
 
+    /// <summary>
+    /// 计算本轮名次（新玩法：按已跑词量降序；同词量玩家优先，其次先到终点者）。
+    /// 名次从 1 开始连续编号，玩家本轮进度为 0 时视为无排名（入口不显示角标）。
+    /// </summary>
     public List<FishRankInfo> RoundResultFishRank()
     {
-        int playerWordProgress = GameDataManager.Instance.FishUserSave.Puzzleprogress;
-        int userUseTime = GameDataManager.Instance.FishUserSave.updatePuzzleusetime;
-        int round= GameDataManager.Instance.FishUserSave.curround;
-        FishaiInfoItem infoItem = GetCurrFishItem(round);
-        AppGameSettings.FishTargetWordCount=infoItem.wordCount;
-        int fishTargetWordCount =  AppGameSettings.FishTargetWordCount;
-        // 合并符合条件的AI和玩家数据，并包含usetime
-        var query = GameDataManager.Instance.FishUserSave.aiSaveDatas
-            .Where(ai => ai.Puzzleprogress >= fishTargetWordCount)
-            .Select(ai => new { IsPlayer = false, UseTime = ai.updatePuzzleusetime, Data = ai })
-            .ToList();
+        var save = GameDataManager.Instance.FishUserSave;
+        int round = save.curround;
+        int target = GetRoundTargetWordCount(round);
+        AppGameSettings.FishTargetWordCount = target;
 
-        // 添加玩家数据（如果符合条件）
-        if (playerWordProgress >= fishTargetWordCount)
+        var entries = new List<(bool IsPlayer, FishAISaveData Data, int Progress)>();
+        if (save.aiSaveDatas != null)
         {
-            query.Add(new { IsPlayer = true, UseTime = userUseTime, Data = (FishAISaveData)null });
+            foreach (var ai in save.aiSaveDatas)
+            {
+                if (ai == null) continue;
+                entries.Add((false, ai, ai.Puzzleprogress));
+            }
         }
+        if (save.Puzzleprogress > 0)
+            entries.Add((true, null, save.Puzzleprogress));
 
+        entries.Sort((a, b) =>
+        {
+            if (b.Progress != a.Progress) return b.Progress.CompareTo(a.Progress);
+            // 同进度：玩家优先，避免并列时把玩家挤到后面
+            if (a.IsPlayer != b.IsPlayer) return a.IsPlayer ? -1 : 1;
+            int fa = a.Data != null ? (a.Data.finishOrder > 0 ? a.Data.finishOrder : int.MaxValue) : int.MaxValue;
+            int fb = b.Data != null ? (b.Data.finishOrder > 0 ? b.Data.finishOrder : int.MaxValue) : int.MaxValue;
+            if (fa != fb) return fa.CompareTo(fb);
+            return (a.Data?.aiid ?? 0).CompareTo(b.Data?.aiid ?? 0);
+        });
+
+        var result = new List<FishRankInfo>();
         int rank = 0;
-        var result = query
-            .OrderBy(x => x.UseTime)                  // 按usetime升序排列（用时短者靠前）
-            .GroupBy(x => x.UseTime)                  // 按usetime分组，共享同一排名
-            .SelectMany(g => g.Select((x, i) =>
-            {
-                rank +=1; // 处理并列排名
-
-                // 更新AI数据的排名
-                if (!x.IsPlayer)
-                {
-                    x.Data.rank = rank;
-                }
-                // 玩家排名存储在FishUserSave中
-                else
-                {
-                    GameDataManager.Instance.FishUserSave.rank = rank;
-                }
-
-                return new FishRankInfo
-                {
-                    IsPlayer = x.IsPlayer,
-                    name = x.IsPlayer ? "" : x.Data.ainame,
-                    Rank = rank
-                };
-            }))
-            .ToList();
-
-        var leftquery = GameDataManager.Instance.FishUserSave.aiSaveDatas
-           .Where(ai => ai.Puzzleprogress < fishTargetWordCount&&ai.Puzzleprogress>0)
-            .Select(ai => new { IsPlayer = false, leftword = fishTargetWordCount - ai.Puzzleprogress,usetime=ai.updatePuzzleusetime, Data = ai })
-           .ToList();
-
-        if (playerWordProgress < fishTargetWordCount&&playerWordProgress>0)
+        foreach (var x in entries)
         {
-            leftquery.Add(new { IsPlayer = true, leftword = fishTargetWordCount- playerWordProgress,usetime= userUseTime, Data = (FishAISaveData)null });
+            rank++;
+            if (x.IsPlayer) save.rank = rank;
+            else x.Data.rank = rank;
+
+            result.Add(new FishRankInfo
+            {
+                IsPlayer = x.IsPlayer,
+                name = x.IsPlayer ? "" : x.Data.ainame,
+                Rank = rank
+            });
         }
 
-
-        leftquery.OrderBy(x => x.usetime).ToList();
-
-        leftquery.OrderBy(x => x.leftword)
-             .GroupBy(x => x.leftword)                  // 按wordprogress分组，共享同一排名
-            .SelectMany(g => g.Select((x, i) =>           
-            {
-                rank += 1; // 处理并列排名
-
-                // 更新AI数据的排名
-                if (!x.IsPlayer)
-                {
-                    x.Data.rank = rank;
-                }
-                // 玩家排名存储在FishUserSave中
-                else
-                {
-                    GameDataManager.Instance.FishUserSave.rank = rank;
-                }
-
-                return new FishRankInfo
-                {
-                    IsPlayer = x.IsPlayer,
-                    name = x.IsPlayer ? "" : x.Data.ainame,
-                    Rank = rank
-                };
-            }))
-            .ToList();
+        if (save.Puzzleprogress <= 0)
+            save.rank = 0;
 
         return result;
     }
@@ -229,40 +240,36 @@ public class FishInfoController : MonoBehaviour
     /// <returns></returns>
     public bool IsShowFishProgressAnim()
     {
-        if (GameDataManager.Instance.FishUserSave.Puzzleprogress >= AppGameSettings.FishTargetWordCount)
-        {
-            return false;
-        }
-        
-        int targetOver=GameDataManager.Instance.FishUserSave.aiSaveDatas.FindAll((item)=>item.Puzzleprogress >= AppGameSettings.FishTargetWordCount).Count;
-        
-        if(targetOver>=3)
-            return false;
-        
-        if(string.IsNullOrEmpty(GameDataManager.Instance.FishUserSave.roundstarttime))
-            return false;
-        
+        var save = GameDataManager.Instance.FishUserSave;
+        if (RoundFishIsOver()) return false;
+        if (string.IsNullOrEmpty(save.roundstarttime)) return false;
         return true;
     }
 
 
     /// <summary>
-    /// 竞速回合比赛是否结束
+    /// 竞速回合比赛是否结束（新规则）：
+    ///   第三名决出即结束（含玩家），所以终点人数 ≥ 3 就结束；
+    ///   玩家自己跑到终点也算结束（玩家必在前三）。
     /// </summary>
     /// <returns></returns>
     public bool RoundFishIsOver()
     {
-        if (GameDataManager.Instance.FishUserSave.Puzzleprogress >= AppGameSettings.FishTargetWordCount)
-        {
+        var save = GameDataManager.Instance.FishUserSave;
+        int target = GetRoundTargetWordCount(save.curround);
+
+        if (save.Puzzleprogress >= target)
             return true;
+
+        if (save.aiSaveDatas == null) return false;
+
+        int finished = 0;
+        foreach (var ai in save.aiSaveDatas)
+        {
+            if (ai != null && ai.Puzzleprogress >= target) finished++;
         }
-        
-        int targetOver=GameDataManager.Instance.FishUserSave.aiSaveDatas.FindAll((item)=>item.Puzzleprogress >= AppGameSettings.FishTargetWordCount).Count;
-        
-        if(targetOver>=3)
-           return true;
-        
-        return false;
+
+        return finished >= 3;
     }
 
     /// <summary>
@@ -283,7 +290,7 @@ public class FishInfoController : MonoBehaviour
 
         // 条件 2：老用户豁免 → 只认持久标记 fishRaceUnlocked（FeatureUnlockMigration 写入）。
         // ★ 不能再用 aiSaveDatas / roundstarttime：这两个是"本回合"状态，
-        //   OpenRoundTime() 和 ResetFishData() 每局结束都会清空（MatchSuccess / CompetitionFail 必调），
+        //   每局结算（MatchSuccess / CompetitionFail 必调 ResetFishData）都会清空，
         //   老玩家（进度 <39 关）打完一局就会从"已解锁"退回"锁定/隐藏"，且比赛进度不再计入。
         bool isLegacyUnlocked = GameDataManager.Instance.UserData.fishRaceUnlocked;
 
@@ -291,120 +298,52 @@ public class FishInfoController : MonoBehaviour
     }
 
     /// <summary>
-    /// 确保竞速周时间窗已初始化（存档里没有 opentime / cloestime 时补一份）。
-    /// 原来只有结算页 MatchFishTable.CheckFishBtn 会初始化，而入口显隐又依赖
-    /// GetOpenFishFunction()（cloestime 为空时恒 false）→ 新玩家解锁后入口永远不显示。
-    /// 现在首页/结算页在「已解锁」时都会先调这里，再判活动时间窗。
+    /// 确保竞速时间窗已按「每天 8:00 开、次日 0:00 关」刷新。
+    /// 跨天时同步处理上一场的收尾：已领奖的对局直接清空开新局；未领奖的保留，玩家还能进去领。
     /// </summary>
     public void EnsureFishTimeWindow()
     {
         if (GameDataManager.Instance == null || GameDataManager.Instance.FishUserSave == null) return;
 
         var save = GameDataManager.Instance.FishUserSave;
-        if (!string.IsNullOrEmpty(save.opentime) && !string.IsNullOrEmpty(save.cloestime)) return;
 
-        DateTime openTime = DateTime.Now;
-        // 计算本周五的日期（如果今天已经过了周五，则计算下周五）
-        DateTime closeTime = DateTime.Today.AddDays((DayOfWeek.Friday - DateTime.Now.DayOfWeek + 7) % 7);
-
-        DayOfWeek dayOfWeek = openTime.DayOfWeek;
-        // 如果是周五、周六或周日，则调整到下周一
-        if (dayOfWeek == DayOfWeek.Friday || dayOfWeek == DayOfWeek.Saturday || dayOfWeek == DayOfWeek.Sunday)
+        DateTime now = DateTime.Now;
+        DateTime open = now.Date.AddHours(DailyOpenHour);   // 当天 8:00
+        // ★ 关闭时间 = 当天日期的 24:00（即次日 0:00）。
+        //   原写法 open.AddDays(1) 把「今天 8:00」加一天算成了「明天 8:00」，
+        //   导致 18:13 的剩余时间算成 13 时（实际应到次日 0:00，约 5 时）。
+        DateTime close = open.Date.AddDays(1);
+        if (now < open)
         {
-            int daysUntilMonday = ((int)DayOfWeek.Monday - (int)dayOfWeek + 7) % 7;
-            closeTime = openTime.AddDays(daysUntilMonday);
+            // 凌晨 0~8 点：上一场已于今天 0:00 结束（open 是昨天 8:00，close 是今天 0:00）
+            open = open.AddDays(-1);
+            close = close.AddDays(-1);
         }
 
-        save.opentime = openTime.ToString();
-        save.cloestime = closeTime.ToString();
+        string newOpen = open.ToString();
+        string newClose = close.ToString();
+        bool windowChanged = save.cloestime != newClose;
+        if (!windowChanged && !string.IsNullOrEmpty(save.opentime)) return;
+
+        // 跨天：上一场已领奖 → 清空开新局；未领奖 → 保留，避免吞掉奖励
+        if (windowChanged && save.isRoundOver && save.iscliam)
+        {
+            save.ResetFishData();
+        }
+
+        save.opentime = newOpen;
+        save.cloestime = newClose;
         UpdateFishTime();
     }
 
     /// <summary>
-    /// 获取竞速功能是否开启
+    /// 获取竞速功能是否开启（新规则：周一到周日每天 8:00 开启，次日 0:00 关闭）
     /// </summary>
     /// <returns></returns>
     public bool GetOpenFishFunction()
     {
-        bool isOpen = false;
-        if (!string.IsNullOrEmpty(GameDataManager.Instance.FishUserSave.cloestime))
-        {
-            DateTime closetime = DateTime.Parse(GameDataManager.Instance.FishUserSave.cloestime);
-            DateTime opentime = DateTime.Parse(GameDataManager.Instance.FishUserSave.opentime);
-            DateTime today = DateTime.Today;
-            int daysToSubtract = 0;
-            //是否在活动期间
-            if (closetime.Subtract(DateTime.Now).TotalMinutes > 0&&DateTime.Now.Subtract(opentime).TotalMinutes > 0)
-            {
-                isOpen = true;
-            }
-            else
-            {
-                //是否超过关闭时间
-                if (closetime.Subtract(DateTime.Now).TotalMinutes <= 0)
-                {
-                    if(!string.IsNullOrEmpty(GameDataManager.Instance.FishUserSave.opentime))
-                    {
-                        TimeSpan ts = closetime.Subtract(opentime);// 将字符串转换为 DateTime
-                        //FirebaseManager.Instance.ActivityComplete("竞速活动", today.ToString(),0);
-                    }
-                    
-                    //if (closetime.DayOfWeek == DayOfWeek.Monday)
-                    //{
-                    //    GameDataManager.MainInstance.FishUserSave.opentime = closetime.AddDays(1).ToString();
-                    //}
-                    //else
-                    //{
-                        // 计算本周一的日期
-                        daysToSubtract = (today.DayOfWeek == DayOfWeek.Sunday) ? 6 : (int)today.DayOfWeek - (int)DayOfWeek.Monday;
-               
-                        GameDataManager.Instance.FishUserSave.opentime =today.AddDays(-daysToSubtract).ToString();
-                    //}
-                    // 计算本周五的日期（如果今天已经过了周五，则计算下周五）
-                    DateTime closeTime = today.AddDays((DayOfWeek.Saturday - DateTime.Now.DayOfWeek + 7) % 7);
-                    if (closeTime.Subtract(today).TotalMinutes > 0)
-                    {
-                        GameDataManager.Instance.FishUserSave.cloestime = closeTime.ToString();
-                        GameDataManager.Instance.FishUserSave.roundstarttime = "";
-                        GameDataManager.Instance.FishUserSave.matchCount = 0;
-                        isOpen = true;
-                    }                    
-                }
-                //是否结束回合
-                else if (GameDataManager.Instance.FishUserSave.isRoundOver)
-                {
-                    if(!string.IsNullOrEmpty(GameDataManager.Instance.FishUserSave.opentime))
-                    {
-                        TimeSpan ts = closetime.Subtract(opentime);// 将字符串转换为 DateTime
-                        //FirebaseManager.Instance.ActivityComplete("竞速活动", today.ToString(),0);
-                    }
-                    
-                    //关闭时间为周一时，开启时间为周二（顺延一天）
-                    // if (closetime.DayOfWeek == DayOfWeek.Monday)
-                    // {
-                    //     GameDataManager.MainInstance.FishUserSave.opentime = closetime.AddDays(1).ToString();
-                    // }
-                    // else
-                    // {
-                        // 计算本周一的日期
-                        daysToSubtract = (today.DayOfWeek == DayOfWeek.Sunday) ? 6 : (int)today.DayOfWeek - (int)DayOfWeek.Monday;
-               
-                        GameDataManager.Instance.FishUserSave.opentime =today.AddDays(-daysToSubtract).ToString();
-                    //}
-                    // 计算本周五的日期（如果今天已经过了周五，则计算下周五）
-                    DateTime closeTime = today.AddDays((DayOfWeek.Friday - DateTime.Now.DayOfWeek + 7) % 7);
-                    GameDataManager.Instance.FishUserSave.cloestime =closeTime.ToString();
-                    GameDataManager.Instance.FishUserSave.matchCount = 0;
-                    isOpen = true;
-                }
-                else if (!string.IsNullOrEmpty(GameDataManager.Instance.FishUserSave.roundstarttime))
-                {                   
-                    isOpen = true;
-                }
-            }
-        }
-        
-        return isOpen;
+        if (GameDataManager.Instance == null || GameDataManager.Instance.FishUserSave == null) return false;
+        return DateTime.Now.Hour >= DailyOpenHour;
     }
     
     /// <summary>
@@ -415,8 +354,31 @@ public class FishInfoController : MonoBehaviour
     public List<FishAISaveData> GetRoundFishaiSaveItems(int roundindex)
     {
         List<FishAISaveData> fishAISaves = GameDataManager.Instance.FishUserSave.aiSaveDatas;
+        if (fishAISaves == null)
+        {
+            fishAISaves = new List<FishAISaveData>();
+            GameDataManager.Instance.FishUserSave.aiSaveDatas = fishAISaves;
+        }
+
+        // 版本迁移：老存档是 5 机器人 / 无能力系数，直接按新配置重建本局机器人
+        bool invalid = fishAISaves.Count != 4;
+        if (!invalid)
+        {
+            foreach (var ai in fishAISaves)
+            {
+                if (ai == null || ai.ability <= 0f) { invalid = true; break; }
+            }
+        }
+        if (invalid)
+        {
+            Debug.LogWarning($"[Fish] 机器人数据与新版配置不匹配（{fishAISaves.Count} 个），按新配置重建第 {roundindex} 轮");
+            fishAISaves.Clear();
+        }
+
         if (fishAISaves.Count <= 0)
         {
+            // 每局重新分配机器人昵称：_usedNumbers 是进程级缓存，不清会在多局之后耗尽名字池
+            _usedNumbers.Clear();
             // 获取当前玩家真实关卡数
             int playerLevel = GameDataManager.Instance.UserData.CurrentChessStage;
             int maxLevel = playerLevel+100; // 从配置获取最大关卡
@@ -442,6 +404,10 @@ public class FishInfoController : MonoBehaviour
                     updatePuzzleusetime = 0,
                     ailevel = aiLevel,
                     Puzzleprogress = 0,
+                    // 新玩法：能力系数来自配置；懈怠系数 L 与到达序号每局从 0 开始
+                    ability = aInfo.ability > 0f ? aInfo.ability : 0.5f,
+                    laxity = 0f,
+                    finishOrder = 0,
                 });
             }
             Shuffle(fishAISaves);
@@ -497,85 +463,250 @@ public class FishInfoController : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 检查竞速AI更新关卡及词语数量
-    /// </summary>
-    /// <param name="aiid"></param>
-    public void CheckAIPassLevel(int aiid,Action callback)
-    {
-        FishAISaveData aiSaveData = GameDataManager.Instance.FishUserSave.aiSaveDatas
-            .Find(item => item.aiid == aiid);
-        
-        int round= GameDataManager.Instance.FishUserSave.curround;
-        FishaiInfoItem infoItem = GetCurrFishItem(round);
-        int fishTargetWordCount = infoItem?.wordCount ?? AppGameSettings.FishTargetWordCount;
-        
-        while (!RoundFishIsOver()&& aiSaveData!=null)
-        {
-            StageInfo aiLevelInfo= StageHexController.Instance.CreateStageInfo(aiSaveData.ailevel,true);
-            float needtime= aiLevelInfo.Puzzles.Count/(float)fishTargetWordCount*GetAiTargetTime(aiid);
-            needtime += aiSaveData.updatePuzzleusetime;
-            
-            DateTime rtargetTime = DateTime.Parse(GameDataManager.Instance.FishUserSave.roundstarttime).AddSeconds(needtime);
+    #region 竞速进度刷新（概率模型）
 
-            if (aiSaveData.Puzzleprogress<fishTargetWordCount)
-            {
-                callback?.Invoke();
-            }
-            
-            if (rtargetTime <= DateTime.Now&&aiSaveData.Puzzleprogress<fishTargetWordCount)
-            {
-                aiSaveData.UpdateFishProgress(aiLevelInfo.Puzzles.Count);
-                aiSaveData.UpdatePassLvTime((int)needtime);
-                if (aiSaveData.Puzzleprogress >= fishTargetWordCount)
-                {
-                    RoundResultFishRank();
-                    break;
-                }
-            }
-            else 
-            {
-                break;
-            }
-            
-        }
-       
+    /// <summary>刷新活动进度的触发来源</summary>
+    public enum RaceRefreshReason
+    {
+        PlayerPass, // 玩家通关
+        EnterHome,  // 玩家进入主页
+        EnterPanel, // 玩家进入活动页
+        Tick        // 活动页驻留定时刷新
     }
 
     /// <summary>
-    /// 获取AI到达终点的时间
+    /// 记录一次通关的答词速度采样（单位：词/秒），V' 取最近 9 关的中位数。
     /// </summary>
+    public void RecordLevelSpeed(int wordCount, int seconds)
+    {
+        if (wordCount <= 0 || seconds <= 0) return;
+        var save = GameDataManager.Instance?.FishUserSave;
+        save?.AddSpeedSample(wordCount / (float)seconds);
+    }
+
+    /// <summary>玩家答词速度 V（词/秒）：最近 9 关中位数，无数据用缺省值</summary>
+    public float GetPlayerSpeed()
+    {
+        var save = GameDataManager.Instance?.FishUserSave;
+        float v = save != null ? save.GetMedianSpeed() : 0f;
+        return v > 0.01f ? v : DefaultPlayerSpeed;
+    }
+
+    /// <summary>
+    /// 刚通关那一关的用时（秒）：取本地记录的最近一关（关卡号最大）。
+    /// 取不到返回 0，调用方应跳过本次采样（V 继续沿用历史中位数）。
+    /// </summary>
+    public int GetJustFinishedLevelSeconds()
+    {
+        var dict = GameDataManager.Instance?.UserData?.passLevelUseTime;
+        if (dict == null || dict.Count == 0) return 0;
+
+        int bestKey = int.MinValue, bestVal = 0;
+        foreach (var kv in dict)
+        {
+            if (kv.Key > bestKey)
+            {
+                bestKey = kv.Key;
+                bestVal = kv.Value;
+            }
+        }
+        return bestVal > 0 ? bestVal : 0;
+    }
+
+    /// <summary>
+    /// 记录玩家在关卡内消耗的道具，用于宽容系数 Z：
+    /// 灯泡 -1、蝴蝶 -0.5、火箭 -3，在下一次"通关节点"刷新时统一扣除。
+    /// </summary>
+    public void NoteToolUsed(LimitRewordType type)
+    {
+        var save = GameDataManager.Instance?.FishUserSave;
+        if (save == null || !IsRaceRunning(save)) return;
+
+        switch (type)
+        {
+            case LimitRewordType.Tipstool:
+                save.pendingToolPenalty += 1f;
+                break;
+            case LimitRewordType.Butterfly:
+                save.pendingToolPenalty += 0.5f;
+                break;
+            case LimitRewordType.AutoComplete:
+                save.pendingToolPenalty += 3f;
+                break;
+        }
+    }
+
+    /// <summary>本局是否处于进行中（已开局、未结束、未领奖、有机器人数据）</summary>
+    public bool IsRaceRunning(FishUserSaveData save)
+    {
+        return save != null
+            && !string.IsNullOrEmpty(save.roundstarttime)
+            && !save.isRoundOver
+            && !save.iscliam
+            && save.aiSaveDatas != null
+            && save.aiSaveDatas.Count > 0;
+    }
+
+    /// <summary>
+    /// 刷新活动进度。三个时机触发：玩家通关 / 进入主页 / 进入活动页（活动页驻留时也按 30s 节奏刷新）。
+    /// 两次刷新间隔 ≤ 30s 时只累计本次通关词量，不推进机器人。
+    /// </summary>
+    public void RefreshRaceProgress(RaceRefreshReason reason, int passedWords)
+    {
+        var save = GameDataManager.Instance?.FishUserSave;
+        if (save == null) return;
+
+        if (passedWords > 0) save.pendingPassWords += passedWords;
+        if (!IsRaceRunning(save)) return;
+
+        DateTime now = DateTime.Now;
+        DateTime lastTime;
+        if (!TryParseTime(save.lastRefreshTime, out lastTime))
+        {
+            // 首次刷新：以开局时间当作 t0（第 1 次间隔 T1 = t1 - 0）
+            if (!TryParseTime(save.roundstarttime, out lastTime)) return;
+        }
+
+        double elapsed = (now - lastTime).TotalSeconds;
+        if (elapsed < MinRefreshInterval) return;      // 间隔不足 30s：累计，等下次
+        if (elapsed > MaxRefreshInterval) elapsed = MaxRefreshInterval;
+
+        int target = GetRoundTargetWordCount(save.curround);
+        int s = save.pendingPassWords > 0 ? save.pendingPassWords : GetFixedRefreshWords();
+
+        SimulateRobots((float)elapsed, GetPlayerSpeed(), s, target);
+
+        save.lastRefreshTime = now.ToString();
+        save.pendingPassWords = 0;
+
+        RoundResultFishRank();
+
+        if (RoundFishIsOver())
+        {
+            save.isRoundOver = true;
+        }
+        save.SaveData();
+    }
+
+    /// <summary>非通关节点刷新时，玩家"本次通关词量"的固定口径（填字/方块消 10，六边形 30）</summary>
+    private int GetFixedRefreshWords()
+    {
+        int mode = GameDataManager.Instance?.UserData != null
+            ? GameDataManager.Instance.UserData.levelMode
+            : 2;
+        return mode == 3 ? FixedWordsHex : FixedWordsChess;
+    }
+
+    /// <summary>
+    /// 逐个机器人判定：
+    ///   通关概率 P = 能力系数A × 时间系数(T×V/S) + 懈怠系数L；
+    ///   本次刷新不通关的机器人数量受配置上限约束，满了则后面的机器人必通关；
+    ///   通关 → 移动距离 = A×T×V×宽容系数Z×(L+1) + 随机数{-2..2}，L 清零；
+    ///   不通关 → 移动 0，L += 0.5。
+    /// 说明：V 为"词/秒"，S 为本次刷新的通关词量，T 为本次刷新间隔（秒）。
+    /// </summary>
+    private void SimulateRobots(float t, float v, int s, int target)
+    {
+        var save = GameDataManager.Instance.FishUserSave;
+        if (save.aiSaveDatas == null || save.aiSaveDatas.Count == 0) return;
+        if (s <= 0) s = FixedWordsChess;
+        if (target <= 0) target = 1;
+
+        int round = save.curround;
+        int laxityLimit = GetLaxityNumber(round);
+
+        // 宽容系数只在"通关节点"被道具扣减，且只降不升
+        if (save.pendingPassWords > 0 && save.pendingToolPenalty > 0f)
+        {
+            save.toleranceZ = Mathf.Max(0f, save.toleranceZ - save.pendingToolPenalty);
+        }
+        save.pendingToolPenalty = 0f;
+
+        float z = save.toleranceZ >= 0f ? save.toleranceZ : 1f;
+        float timeFactor = t * v / s;
+        int failThisRefresh = 0;
+
+        foreach (var ai in save.aiSaveDatas)
+        {
+            if (ai == null) continue;
+            if (ai.Puzzleprogress >= target) continue;
+
+            float ability = ai.ability > 0f ? ai.ability : 0.5f;
+            float p = Mathf.Clamp01(ability * timeFactor + ai.laxity);
+
+            bool pass;
+            if (failThisRefresh >= laxityLimit)
+            {
+                pass = true;
+            }
+            else
+            {
+                pass = UnityEngine.Random.value < p;
+            }
+
+            if (!pass)
+            {
+                ai.laxity += 0.5f;
+                failThisRefresh++;
+                continue;
+            }
+
+            float move = ability * t * v * z * (ai.laxity + 1f) + UnityEngine.Random.Range(-2, 3);
+            int delta = Mathf.Max(0, Mathf.RoundToInt(move));
+
+            ai.laxity = 0f;
+            ai.SetProgress(ai.Puzzleprogress + delta, target);
+            ai.ailevel++;
+            if (ai.Puzzleprogress >= target && ai.finishOrder <= 0)
+            {
+                ai.finishOrder = NextFinishOrder(save);
+            }
+        }
+    }
+
+    /// <summary>下一个到达终点的序号（1 开始）</summary>
+    private int NextFinishOrder(FishUserSaveData save)
+    {
+        int max = 0;
+        if (save.aiSaveDatas != null)
+        {
+            foreach (var ai in save.aiSaveDatas)
+            {
+                if (ai != null && ai.finishOrder > max) max = ai.finishOrder;
+            }
+        }
+        return max + 1;
+    }
+
+    private static bool TryParseTime(string value, out DateTime result)
+    {
+        result = default(DateTime);
+        return !string.IsNullOrEmpty(value)
+            && DateTime.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out result);
+    }
+
+    #endregion
+
+    /// <summary>
+    /// 兼容旧调用点：AI 进度不再走"绝对时间线"，改为刷新时统一推进。
+    /// 保留该签名，避免 FishItem 等历史调用点编译不过。
+    /// </summary>
+    public void CheckAIPassLevel(int aiid, Action callback)
+    {
+        RefreshRaceProgress(RaceRefreshReason.Tick, 0);
+        callback?.Invoke();
+    }
+
+    /// <summary>旧规则残留接口（绝对时间线已废弃），保留以兼容调用方</summary>
     public float GetAiTargetTime(int aiid)
     {
-        float time = 0;
-        FishaiInfoItem aItem = _fishaiInfoItems.Find((item)=>item.id==aiid);
-        time=GetLevelUseAverageTime()*aItem.timeFactor*10;
-        return time;
+        return 0f;
     }
 
-    /// <summary>
-    /// 获得关卡用时平均值
-    /// </summary>
+    /// <summary>旧规则残留接口（平均通关时长已废弃），保留以兼容调用方</summary>
     public float GetLevelUseAverageTime()
     {
-        int sum = 0, levelcount = 0;
-        float averageTime = 0;
-        foreach (var time in GameDataManager.Instance.UserData.passLevelUseTime.Values)
-        {
-            if(time<=60*60)
-            {
-                levelcount++;
-                sum += time;
-            }
-            if(levelcount>=9) break;
-        }
-        
-        if(levelcount>0)
-            averageTime= sum /(float) levelcount+40;
-        
-        if (averageTime <= 0) averageTime = 3 * 60;
-        
-        return averageTime;
+        return 0f;
     }
 
 
@@ -593,7 +724,8 @@ public class FishInfoController : MonoBehaviour
         TimeSpan timeRemaining = close - DateTime.Now;
         if (timeRemaining.TotalMinutes > 0)
         {
-            string time = UIUtilities.GetDateDayStyle(timeRemaining);
+            // 与每日任务入口同格式（X时YY分），供竞速页 / 大厅 / 结算页入口统一使用
+            string time = FormatActivityRemain(timeRemaining);
             OnFishTimeUpdated?.Invoke(time); // 触发事件，通知所有订阅者
         }
         else
@@ -685,9 +817,275 @@ public class FishInfoController : MonoBehaviour
     /// </summary>
     /// <param name="index"></param>
     /// <returns></returns>
+    /// <summary>
+    /// 获取指定轮次的 AI 配置（★ 注意：按配置 id 查，不是按轮次）。
+    /// 需要「本轮目标词量」请用 <see cref="GetRoundTargetWordCount"/>，不要拿 curround 直接调这里。
+    /// </summary>
     public FishaiInfoItem GetCurrFishItem(int index)
     {
         return _fishaiInfoItems?.FirstOrDefault((item) => item.id == index);
+    }
+
+    /// <summary>
+    /// 获取指定轮次的目标词量。
+    /// ★ 2026-12-09 新表 MatchRobatTable.csv 已删掉「词量」列（只有 id/round/Ability/LaxityNumber/UpNumber），
+    ///   目标词量改为**按轮次常量**：第 1~4 轮 = 30 / 50 / 100 / 150。表里若仍有 wordCount 列则优先用表值。
+    /// ★ 历史修复：MatchRobatTable 的 id 是全局唯一（1~16），round 才是 1~4；
+    ///   原调用方把 curround 当 id 传给 GetCurrFishItem，导致第 2/3/4 轮取到第 1 轮的目标，提前结算、名次算错。
+    /// </summary>
+    public int GetRoundTargetWordCount(int round)
+    {
+        FishaiInfoItem item = _fishaiInfoItems?.FirstOrDefault(x => x.round == round);
+        if (item != null && item.wordCount > 0)
+            return item.wordCount;
+
+        // 配置缺失兜底：按阶段给默认值（30/50/100/150），避免用到上一轮的数值
+        switch (round)
+        {
+            case 1: return 30;
+            case 2: return 50;
+            case 3: return 100;
+            case 4: return 150;
+        }
+        return AppGameSettings.FishTargetWordCount > 0 ? AppGameSettings.FishTargetWordCount : 30;
+    }
+
+    /// <summary>入口「已完成」文案（大厅入口与结算页入口共用，取 MatchLanguage 的 Completed）</summary>
+    public string EntryCompletedText => GetMatchText("Completed");
+
+    /// <summary>
+    /// 竞速入口文本（三态口径，大厅入口 / 结算页入口共用）：
+    ///   1) 本轮未开启（还没点「加入」，roundstarttime 为空）→ 活动限时剩余时间；
+    ///   2) 本轮进行中                                          → 词量目标进度「a/X」；
+    ///   3) 当前轮次完成（玩家达标，或三名机器人先到导致本轮结束）→「已完成」。
+    /// 返回空串时调用方应隐藏文本。
+    /// </summary>
+    public string GetEntryText()
+    {
+        var save = GameDataManager.Instance?.FishUserSave;
+        if (save == null) return "";
+
+        // 1) 本轮未开启（还没点「加入」）→ 活动限时剩余时间（到次日 0:00）
+        if (string.IsNullOrEmpty(save.roundstarttime))
+            return GetActivityRemainText();
+
+        // 2) 本轮完成 → 「已完成」（玩家达标，或三名机器人先到导致本轮结束）
+        int target = GetRoundTargetWordCount(save.curround);
+        if (target <= 0) target = 1;
+        if (save.Puzzleprogress >= target || RoundFishIsOver())
+            return EntryCompletedText;
+
+        // 3) 进度中 → a/X（a 截断到 [0, X]，避免旧存档超量时显示 120/100）
+        int cur = Mathf.Clamp(save.Puzzleprogress, 0, target);
+        return $"{cur}/{target}";
+    }
+
+    /// <summary>
+    /// 活动剩余时间文案（统一口径）：与「每日任务入口 / 限时灯笼入口」完全一致，
+    /// 输出「X时YY分」（例：5时20分），分钟补两位，不显示秒。
+    /// ★ 原实现用 <see cref="UIUtilities.GetDateDayStyle"/>，只输出小时（"05时"），
+    ///   分钟被丢掉，和主页每日任务入口的格式对不上（2026-12-09 修）。
+    /// </summary>
+    public static string FormatActivityRemain(TimeSpan remain)
+    {
+        if (remain < TimeSpan.Zero) remain = TimeSpan.Zero;
+
+        // 异常存档（剩余 ≥1 天，活动窗口本身最长只有 24h）才退回「天+时」，避免出现 25时 这类串
+        if (remain.TotalHours >= 24) return UIUtilities.GetDateDayStyle(remain);
+
+        return UIUtilities.FormatTimeRemaining(remain);
+    }
+
+    /// <summary>活动限时剩余时间（cloestime = 次日 0:00）；时间窗缺失或已过期返回空串</summary>
+    public string GetActivityRemainText()
+    {
+        var save = GameDataManager.Instance?.FishUserSave;
+        if (save == null || string.IsNullOrEmpty(save.cloestime)) return "";
+
+        DateTime close;
+        if (!DateTime.TryParse(save.cloestime, out close)) return "";
+
+        TimeSpan remain = close - DateTime.Now;
+        if (remain.TotalMinutes <= 0) return "";
+
+        return FormatActivityRemain(remain);
+    }
+
+    /// <summary>本轮晋级人数（第 4 阶段配置为 0，表示无晋级、活动结束）</summary>
+    public int GetUpNumber(int round)
+    {
+        FishaiInfoItem item = _fishaiInfoItems?.FirstOrDefault(x => x.round == round);
+        return item != null ? Mathf.Max(0, item.upNumber) : 0;
+    }
+
+    /// <summary>本轮"每次刷新允许不通关的机器人数量上限"</summary>
+    public int GetLaxityNumber(int round)
+    {
+        FishaiInfoItem item = _fishaiInfoItems?.FirstOrDefault(x => x.round == round);
+        return item != null ? Mathf.Max(0, item.laxityNumber) : 0;
+    }
+
+    /// <summary>名次是否晋级（名次 &gt; 0 且在本轮晋级人数以内）</summary>
+    public bool IsQualified(int rank)
+    {
+        if (rank <= 0) return false;
+        return rank <= GetUpNumber(GameDataManager.Instance.FishUserSave.curround);
+    }
+
+    /// <summary>本轮是否有下一阶段（第 4 阶段之后活动结束）</summary>
+    public bool HasNextRound()
+    {
+        return GameDataManager.Instance.FishUserSave.curround < RoundCount;
+    }
+
+    /// <summary>
+    /// 竞速文案（统一入口）：MatchLanguage.csv 优先，缺失时回落 Multilingual，再缺返回 key。
+    /// ★ 2026-12-09 起竞速文案独立成表（策划新增 MatchLanguage.csv），不再往 Multilingual 里加 key。
+    /// </summary>
+    public string GetMatchText(string key)
+    {
+        if (string.IsNullOrEmpty(key)) return string.Empty;
+
+        MultilingualManager mgr = MultilingualManager.Instance;
+        return mgr != null ? mgr.GetMatchString(key) : key;
+    }
+
+    /// <summary>阶段标题 key：KoiTitle1 初赛：鱼跃 / KoiTitle2 复赛：破浪 / KoiTitle3 淘汰赛：跃门 / KoiTitle4 决赛：化龙</summary>
+    public string GetRoundTitleKey(int round)
+    {
+        return "KoiTitle" + Mathf.Clamp(round, 1, RoundCount);
+    }
+
+    /// <summary>
+    /// 竞速文案里的数字强调样式：字号 70 + 主色 #DD4400。
+    /// 语言表里只写纯数字占位符（{0}/{1}），样式统一由程序补，改颜色/字号只改这一处。
+    /// </summary>
+    public const string MatchNumberStyle = "<size=70><color=#DD4400>{0}</color></size>";
+
+    /// <summary>把数字包成竞速文案统一的强调样式（字号 70 + #DD4400）</summary>
+    public static string FormatMatchNumber(int value)
+    {
+        return string.Format(MatchNumberStyle, value);
+    }
+
+    /// <summary>
+    /// 安全格式化：模板里的 {0}/{1} 依次填 args。
+    /// 配置多写/少写占位符时**不抛 FormatException**（原来 CarpMatchDes 新增 {1} 后，
+    /// 只传 1 个参数的调用会直接崩），出错就返回原模板。
+    /// </summary>
+    public static string FormatMatchText(string template, params object[] args)
+    {
+        if (string.IsNullOrEmpty(template)) return string.Empty;
+        if (args == null || args.Length == 0) return template;
+
+        try
+        {
+            return string.Format(template, args);
+        }
+        catch (FormatException)
+        {
+            Debug.LogWarning($"[Fish] 文案占位符与参数不匹配，原样输出：{template}");
+            return template;
+        }
+    }
+
+    /// <summary>
+    /// 结算主文案（MatchSuccess 用，1~5 名都有奖励都会进这个面板）：
+    ///   1) 晋级且还有下一轮（1~3 阶段）→ UpTitle1「恭喜晋级」；
+    ///   2) 晋级且是第 4 阶段（夺冠）    → UpTitle2「挑战成功」+ CompleteChallenge「晋级完成4轮挑战」；
+    ///   3) 未晋级（有名次）            → DownTitle{round} + DownText{round}（含第 {0} 名）。
+    /// </summary>
+    public string GetSettleText(bool qualified, int rank)
+    {
+        int round = Mathf.Clamp(GameDataManager.Instance.FishUserSave.curround, 1, RoundCount);
+
+        if (qualified)
+        {
+            string title = GetMatchText(GetUpTitleKey());
+            if (HasNextRound()) return title;
+            return title + "\n" + GetMatchText("CompleteChallenge");
+        }
+
+        string downTitle = GetMatchText("DownTitle" + round);
+        string downText = FormatMatchText(GetMatchText("DownText" + round), rank);
+        return downTitle + "\n" + downText;
+    }
+
+    /// <summary>晋级标题 key：前 3 阶段「恭喜晋级」，第 4 阶段「挑战成功」</summary>
+    private string GetUpTitleKey()
+    {
+        return HasNextRound() ? "UpTitle1" : "UpTitle2";
+    }
+
+    /// <summary>
+    /// 未完成比赛（名次 0，没跑到终点）的文案（CompetitionFail 用）：
+    ///   FailTitle1「错失机遇！」+ FailText{round}（按轮次安慰文案，第 4 轮是「下次活动见」）。
+    /// </summary>
+    public string GetFailText(int rank)
+    {
+        int round = Mathf.Clamp(GameDataManager.Instance.FishUserSave.curround, 1, RoundCount);
+        return GetMatchText("FailTitle1") + "\n" + GetMatchText("FailText" + round);
+    }
+
+    /// <summary>兼容旧调用：按胜负取结算文案 key（MatchConfig 里的 winText/loseText 列已废弃，改由 MatchLanguage 决定）</summary>
+    public string GetRoundTextKey(bool win)
+    {
+        return win ? GetUpTitleKey() : "FailTitle1";
+    }
+
+    /// <summary>
+    /// 本轮「鼓励莲花分」列（MatchConfig.encourageZen）。
+    /// ★ 2026-12-09 新表已删除该列 → 现在恒为 0；未跑完名次的安慰莲花分改由
+    ///   <see cref="GetFailCompensationZen"/> 从各名次奖励格里取。
+    ///   这里保留旧语义：只有表里显式配了 encourageZen 才返回（MatchSuccess 追加奖励用）。
+    /// </summary>
+    public int GetEncourageZen()
+    {
+        var save = GameDataManager.Instance?.FishUserSave;
+        if (save == null) return 0;
+        FishAwardItem item = fishAwardItems?.FirstOrDefault(x => x.roundid == save.curround);
+        return item != null ? Mathf.Max(0, item.encourageZen) : 0;
+    }
+
+    /// <summary>
+    /// 未跑完名次（rank = 0，走 CompetitionFail）的安慰莲花分。
+    /// ★ 新表把莲花分并进了各名次奖励格（4/5 名那一列只有莲花分，`12;数量`，type 12 = ZenScore），
+    ///   所以未完成名次按「本轮最低档」发放：优先取 reward04，缺列时逐级退到 3/2/1 名。
+    ///   若策划后续重新加回 encourageZen 列，则以该列为准（便于单独调未完成补偿）。
+    /// </summary>
+    public int GetFailCompensationZen()
+    {
+        var save = GameDataManager.Instance?.FishUserSave;
+        if (save == null) return 0;
+
+        FishAwardItem item = fishAwardItems?.FirstOrDefault(x => x.roundid == save.curround);
+        if (item == null)
+        {
+            Debug.LogWarning($"[Fish] 未找到轮次 {save.curround} 的奖励配置，未完成名次无安慰莲花分");
+            return 0;
+        }
+
+        if (item.encourageZen > 0) return item.encourageZen;
+
+        int zen = GetZenAmount(item.rewardFour);
+        if (zen <= 0) zen = GetZenAmount(item.rewardThree);
+        if (zen <= 0) zen = GetZenAmount(item.rewardTwo);
+        if (zen <= 0) zen = GetZenAmount(item.rewardOne);
+        return zen;
+    }
+
+    /// <summary>从一份奖励配置里取出莲花分总量（type 12 = ZenScore），没有则返回 0</summary>
+    public static int GetZenAmount(List<List<int>> award)
+    {
+        if (award == null || award.Count == 0) return 0;
+
+        int total = 0;
+        foreach (var cell in award)
+        {
+            if (cell == null || cell.Count < 2) continue;
+            if (cell[0] == (int)LimitRewordType.ZenScore) total += cell[1];
+        }
+        return total;
     }
     
     private void Shuffle<T>(IList<T> list)
@@ -709,114 +1107,321 @@ public class FishInfoController : MonoBehaviour
     #endregion
 
     #region 数据解析
+
+    /// <summary>
+    /// 解析 AI 配置表 MatchRobatTable.csv。
+    /// ★ 2026-12-09 新表结构（策划已更新）：
+    ///     中文表头：机器人ID,轮次,能力系数,每轮机器人不通关的数量上限,晋级人数
+    ///     字段名  ：id,round,Ability,LaxityNumber,UpNumber
+    ///   **新表已没有「词量」列** → 目标词量改由 <see cref="GetRoundTargetWordCount"/> 按轮次给出（30/50/100/150）。
+    ///   这里改成**按字段名定位列**，新表/旧表（id,round,timeFactor,wordCount,minTimer）都能读，
+    ///   不会再因为「列数够了但顺序变了」把 laxityNumber 读成 wordCount（旧实现把列数当 schema 版本，
+    ///   新表只有 5 列却因尾部逗号凑够 12 个字段，导致目标词量被读成 1、晋级人数读成 0）。
+    /// </summary>
     private void ParseFishaiItems(string data)
     {
         var lines = data.Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length < 2)
+        {
+            Debug.LogError("[Fish] MatchRobatTable 为空或缺少表头");
+            return;
+        }
+
+        // 第 1 行中文表头，第 2 行字段名（英文）
+        string[] header = SplitCsvLine(lines[1]);
+
+        int idxId = FindColumn(header, "id");
+        int idxRound = FindColumn(header, "round");
+        int idxAbility = FindColumn(header, "ability");
+        int idxWordCount = FindColumn(header, "wordcount");
+        int idxLaxity = FindColumn(header, "laxitynumber");
+        int idxUpNumber = FindColumn(header, "upnumber");
+        int idxTimeFactor = FindColumn(header, "timefactor");
+        int idxMinTimer = FindColumn(header, "mintimer");
+
+        bool headerOk = idxId >= 0 && idxRound >= 0;
+        if (!headerOk)
+        {
+            // 表头认不出来时退回旧的位置约定（id,round,timeFactor,wordCount,minTimer）
+            Debug.LogWarning("[Fish] MatchRobatTable 表头无法识别，按旧列序解析");
+            idxId = 0;
+            idxRound = 1;
+            idxTimeFactor = 2;
+            idxWordCount = 3;
+            idxMinTimer = 4;
+        }
+
+        bool newSchema = idxAbility >= 0 || idxLaxity >= 0 || idxUpNumber >= 0;
 
         for (int i = 2; i < lines.Length; i++)
         {
-            var fields = lines[i].Split(',');
-            if (fields.Length < 2) continue;
-            
-            int id = int.Parse(fields[0].Trim());
-            int round = int.Parse(fields[1].Trim());
-            float timeFactor = float.Parse(fields[2].Trim());
-            int wordCount = int.Parse(fields[3].Trim());
-            float minTimer = float.Parse(fields[4].Trim());
+            string[] fields = SplitCsvLine(lines[i]);
+            if (fields.Length <= idxId || fields.Length <= idxRound) continue;
 
-            _fishaiInfoItems.Add(new FishaiInfoItem
+            if (!int.TryParse(GetField(fields, idxId), out int id)) continue;
+            if (!int.TryParse(GetField(fields, idxRound), out int round)) continue;
+
+            var item = new FishaiInfoItem { id = id, round = round };
+
+            if (newSchema)
             {
-                id = id,
-                round = round,
-                timeFactor = timeFactor,
-                wordCount = wordCount,
-                minTimer = minTimer
-            });
-        }
-    }
-    
-    private void ParseFishAwardItems(string data)
-    {
-        string[] lines = data.Split(new[] { '\n', '\r' }, System.StringSplitOptions.RemoveEmptyEntries);
-
-        for (int i = 2; i < lines.Length; i++) // 从第一行开始，跳过标题行
-        {
-            string[] fields = lines[i].Split(',');
-
-            if (fields.Length >= 3) // 确保有足够的字段
-            {
-                int id = int.Parse(fields[0].Trim());
-        
-                // 解析 productContent
-                List<List<int>> productContent = new List<List<int>>();
-                // 先用 # 分隔
-                string[] groups = fields[1].Split('#');
-                foreach (string group in groups)
-                {
-                    // 用 ; 分隔并转换为 List<int>
-                    List<int> numbers = new List<int>();
-                    string[] sinitems = group.Split(';');
-                    foreach (string temp in sinitems)
-                    {
-                        if (int.TryParse(temp, out int number)) // 解析为整数
-                        {
-                            numbers.Add(number);
-                        }
-                    }
-                    productContent.Add(numbers); // 添加到主列表
-                }
-          
-                // 解析 productContent
-                List<List<int>> productContent2 = new List<List<int>>();
-                // 先用 # 分隔
-                string[] groups2 = fields[2].Split('#');
-                foreach (string group in groups2)
-                {
-                    // 用 ; 分隔并转换为 List<int>
-                    List<int> numbers = new List<int>();
-                    string[] sinitems = group.Split(';');
-                    foreach (string temp in sinitems)
-                    {
-                        if (int.TryParse(temp, out int number)) // 解析为整数
-                        {
-                            numbers.Add(number);
-                        }
-                    }
-                    productContent2.Add(numbers); // 添加到主列表
-                }
-                
-                // 解析 productContent
-                List<List<int>> productContent3 = new List<List<int>>();
-                // 先用 # 分隔
-                string[] groups3 = fields[2].Split('#');
-                foreach (string group in groups3)
-                {
-                    // 用 ; 分隔并转换为 List<int>
-                    List<int> numbers = new List<int>();
-                    string[] sinitems = group.Split(';');
-                    foreach (string temp in sinitems)
-                    {
-                        if (int.TryParse(temp, out int number)) // 解析为整数
-                        {
-                            numbers.Add(number);
-                        }
-                    }
-                    productContent3.Add(numbers); // 添加到主列表
-                }
-
-                fishAwardItems.Add(new FishAwardItem
-                {
-                    roundid = id,
-                    rewardOne = productContent,
-                    rewardTwo = productContent2,
-                    rewardThree = productContent3,
-                });
+                // 新表：ability / laxityNumber / upNumber，词量按轮次常量给（表里已无该列）
+                item.ability = ParseFloat(GetField(fields, idxAbility));
+                item.laxityNumber = ParseInt(GetField(fields, idxLaxity));
+                item.upNumber = ParseInt(GetField(fields, idxUpNumber));
+                item.wordCount = ParseInt(GetField(fields, idxWordCount)); // 表里没有该列 → 0，走按轮常量
             }
             else
             {
-                Debug.LogWarning($"Skipping line {i + 1}: Not enough fields.");
+                // 旧表：timeFactor 越小 AI 越强 → 能力系数取倒数；词量按列读
+                item.timeFactor = ParseFloat(GetField(fields, idxTimeFactor));
+                item.minTimer = ParseFloat(GetField(fields, idxMinTimer));
+                item.wordCount = ParseInt(GetField(fields, idxWordCount));
+                item.ability = item.timeFactor > 0f ? 1f / item.timeFactor : 0.5f;
+            }
+
+            _fishaiInfoItems.Add(item);
+        }
+
+        // 配置自检
+        foreach (int round in _fishaiInfoItems.Select(x => x.round).Distinct().OrderBy(x => x))
+        {
+            var list = _fishaiInfoItems.Where(x => x.round == round).ToList();
+            if (list.Count != 4)
+                Debug.LogWarning($"[Fish] 第 {round} 轮配置了 {list.Count} 个机器人（预期 4 个）");
+            if (list.Any(x => x.laxityNumber != list[0].laxityNumber))
+                Debug.LogWarning($"[Fish] 第 {round} 轮各机器人 laxityNumber 不一致，已按 {list[0].laxityNumber} 处理");
+            if (list.Any(x => x.upNumber != list[0].upNumber))
+                Debug.LogWarning($"[Fish] 第 {round} 轮各机器人 upNumber 不一致，已按 {list[0].upNumber} 处理");
+            if (list.Any(x => x.wordCount > 0 && x.wordCount != list[0].wordCount))
+                Debug.LogWarning($"[Fish] 第 {round} 轮各机器人目标词量不一致，已按 {list[0].wordCount} 处理");
+        }
+
+        // 一次性打印解析结果，方便真机日志核对配置（目标词量/晋级人数/不通关上限）
+        foreach (int round in _fishaiInfoItems.Select(x => x.round).Distinct().OrderBy(x => x))
+        {
+            var list = _fishaiInfoItems.Where(x => x.round == round).ToList();
+            if (list.Count == 0) continue;
+            Debug.Log($"[Fish] 轮次{round}: 目标词量={GetRoundTargetWordCount(round)}, 晋级人数={list[0].upNumber}, " +
+                      $"不通关上限={list[0].laxityNumber}, 能力系数=[{string.Join(",", list.Select(x => x.ability))}]");
+        }
+    }
+
+    /// <summary>
+    /// 解析奖励配置表 MatchConfig.csv。
+    /// ★ 2026-12-09 新表结构：奖励ID,第一名奖励,第二名奖励,第三名奖励,第四名、第五名
+    ///     字段名：rewardId,reward01,reward02,reward03,reward04（**第四、第五名共用 reward04 一列**）
+    ///   改成按字段名定位列，并兼容旧表的 encourageZen / winText / loseText 附加列。
+    /// </summary>
+    private void ParseFishAwardItems(string data)
+    {
+        string[] lines = data.Split(new[] { '\n', '\r' }, System.StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length < 3)
+        {
+            Debug.LogError("[Fish] MatchConfig 为空或行数不足");
+            return;
+        }
+
+        string[] header = SplitCsvLine(lines[1]);
+        int idxRewardId = FindColumn(header, "rewardid", 0);
+        int idxReward1 = FindColumn(header, "reward01", 1);
+        int idxReward2 = FindColumn(header, "reward02", 2);
+        int idxReward3 = FindColumn(header, "reward03", 3);
+        int idxReward4 = FindColumn(header, "reward04", 4);
+        int idxReward5 = FindColumn(header, "reward05");          // 新表没有，返回 -1
+        int idxEncourage = FindColumn(header, "encouragezen");
+        int idxWinText = FindColumn(header, "wintext");
+        int idxLoseText = FindColumn(header, "losetext");
+
+        for (int i = 2; i < lines.Length; i++)
+        {
+            string[] fields = SplitCsvLine(lines[i]);
+            if (fields.Length <= idxRewardId)
+            {
+                Debug.LogWarning($"[Fish] MatchConfig 第 {i + 1} 行字段不足，已跳过");
+                continue;
+            }
+
+            if (!int.TryParse(GetField(fields, idxRewardId), out int id))
+            {
+                Debug.LogWarning($"[Fish] MatchConfig 第 {i + 1} 行奖励ID非法('{GetField(fields, idxRewardId)}')，已跳过");
+                continue;
+            }
+
+            var award = new FishAwardItem
+            {
+                roundid = id,
+                rewardOne = ParseAwardCell(fields, idxReward1),
+                rewardTwo = ParseAwardCell(fields, idxReward2),
+                rewardThree = ParseAwardCell(fields, idxReward3),
+                rewardFour = ParseAwardCell(fields, idxReward4),
+                // 4、5 名共用一列时留 null，由 GetAwardItems 回退到 rewardFour
+                rewardFive = idxReward5 >= 0 ? ParseAwardCell(fields, idxReward5) : null,
+            };
+
+            if (idxEncourage >= 0) award.encourageZen = ParseInt(GetField(fields, idxEncourage));
+            if (idxWinText >= 0) award.winTextKey = GetField(fields, idxWinText);
+            if (idxLoseText >= 0) award.loseTextKey = GetField(fields, idxLoseText);
+
+            fishAwardItems.Add(award);
+        }
+
+        // 一次性打印解析结果，方便核对新奖励表（尤其 4、5 名共用 reward04 一列）
+        foreach (var a in fishAwardItems)
+        {
+            Debug.Log($"[Fish] 奖励轮次{a.roundid}: 1名={DescribeAward(a.rewardOne)}, 2名={DescribeAward(a.rewardTwo)}, " +
+                      $"3名={DescribeAward(a.rewardThree)}, 4/5名={DescribeAward(a.rewardFour)}" +
+                      $"（4/5名莲花分={GetZenAmount(a.rewardFour)}，未完成补偿莲花分={Mathf.Max(0, a.encourageZen)})");
+        }
+    }
+
+    /// <summary>把奖励列表打成 "类型:数量|类型:数量" 便于日志核对</summary>
+    private static string DescribeAward(List<List<int>> award)
+    {
+        if (award == null || award.Count == 0) return "无";
+        return string.Join("|", award.Select(x => x.Count >= 2 ? $"{x[0]}:{x[1]}" : string.Join(";", x)));
+    }
+
+    /// <summary>按字段名（不区分大小写、忽略空格下划线）找列号；找不到返回 fallback</summary>
+    private static int FindColumn(string[] header, string name, int fallback = -1)
+    {
+        if (header == null) return fallback;
+
+        for (int i = 0; i < header.Length; i++)
+        {
+            if (NormalizeHeader(header[i]) == NormalizeHeader(name))
+                return i;
+        }
+        return fallback;
+    }
+
+    private static string NormalizeHeader(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return string.Empty;
+        return s.Trim().Trim('"').Replace(" ", "").Replace("_", "").ToLowerInvariant();
+    }
+
+    private static string GetField(string[] fields, int index)
+    {
+        if (fields == null || index < 0 || index >= fields.Length) return string.Empty;
+        return fields[index]?.Trim().Trim('"') ?? string.Empty;
+    }
+
+    private static int ParseInt(string s)
+    {
+        return int.TryParse(s, out int v) ? v : 0;
+    }
+
+    private static float ParseFloat(string s)
+    {
+        return float.TryParse(s, System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out float v) ? v : 0f;
+    }
+
+    /// <summary>切一行 CSV（支持引号包裹的字段，多语言/文案列常用）</summary>
+    private static string[] SplitCsvLine(string line)
+    {
+        if (string.IsNullOrEmpty(line)) return new string[0];
+
+        var result = new List<string>();
+        var sb = new System.Text.StringBuilder();
+        bool inQuotes = false;
+
+        for (int i = 0; i < line.Length; i++)
+        {
+            char c = line[i];
+            if (c == '"')
+            {
+                if (inQuotes && i + 1 < line.Length && line[i + 1] == '"') { sb.Append('"'); i++; }
+                else inQuotes = !inQuotes;
+            }
+            else if (c == ',' && !inQuotes)
+            {
+                result.Add(sb.ToString());
+                sb.Length = 0;
+            }
+            else
+            {
+                sb.Append(c);
             }
         }
+        result.Add(sb.ToString());
+        return result.ToArray();
+    }
+
+    /// <summary>
+    /// 竞速奖励表 MatchConfig 认可的「商品种类」id（策划给的口径）：
+    ///   0 金币 / 1 蝴蝶 / 2 提示道具 / 3 火箭道具 / 4 5min双倍 / 5 15min双倍
+    ///   11 蝶蛹 / 12 禅意值 / 13 金箔 / 14 红心 / 15 闹钟（复活）
+    /// ★ 与游戏内枚举 <see cref="LimitRewordType"/> 的差异只有 15：
+    ///   表里 15 = 闹钟（复活），枚举里 15 = HeadIcon、复活是 ReStartTool(8)。
+    ///   映射在发放层做（<c>MatchSuccess.ToGameRewardType</c>），解析层只负责识别种类。
+    /// </summary>
+    private static readonly HashSet<int> TableRewardTypes = new HashSet<int>
+    {
+        0, 1, 2, 3, 4, 5, 11, 12, 13, 14, 15
+    };
+
+    /// <summary>
+    /// 把一格里的一个「数字;数字」组统一成 [种类, 数量] 输出。
+    /// ★ 竞速奖励表的权威口径是<b>「商品种类;数量」</b>，多组用 # 隔开：
+    ///   `15;1#12;200` = 闹钟(种类 15)×1 + 禅意值(种类 12)×200。
+    /// ★ 容错：历史表里禅意分曾被写成反序 `200;12`（数量在前）。
+    ///   判据：第一个数字不是合法商品种类、第二个是 → 认为写反了，自动翻回来并打 Warning，
+    ///   避免整格因「种类 200」非法在发放时被静默丢弃（12/9 起竞速莲花分一分没发就是这个原因）。
+    /// </summary>
+    private static void NormalizeAwardPair(List<int> numbers)
+    {
+        if (numbers.Count < 2) return;
+
+        int type = numbers[0];
+        int count = numbers[1];
+
+        if (!TableRewardTypes.Contains(type) && TableRewardTypes.Contains(count))
+        {
+            Debug.LogWarning($"[Fish] 奖励格疑似写成「数量;种类」：{type};{count}，" +
+                             $"已按 种类{count}×{type} 解析（正确写法应为 {count};{type}）");
+            type = numbers[1];
+            count = numbers[0];
+        }
+        else if (!TableRewardTypes.Contains(type))
+        {
+            Debug.LogWarning($"[Fish] 奖励格种类非法：{type};{count}（合法种类 0~5、11~15），该组将无法发放");
+        }
+
+        numbers.Clear();
+        numbers.Add(type);
+        numbers.Add(count);
+    }
+
+    /// <summary>
+    /// 解析一格奖励配置，格式 "15;1#12;200" → [[15,1],[12,200]]（统一输出 种类;数量）。
+    /// 列不存在或为空时返回 null（区别于"有列但解析为空"）。
+    /// </summary>
+    private static List<List<int>> ParseAwardCell(string[] fields, int index)
+    {
+        if (fields == null || index < 0 || index >= fields.Length) return null;
+
+        string cell = fields[index]?.Trim();
+        if (string.IsNullOrEmpty(cell)) return null;
+
+        var content = new List<List<int>>();
+        foreach (string group in cell.Split('#'))
+        {
+            var numbers = new List<int>();
+            foreach (string temp in group.Split(';'))
+            {
+                if (int.TryParse(temp, out int number))
+                    numbers.Add(number);
+            }
+
+            NormalizeAwardPair(numbers);
+
+            if (numbers.Count > 0)
+                content.Add(numbers);
+        }
+
+        return content.Count > 0 ? content : null;
     }
 
     public void Dispose()

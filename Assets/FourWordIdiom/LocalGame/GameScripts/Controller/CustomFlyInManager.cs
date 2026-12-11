@@ -331,6 +331,147 @@ public class CustomFlyInManager : MonoBehaviour
         return true;
     }
 
+    // ======================= 莲花分飞入（跨面板：竞速失败页 → 主页莲心榜入口） =======================
+    //
+    // 背景：失败页（CompetitionFail）领完安慰莲花分就直接关面板回主页，玩家看不到任何得分反馈；
+    //   而关卡结算页（ChessFinishView）是「分数滚动 → 莲花点亮 → 飞进莲心榜按钮 → 按钮吸收」。
+    //   失败页自己不能播：面板正在关闭，动画会被一起隐藏。所以改成两步：
+    //     ① 失败页关闭时把「待飞入的莲花分 + 起飞点」登记到本管理器（常驻单例，跨面板存活）；
+    //     ② 主页（PrimaryInterface）显示后再取走，在莲心榜入口上补播同一套动效。
+    //   起飞点用世界坐标记录（失败页与主页同属 RootCanvas，Overlay 下世界坐标即屏幕像素），
+    //   面板隐藏后 transform 位置依然有效。
+
+    private int _pendingZenAmount;
+    private Vector3 _pendingZenStart;
+    private bool _hasPendingZenStart;
+
+    /// <summary>是否有待播的莲花分飞入</summary>
+    public bool HasPendingZen => _pendingZenAmount > 0;
+
+    /// <summary>待飞入的莲花分数量</summary>
+    public int PendingZenAmount => _pendingZenAmount;
+
+    /// <summary>待飞入莲花的起飞点（世界坐标）；未登记时返回 false</summary>
+    public bool TryGetPendingZenStart(out Vector3 start)
+    {
+        start = _pendingZenStart;
+        return _hasPendingZenStart;
+    }
+
+    /// <summary>登记一笔待飞入的莲花分（可多次累加），等目标界面显示后再播。</summary>
+    public void QueueZenFlyIn(int amount, Vector3 worldStart)
+    {
+        if (amount <= 0) return;
+
+        _pendingZenAmount += amount;
+        _pendingZenStart = worldStart;
+        _hasPendingZenStart = true;
+        Debug.Log($"[ZenFlyIn] 登记待飞入莲花分 +{amount}（累计 {_pendingZenAmount}），等回到主页再播");
+    }
+
+    /// <summary>取走全部待飞入莲花分（取完即清零，避免重复播放）。</summary>
+    public int TakePendingZen()
+    {
+        int amount = _pendingZenAmount;
+        _pendingZenAmount = 0;
+        return amount;
+    }
+
+    /// <summary>丢弃待飞入登记（无可用落点 / 不打算回主页时调用，避免动画延迟到很久以后才冒出来）。</summary>
+    public void ClearPendingZen(string reason = null)
+    {
+        if (_pendingZenAmount <= 0) return;
+        Debug.Log($"[ZenFlyIn] 丢弃待飞入莲花分 {_pendingZenAmount}（{reason ?? "未说明"}）");
+        _pendingZenAmount = 0;
+        _hasPendingZenStart = false;
+    }
+
+    /// <summary>
+    /// 播「莲花从 <paramref name="start"/> 飞向 <paramref name="target"/>」的动效，
+    /// 时长/缩放/音效与关卡结算页（ChessFinishView.PlayZenLotusFlyAnim）保持一致。
+    /// <paramref name="onLanded"/> 在落位后回调（用于入口吸收特效 + 分数滚动）。
+    /// 返回 false 表示无法播放（缺资源 / 落点不可见），调用方应直接补做入账后的收尾。
+    /// </summary>
+    public bool PlayZenFlyToTarget(int amount, Vector3 start, Transform target, Action onLanded = null)
+    {
+        if (amount <= 0) { onLanded?.Invoke(); return false; }
+        if (target == null || !target.gameObject.activeInHierarchy)
+        {
+            Debug.LogWarning("[ZenFlyIn] 落点不可见，跳过莲花飞入");
+            onLanded?.Invoke();
+            return false;
+        }
+
+        GameObject prefab = AdvancedBundleLoader.SharedInstance.LoadGameObject("commonitem", "lotus_icon");
+        if (prefab == null)
+        {
+            Debug.LogWarning("[ZenFlyIn] commonitem/lotus_icon 加载失败，跳过莲花飞入");
+            onLanded?.Invoke();
+            return false;
+        }
+
+        // 挂到 _uiRoot 下（与奖励飞入一致），保证盖在主页面板之上
+        Transform root = SystemManager.Instance != null && SystemManager.Instance._uiRoot != null
+            ? SystemManager.Instance._uiRoot
+            : null;
+        GameObject lotus = root != null ? Instantiate(prefab, root) : Instantiate(prefab);
+        lotus.name = "ZenLotusFly";
+
+        RectTransform rect = lotus.GetComponent<RectTransform>();
+        if (rect == null) rect = lotus.AddComponent<RectTransform>();
+        rect.anchorMin = new Vector2(0.5f, 0.5f);
+        rect.anchorMax = new Vector2(0.5f, 0.5f);
+        rect.pivot = new Vector2(0.5f, 0.5f);
+
+        // 飞行期间不要吃掉点击
+        Canvas canvas = lotus.GetComponent<Canvas>();
+        if (canvas == null) canvas = lotus.AddComponent<Canvas>();
+        canvas.overrideSorting = true;
+        canvas.sortingLayerName = "PopPanel";
+        canvas.sortingOrder = 100;
+        GraphicRaycaster raycaster = lotus.GetComponent<GraphicRaycaster>();
+        if (raycaster == null) raycaster = lotus.AddComponent<GraphicRaycaster>();
+        raycaster.enabled = false;
+        CanvasGroup group = lotus.GetComponent<CanvasGroup>();
+        if (group == null) group = lotus.AddComponent<CanvasGroup>();
+        group.blocksRaycasts = false;
+        group.alpha = 1f;
+
+        Text text = lotus.GetComponentInChildren<Text>(true);
+        if (text != null)
+        {
+            text.gameObject.SetActive(true);
+            text.text = "+" + amount;
+        }
+
+        lotus.transform.position = start;
+        lotus.transform.localScale = Vector3.zero;
+        lotus.SetActive(true);
+
+        Vector3 end = target.position;
+        Vector3 mid = (start + end) * 0.5f;
+        // 弧线：中点朝上抬一点，与结算页的「绕开中心、从上方掠过」观感一致
+        mid += Vector3.up * (Vector3.Distance(start, end) * 0.18f);
+
+        Vector3[] path = { start, mid, end };
+
+        Sequence seq = DOTween.Sequence();
+        seq.SetLink(lotus);
+        seq.AppendCallback(() => AudioManager.Instance.PlaySoundEffect("LotusPop", 0, 1));
+        seq.Append(lotus.transform.DOScale(1.15f, FinishFlowTiming.LotusPopScale).SetEase(Ease.OutBack));
+        // 悬停展示「+N」：结算页只有 0.06s（后面还有分数滚动铺垫），这里前面没有别的信息，
+        // 稍微多留一点让玩家看清加了多少
+        seq.AppendInterval(FinishFlowTiming.LotusFlyHold + 0.18f);
+        seq.Append(lotus.transform.DOPath(path, FinishFlowTiming.LotusFlyDuration, PathType.CatmullRom).SetEase(Ease.InCubic));
+        seq.OnComplete(() =>
+        {
+            if (lotus != null) Destroy(lotus);
+            onLanded?.Invoke();
+        });
+        seq.Play();
+        return true;
+    }
+
     private IEnumerator FlyAwardVectorToEnd(Vector3 start, GameObject endGameObject, GameObject gold, Vector3 left, Action call, float duration = 0.8f)
     {
         Vector3 endPos = endGameObject.transform.position;

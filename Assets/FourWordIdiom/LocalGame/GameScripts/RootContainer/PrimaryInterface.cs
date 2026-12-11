@@ -243,6 +243,136 @@ public class PrimaryInterface : UIWindow
         //   所以进主页先按活动条件补登记一次（只登记不弹窗），再刷新显隐。
         RefreshHomeGiftEntryOnEnter();
         StartCoroutine(RefreshHomeGiftEntryDelayed());
+
+        // ★ 竞速失败页（CompetitionFail）领完安慰莲花分后回主页：补播与结算页同款动效
+        //   （分数上涨 + 莲花飞入莲心榜入口）。失败页里播会被关闭动画盖住，所以登记到
+        //   CustomFlyInManager，等主页显示后再消费。
+        PlayPendingZenFlyIn();
+    }
+
+    /// <summary>
+    /// 有没有正在跑的莲花飞入协程（防止 OnEnable 与失败页显式调用重复播同一笔）
+    /// </summary>
+    private bool _zenFlyRunning;
+
+    /// <summary>
+    /// 消费「竞速失败页领到的莲花分」并播放飞入动效。
+    /// ★ 主页在竞速过程中可能一直保持 active（竞速面板只是盖在上面），
+    ///   此时关闭失败页后再 ShowPanel(PrimaryInterface) 不会触发 OnEnable，
+    ///   所以 CompetitionFail 关闭时会显式调用本方法；两处都走这里，内部做了判空与防重入。
+    /// </summary>
+    public void PlayPendingZenFlyIn()
+    {
+        if (_zenFlyRunning) return;
+        if (CustomFlyInManager.Instance == null || !CustomFlyInManager.Instance.HasPendingZen) return;
+
+        _zenFlyRunning = true;
+        StartCoroutine(PlayPendingZenFlyInRoutine());
+    }
+
+    /// <summary>
+    /// 消费「竞速失败页领到的莲花分」，在主页上补播（顺序按美术要求）：
+    ///   ① 先把 <c>ZenTable/loust/Text</c> 的分数从旧值逐级加到新值；
+    ///   ② 加完后，从 <c>ZenTable/loust</c> 这朵莲花的位置起飞；
+    ///   ③ 飞向主页 ZenRank 按钮并落下（按钮吸收弹跳 + 刷新名次）。
+    /// 时长/音效与关卡结算页 ChessFinishView.PlayZenLotusFlyAnim 一致。
+    /// </summary>
+    private IEnumerator PlayPendingZenFlyInRoutine()
+    {
+        var fly = CustomFlyInManager.Instance;
+        if (fly == null || !fly.HasPendingZen)
+        {
+            _zenFlyRunning = false;
+            yield break;
+        }
+
+        // 等主页入场动画与顶栏落位，否则起飞点/落点坐标都还没稳定
+        yield return new WaitForSeconds(0.35f);
+
+        int amount = fly.TakePendingZen();
+        if (amount <= 0)
+        {
+            _zenFlyRunning = false;
+            yield break;
+        }
+
+        OverallEntranceButton entrance = OverallBtn != null ? OverallBtn.GetComponent<OverallEntranceButton>() : null;
+        ZenRankButton rankComp = ZenRankBtn != null ? ZenRankBtn.GetComponent<ZenRankButton>() : null;
+
+        // ① 先加分：在 ZenTable/loust/Text 上把分数从旧值逐级滚到新值。
+        //   ★ 失败页关面板前就已入账，所以先退回旧值再滚，否则玩家看不到「分数变化」。
+        //   ★ 首次上榜时入口可能还藏着（禅意值为 0 时整块隐藏），先按新分刷一次让它显示出来再滚。
+        if (entrance != null) entrance.RefreshState();
+
+        bool hasScoreAnchor = entrance != null
+                              && entrance.ZenScoreAnchor != null
+                              && entrance.ZenScoreAnchor.gameObject.activeInHierarchy;
+        if (hasScoreAnchor)
+        {
+            entrance.HoldZenScoreBeforeRoll(amount);
+
+            bool rolled = false;
+            entrance.RollZenScore(amount, () => rolled = true);
+
+            // 兜底超时：Tween 被 Kill（切场景等）时不会回调，避免协程卡死
+            float rollElapsed = 0f;
+            while (!rolled && rollElapsed < 2f)
+            {
+                rollElapsed += Time.unscaledDeltaTime;
+                yield return null;
+            }
+        }
+
+        // ② 落点：主页 ZenRank 按钮（需求指定）；未解锁/隐藏时退到莲心榜入口（ZenTable）
+        Transform target = null;
+        if (ZenRankBtn != null && ZenRankBtn.gameObject.activeInHierarchy)
+            target = ZenRankBtn.transform;
+        else if (OverallBtn != null && OverallBtn.gameObject.activeInHierarchy)
+            target = OverallBtn.transform;
+
+        if (target == null)
+        {
+            Debug.LogWarning("[ZenFlyIn] 主页没有可见的莲心榜入口，跳过莲花飞入（莲花分已入账）");
+            _zenFlyRunning = false;
+            yield break;
+        }
+
+        // ③ 起点：ZenTable/loust（分数刚加完的那朵莲花）；不可用时退到失败页登记的莲花位置
+        Vector3 start = hasScoreAnchor
+            ? entrance.ZenScoreAnchor.position
+            : (fly.TryGetPendingZenStart(out Vector3 pendingStart)
+                ? pendingStart
+                : target.position + new Vector3(0f, 240f, 0f));
+
+        Debug.Log($"[ZenFlyIn] 分数已加到 {GameDataManager.Instance.UserData.overallZenScore}，莲花从 loust 起飞 (+{amount}) → {target.name}");
+
+        bool landed = false;
+        bool played = fly.PlayZenFlyToTarget(amount, start, target, () => landed = true);
+
+        if (played)
+        {
+            // 兜底超时：序列被 Kill（切场景等）时不会回调，避免协程卡死
+            float timeout = FinishFlowTiming.LotusPopScale + FinishFlowTiming.LotusFlyHold
+                            + 0.18f + FinishFlowTiming.LotusFlyDuration + 0.5f;
+            float elapsed = 0f;
+            while (!landed && elapsed < timeout)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                yield return null;
+            }
+        }
+
+        // ④ 落地：砸中 ZenRank 按钮（含 CheckRankProgress）；落到入口本身时用入口弹跳
+        if (rankComp != null && rankComp.gameObject.activeInHierarchy)
+            rankComp.PlayAbsorbEffect(amount);
+        else if (entrance != null)
+            entrance.PlayZenLandingPunch();
+
+        // 分数涨了名次可能变，同步拉一次最新排名
+        if (rankComp != null && rankComp.gameObject.activeInHierarchy)
+            rankComp.FetchMyCurrentRank();
+
+        _zenFlyRunning = false;
     }
 
     /// <summary>进主页时补登记「破冰 / 限时折扣」入口并刷新显隐。</summary>
@@ -475,7 +605,9 @@ public class PrimaryInterface : UIWindow
     {
         if (GameCoreManager.Instance.IsNetworkActive)
         {
-            if (string.IsNullOrEmpty(GameDataManager.Instance.FishUserSave.roundstarttime))
+            // ★ 用 NeedMatchOnEntry 统一判定：未匹配过才走 CompetitionStart（加入+假匹配）；
+            //   已匹配待开始 / 已开局都直接进 DashCompetition，不重复匹配。
+            if (GameDataManager.Instance.FishUserSave.NeedMatchOnEntry())
             {
                 SystemManager.Instance.ShowPanel(PanelType.CompetitionStart);
                 //GameDataManager.MainInstance.FishUserSave.UpdateOpenTime();
@@ -1558,6 +1690,9 @@ public class PrimaryInterface : UIWindow
         if (ShopManager.shopManager != null)
             ShopManager.shopManager.OnAuditConfigLoaded -= OnShopAuditConfigLoaded;
         StopSettlementGiftCountdown();
+
+        // ★ 协程随面板隐藏被中断时，标志位必须复位，否则下次回主页永远不会再播莲花飞入
+        _zenFlyRunning = false;
  
         if (!LimitTimeManager.Instance.IsComplete())
         {

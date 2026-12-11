@@ -102,7 +102,7 @@ public class FishItem : MonoBehaviour
         {
             startx = fishRect.anchoredPosition.x;
             //float totalWidth = GetComponent<RectTransform>().rect.width*UIUtilities.GetScreenRatio();
-            float totalWidth = transform.parent.GetComponent<RectTransform>().rect.width-40;
+            float totalWidth = transform.parent.GetComponent<RectTransform>().rect.width-230;
             distanceX = totalWidth -targetRect.rect.width-fishRect.rect.width;
             // 计算水平距离（基于锚点坐标系）
             //distanceX = Mathf.Abs( targetRect.anchoredPosition.x-fishRect.anchoredPosition.x);
@@ -124,8 +124,7 @@ public class FishItem : MonoBehaviour
     {
         if (curisai)
         {
-            FishInfoController.Instance.CheckAIPassLevel(fishaiSaveData.aiid,null);
-            
+            // 机器人进度由 FishInfoController 在刷新时机统一推进，这里只负责展示
             if(spinefishitem==null)
                 spinefishitem = Instantiate(fish02Spine, fishtransparent);
             
@@ -164,9 +163,13 @@ public class FishItem : MonoBehaviour
             FishMove(out float waittime);
             
             userLevel.transform.DOMoveZ(0,waittime-0.4f).OnComplete(() =>
-            {     
-                int rank = curisai ?fishaiSaveData.rank:GameDataManager.Instance.FishUserSave.rank;
-            
+            {
+                // 与 UpdateUI 口径一致：词进度为 0（比赛刚开始/未开始）时不显示名次背景与 rankbg，
+                // 否则开局瞬间第一名/第二名/第三名的 rankbg 会提前亮出来。
+                int rank = curisai
+                    ? (fishaiSaveData.Puzzleprogress > 0 ? fishaiSaveData.rank : 0)
+                    : (GameDataManager.Instance.FishUserSave.Puzzleprogress > 0 ? GameDataManager.Instance.FishUserSave.rank : 0);
+
                 switch (rank)
                 {
                     case 1:
@@ -186,10 +189,11 @@ public class FishItem : MonoBehaviour
                         break;
                     case 4:
                     case 5:
+                    case 0:
                         wordbg.sprite = LoadtaskIcon("targetgrey");
                         RankImage.gameObject.SetActive(false);
                         break;
-            
+
                 }
             });
             
@@ -201,13 +205,11 @@ public class FishItem : MonoBehaviour
         float duration = ismove ? 1.0f : 0.5f;
         if (curisai)
         {
-            if (!FishInfoController.Instance.RoundFishIsOver()&&fishaiSaveData.Puzzleprogress < AppGameSettings.FishTargetWordCount)
+            if (!FishInfoController.Instance.RoundFishIsOver() && fishaiSaveData.Puzzleprogress < AppGameSettings.FishTargetWordCount)
             {
-                FishInfoController.Instance.CheckAIPassLevel(fishaiSaveData.aiid,()=>
-                {
-                    FishMove(out float waittime, true);
-                    duration=waittime;
-                });
+                // 机器人进度已在刷新时机统一推进，这里只同步展示（鱼移动 + 等级/词量）
+                FishMove(out float waittime, true);
+                duration=waittime;
                 userLevel.text = $"{MultilingualManager.Instance.GetString("Level")} {fishaiSaveData.ailevel}";
                 targetcount.text = fishaiSaveData.Puzzleprogress.ToString();
                 
@@ -284,8 +286,8 @@ public class FishItem : MonoBehaviour
     {
         float point = 0, targetx = 0;
         int round= GameDataManager.Instance.FishUserSave.curround;
-        FishaiInfoItem infoItem = FishInfoController.Instance.GetCurrFishItem(round);
-        int fishTargetWordCount = infoItem?.wordCount ?? AppGameSettings.FishTargetWordCount;
+        // ★ 修复：按轮次取目标词量（原来把 round 当配置 id 查，第 2~4 轮取错）
+        int fishTargetWordCount = FishInfoController.Instance.GetRoundTargetWordCount(round);
         if (fishaiSaveData != null)
         {
             point= fishaiSaveData.Puzzleprogress /(float) fishTargetWordCount;
@@ -374,21 +376,48 @@ public class FishItem : MonoBehaviour
 
     public void FlyBoxToTarget(int rank)
     {
-        GameObject start =  dashparent.oneBoxImage.gameObject;
-        switch (rank)
+        // ★ 是否显示/飞箱：前 3 轮只有晋级名次显示 levelup，最后一轮所有名次显示宝箱；
+        //   未晋级的名次（如第 4 名）不显示 box、不播飞箱动画。
+        int round = GameDataManager.Instance.FishUserSave.curround;
+        bool isFinalRound = round >= FishInfoController.RoundCount;
+        bool isQualified = FishInfoController.Instance.IsQualified(rank);
+        bool showBox = isFinalRound || isQualified;
+
+        if (showBox)
         {
-            case 1:
-                start =  dashparent.oneBoxImage.gameObject;
-                break;
-            case 2:
-                start =  dashparent.twoBoxImage.gameObject;
-                break;
-            case 3:
-                start =  dashparent.threeBoxImage.gameObject;
-                GameDataManager.Instance.FishUserSave.isRoundOver = true;
-                break;
+            // levelup 是晋级标识，只有前 3 轮的晋级名次用；最后一轮用对应名次的宝箱。
+            if (!isFinalRound && isQualified)
+            {
+                box.sprite = LoadtaskIcon("levelup");
+            }
+            else
+            {
+                // 按名次取对应宝箱；4/5 名没有专属箱子，兜底用第三名箱子位，
+                // 避免 default 落到"第一名箱子"造成名次视觉错位。
+                GameObject start;
+                switch (rank)
+                {
+                    case 1:
+                        start = dashparent.oneBoxImage.gameObject;
+                        break;
+                    case 2:
+                        start = dashparent.twoBoxImage.gameObject;
+                        break;
+                    case 3:
+                    default:
+                        start = dashparent.threeBoxImage.gameObject;
+                        break;
+                }
+                box.sprite = start.GetComponent<Image>().sprite;
+            }
         }
-        
+
+        // 前三名与 4/5 名都要把本轮标记为已结束（原来只有 case 3 里设置，4/5 名会漏）
+        if (rank >= 3)
+        {
+            GameDataManager.Instance.FishUserSave.isRoundOver = true;
+        }
+
         if (!curisai)
         {
             GameDataManager.Instance.FishUserSave.isRoundOver = true;
@@ -399,9 +428,15 @@ public class FishItem : MonoBehaviour
             fishaiSaveData.iscliam = true;
             isclaim=true;
         }
-        box.sprite = start.GetComponent<Image>().sprite;
+
+        // 未晋级名次（如第 4 名）不显示 box、不播飞箱动画；显式隐藏，避免上一轮残留。
+        if (!showBox)
+        {
+            box.gameObject.SetActive(false);
+            return;
+        }
         box.gameObject.SetActive(true);
-        box.transform.DOLocalMoveX(-52,0.3f);
+        box.transform.DOLocalMoveX(-48,0.2f);
         //FlyInManager.Instance.FlyInBox(start.transform, box, start, null);
     } 
 
@@ -457,6 +492,6 @@ public class FishItem : MonoBehaviour
         
         transform.GetComponent<Animator>().enabled = false;
         wordbg.transform.localScale = Vector3.zero;
-        NameImage.GetComponent<RectTransform>().anchoredPosition=new Vector2(-138f,72.1f);
+        NameImage.GetComponent<RectTransform>().anchoredPosition=new Vector2(-138f,42f);
     }
 }

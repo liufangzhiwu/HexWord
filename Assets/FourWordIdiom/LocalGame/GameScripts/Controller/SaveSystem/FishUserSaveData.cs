@@ -25,6 +25,19 @@ public class FishAISaveData
     public int rank;
 
     /// <summary>
+    /// 能力系数 A（配置表 Ability，值越大机器人越快）
+    /// </summary>
+    public float ability;
+    /// <summary>
+    /// 懈怠系数 L：每次判定不通关 +0.5，通关后清零
+    /// </summary>
+    public float laxity;
+    /// <summary>
+    /// 到达终点的先后序号（1=第一个到，0=未到达）。第三名产生即回合结束。
+    /// </summary>
+    public int finishOrder;
+
+    /// <summary>
     /// 更新竞赛活动进度
     /// </summary>
     public void UpdateFishProgress(int progress)
@@ -33,6 +46,15 @@ public class FishAISaveData
         ailevel++;
         if(Puzzleprogress>=AppGameSettings.FishTargetWordCount)
             Puzzleprogress = AppGameSettings.FishTargetWordCount;
+    }
+
+    /// <summary>
+    /// 按本轮目标词量写入进度（新模拟器用：直接给绝对值并截断，不再依赖全局静态目标）
+    /// </summary>
+    public void SetProgress(int value, int target)
+    {
+        if (target <= 0) target = 1;
+        Puzzleprogress = Mathf.Clamp(value, 0, target);
     }
 
     public void UpdatePassLvTime(int second)
@@ -84,6 +106,62 @@ public class FishUserSaveData
     /// ai竞速数据
     /// </summary>
     public List<FishAISaveData> aiSaveDatas=new List<FishAISaveData>();
+
+    // ================= 新竞速模拟（概率模型）所需状态 =================
+
+    /// <summary>上次进度刷新时间点 t_i；为空表示本轮还没刷新过（首次用 roundstarttime 当 t0）</summary>
+    public string lastRefreshTime;
+    /// <summary>最近 9 关的答词速度采样（词/秒），中位数即 V'</summary>
+    public List<float> speedSamples = new List<float>();
+    /// <summary>宽容系数 Z，初始 1；刷新为通关节点时，玩家每用一个道具扣一次</summary>
+    public float toleranceZ = 1f;
+    /// <summary>已消耗但尚未结算进 Z 的道具扣减（下一次通关节点刷新时统一扣除）</summary>
+    public float pendingToolPenalty;
+    /// <summary>本次刷新累计的玩家通关词量 S（>0 表示本次刷新是通关节点）</summary>
+    public int pendingPassWords;
+    /// <summary>本局是否晋级（领奖后据此决定是否弹下一阶段）</summary>
+    public bool advanced;
+
+    /// <summary>
+    /// 已完成「加入 + 假匹配」、但还没在 DashCompetition 点「开始」。
+    /// 用于入口路由：此时 roundstarttime 仍为空，但不应再走 CompetitionStart 重新匹配，
+    /// 直接进 DashCompetition 让玩家点开始。点开始(OpenRoundTime)/结算(ResetFishData)时清掉。
+    /// </summary>
+    public bool hasMatched;
+
+    /// <summary>
+    /// 从主页/结算点竞速入口时是否需要先走「开始弹窗 + 假匹配」。
+    /// 只有「既没开局、也没匹配过」才需要匹配；已匹配待开始或已开局都直接进 DashCompetition。
+    /// </summary>
+    public bool NeedMatchOnEntry()
+    {
+        return string.IsNullOrEmpty(roundstarttime) && !hasMatched;
+    }
+
+    /// <summary>
+    /// 最近 9 关速度采样（中位数 V'）。数据不足返回 0，由调用方兜底。
+    /// </summary>
+    public float GetMedianSpeed()
+    {
+        if (speedSamples == null || speedSamples.Count == 0) return 0f;
+        var sorted = new List<float>(speedSamples);
+        sorted.Sort();
+        int mid = sorted.Count / 2;
+        if (sorted.Count % 2 == 1) return sorted[mid];
+        return (sorted[mid - 1] + sorted[mid]) * 0.5f;
+    }
+
+    /// <summary>追加一次答词速度采样，只保留最近 9 条</summary>
+    public void AddSpeedSample(float wordsPerSecond)
+    {
+        if (wordsPerSecond <= 0f || float.IsNaN(wordsPerSecond) || float.IsInfinity(wordsPerSecond)) return;
+        if (speedSamples == null) speedSamples = new List<float>();
+        speedSamples.Add(wordsPerSecond);
+        while (speedSamples.Count > 9)
+        {
+            speedSamples.RemoveAt(0);
+        }
+    }
     
     public string Getfilepath
     {
@@ -108,6 +186,13 @@ public class FishUserSaveData
         curround = 1;
         matchCount = 0;
         aiSaveDatas = new List<FishAISaveData>();
+        lastRefreshTime = "";
+        speedSamples = new List<float>();
+        toleranceZ = 1f;
+        pendingToolPenalty = 0f;
+        pendingPassWords = 0;
+        advanced = false;
+        hasMatched = false;
     }
        
     /// <summary>
@@ -129,6 +214,20 @@ public class FishUserSaveData
         aiSaveDatas = fishUserSaveData.aiSaveDatas != null
             ? new List<FishAISaveData>(fishUserSaveData.aiSaveDatas)
             : new List<FishAISaveData>();
+
+        // 新字段兼容：老存档没有这些字段，反序列化后可能为 null / 0
+        lastRefreshTime = fishUserSaveData.lastRefreshTime ?? "";
+        speedSamples = fishUserSaveData.speedSamples != null
+            ? new List<float>(fishUserSaveData.speedSamples)
+            : new List<float>();
+        toleranceZ = fishUserSaveData.toleranceZ > 0f ? fishUserSaveData.toleranceZ : 1f;
+        pendingToolPenalty = fishUserSaveData.pendingToolPenalty;
+        pendingPassWords = fishUserSaveData.pendingPassWords;
+        advanced = fishUserSaveData.advanced;
+        hasMatched = fishUserSaveData.hasMatched;
+
+        if (curround <= 0) curround = 1;
+        if (curround > FishInfoController.RoundCount) curround = FishInfoController.RoundCount;
     }
 
     public void OpenRoundTime()
@@ -138,10 +237,21 @@ public class FishUserSaveData
         Puzzleprogress=0;
         rank = 0;
         matchCount++;
-        if (aiSaveDatas != null)
-        {
-            aiSaveDatas.Clear();
-        }
+        iscliam = false;
+        isRoundOver = false;
+        updatePuzzleusetime = 0;
+        // 新一局：刷新计时、宽容系数、道具扣减、本次通关词量全部重置
+        lastRefreshTime = "";
+        toleranceZ = 1f;
+        pendingToolPenalty = 0f;
+        pendingPassWords = 0;
+        advanced = false;
+        hasMatched = false; // 已点「开始」→ 清除「已匹配待开始」标记
+        // ★ 不再清空 aiSaveDatas：4 个 AI 对手已在「加入 + 假匹配」进入面板时
+        //   （DashCompetition.CrateFishAIItem → GetRoundFishaiSaveItems）匹配好并写入本列表，
+        //   且已绑定到面板上的 fishItems。点「开始」只是正式起跑，不应重新刷新机器人
+        //   （否则昵称 / 能力 / 关卡会在开局瞬间再变一次，与面板已展示的对手也对不上）。
+        //   AI 数据的清空 / 重建统一收敛到结算 ResetFishData（下一轮加入时重新匹配）。
     }
     
     /// <summary>
@@ -152,9 +262,14 @@ public class FishUserSaveData
         roundstarttime="";
         isRoundOver = false;
         iscliam = false;
-        aiSaveDatas.Clear();
+        if (aiSaveDatas != null) aiSaveDatas.Clear();
         rank = 0;
         updatePuzzleusetime = 0;
+        lastRefreshTime = "";
+        toleranceZ = 1f;
+        pendingToolPenalty = 0f;
+        pendingPassWords = 0;
+        hasMatched = false; // 结算/失败重置 → 下次点入口需重新匹配
     }
    
     
@@ -256,10 +371,17 @@ public class FishUserSaveData
         if(string.IsNullOrEmpty(roundstarttime)) return;
         
         Puzzleprogress += progress;
-        
-        if (Puzzleprogress >= AppGameSettings.FishTargetWordCount)
+
+        // ★ 按轮次取目标词量：原来读全局 AppGameSettings.FishTargetWordCount，
+        //   而该值只在 RoundResultFishRank 里被动校准，玩家在面板打开前打关时
+        //   可能还是上一轮的目标（第 2~4 轮会被 100 提前截断）。
+        int target = FishInfoController.Instance != null
+            ? FishInfoController.Instance.GetRoundTargetWordCount(curround)
+            : AppGameSettings.FishTargetWordCount;
+
+        if (Puzzleprogress >= target)
         {
-            Puzzleprogress = AppGameSettings.FishTargetWordCount;
+            Puzzleprogress = target;
             updatePuzzleusetime = (int)DateTime.Now.Subtract(DateTime.Parse(roundstarttime)).TotalSeconds;
         }
 
@@ -270,14 +392,14 @@ public class FishUserSaveData
     }
     
     /// <summary>
-    /// 更新竞赛回合
+    /// 更新竞赛回合（新规则共 4 个阶段：30/50/100/150 词）
     /// </summary>
     public void UpdateRound(int value)
     {
         curround += value;
-        if (curround >= 5)
+        if (curround >= FishInfoController.RoundCount)
         {
-            curround = 5;
+            curround = FishInfoController.RoundCount;
         }
 
         if (curround <= 1)

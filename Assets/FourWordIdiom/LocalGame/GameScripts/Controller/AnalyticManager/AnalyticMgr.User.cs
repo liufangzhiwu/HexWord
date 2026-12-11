@@ -824,17 +824,10 @@ public partial class AnalyticMgr
     public static void OnAnalyticsSdkInit(object sender, EventArgs e)
     {
         IsSdkReady = true;
-        var uid = Game.self.GetUniqueId();
         SetCommonProperties();
 
         // 安装事件：SDK 初始化完成后立刻判定，只报一次
         ReportInstallOnce();
-        var cacheUid = GameDataManager.Instance.UserData.UserId;
-        if (string.IsNullOrEmpty(cacheUid) || cacheUid != uid)
-        {
-            GameDataManager.Instance.UserData.UserId = uid;
-            //Game.self.Analytics.Login(GameDataManager.Instance.UserData.UserId);
-        }
 
         if (!GameDataManager.Instance.UserData.Rigister)
         {
@@ -873,19 +866,8 @@ public partial class AnalyticMgr
         Debug.Log("用户唯一id为："+uid+"当前用户id"+cacheUid);
         if (string.IsNullOrEmpty(cacheUid) || cacheUid != uid)
         {
-            // 切号：先清掉上一个账号的 #account_id 与公共事件属性，再写入新账号
-            if (!string.IsNullOrEmpty(cacheUid))
-            {
-                Game.self?.Analytics?.Logout();
-            }
-
             Debug.Log("赋值中用户唯一id为："+uid);
             GameDataManager.Instance.UserData.UserId = uid;
-
-            if (!string.IsNullOrEmpty(GameDataManager.Instance.UserData.UserId))
-            {
-                //Game.self?.Analytics?.Login(GameDataManager.Instance.UserData.UserId);
-            }
         }
 
         // 用户身份变更后再刷新公共属性，避免把新账号的数值挂在旧身份下

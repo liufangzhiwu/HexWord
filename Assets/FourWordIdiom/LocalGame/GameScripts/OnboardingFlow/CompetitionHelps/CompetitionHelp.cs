@@ -39,7 +39,8 @@ public class CompetitionHelp : UIWindow
     private void InitUI()
     {
         wordtips.text = MultilingualManager.Instance.GetString("limitedRewardsDes01");
-        slidertips.text = MultilingualManager.Instance.GetString("CarpMatchDes02");
+        // 竞速文案统一走 MatchLanguage（CarpMatchDes02「抵达终点」）
+        slidertips.text = FishInfoController.Instance.GetMatchText("CarpMatchDes02");
         rewardtips.text = MultilingualManager.Instance.GetString("limitedRewardsDes03");
         //mintips.text = MultilingualManager.Instance.GetString("limitedRewardsDes04");
         closetips.text = MultilingualManager.Instance.GetString("limitedRewardsDes05");

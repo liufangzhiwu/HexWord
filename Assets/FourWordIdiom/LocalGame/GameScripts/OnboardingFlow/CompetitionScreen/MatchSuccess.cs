@@ -111,18 +111,47 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
     private void InitUI()
     {
         closeBtn.GetComponentInChildren<Text>().text = MultilingualManager.Instance.GetString("ADPopReceive");
-        wordtips.text = MultilingualManager.Instance.GetString("CarpMatchVictory");
-        _awards = FishInfoController.Instance.GetAwardItems();
+
+        // ★ 按轮次的结算文案（MatchLanguage.csv）：
+        //   晋级 → UpTitle1「恭喜晋级」/ 第4轮夺冠 → UpTitle2「挑战成功」+ CompleteChallenge；
+        //   未晋级 → DownTitle{round} + DownText{round}（含「你获得了第 N 名」）。
+        bool qualified = FishInfoController.Instance.IsQualified(GameDataManager.Instance.FishUserSave.rank);
+        wordtips.text = FishInfoController.Instance.GetSettleText(qualified, GameDataManager.Instance.FishUserSave.rank);
+        // 两行文案（标题 + 名次/鼓励语）长度不固定，prefab 是固定字号 → 开自适应当底
+        UIUtilities.EnableBestFit(wordtips);
+
+        // 浅拷贝：下面会追加"鼓励莲花分"，不能污染配置里的奖励列表
+        _awards = new List<List<int>>(FishInfoController.Instance.GetAwardItems() ?? new List<List<int>>());
+
+        // 鼓励奖励：所有参与者都有（若干莲花分，见竞速奖励表）
+        int encourageZen = FishInfoController.Instance.GetEncourageZen();
+        if (encourageZen > 0)
+            _awards.Add(new List<int> { (int)LimitRewordType.ZenScore, encourageZen });
+
         GetAwardValue();
 
         StartCoroutine(PlayAwardAnim());
+    }
+
+    /// <summary>
+    /// 竞速奖励表 MatchConfig 的「商品种类」口径里 15 = 闹钟（复活）。
+    /// ★ 游戏内枚举 <see cref="LimitRewordType"/> 里 15 是 HeadIcon、复活是 ReStartTool(8)，
+    ///   两套 id 只有这一个不一致，所以配置值不能直接强转，必须先过 <see cref="ToGameRewardType"/>。
+    ///   （其余口径与枚举一致：0 金币 / 1 蝴蝶 / 2 提示 / 3 火箭 / 4 5min双倍 / 5 15min双倍 /
+    ///     11 蝶蛹 / 12 禅意值 / 13 金箔 / 14 红心）
+    /// </summary>
+    private const int TableTypeRestart = 15;
+
+    private static LimitRewordType ToGameRewardType(int tableType)
+    {
+        return tableType == TableTypeRestart ? LimitRewordType.ReStartTool : (LimitRewordType)tableType;
     }
 
     private void GetAwardValue()
     {
         foreach (var award in _awards)
         {
-            LimitRewordType type = (LimitRewordType)award[0];
+            LimitRewordType type = ToGameRewardType(award[0]);
             string message = "竞速获得";
             switch (type)
             {
@@ -142,6 +171,17 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
                 case LimitRewordType.AutoComplete:
                     GameDataManager.Instance.UserData.UpdateTool(LimitRewordType.AutoComplete, award[1],message);
                     break;
+                case LimitRewordType.ReStartTool:
+                    GameDataManager.Instance.UserData.UpdateTool(LimitRewordType.ReStartTool, award[1],message);
+                    break;
+                case LimitRewordType.ZenScore:
+                    // ★ 新配置：竞速奖励含莲花分，计入当前开启的莲心榜（与关卡内莲花分同一口径）
+                    GameDataManager.Instance.UserData.zenCount += award[1];
+                    GameDataManager.Instance.UserData.overallZenScore += award[1];
+                    break;
+                default:
+                    Debug.LogWarning($"[MatchSuccess] 未处理的竞速奖励类型 {(int)type}（表口径 {award[0]}，数量 {award[1]}），已跳过发放");
+                    break;
             }
         }
     }
@@ -156,7 +196,7 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
         _hasGold = false;
         foreach (var award in _awards)
         {
-            LimitRewordType type = (LimitRewordType)award[0];
+            LimitRewordType type = ToGameRewardType(award[0]);
             // 修正局部变量命名
             Transform awarditem = _objectPool.GetObject<Transform>(awarditemParent);
             awarditem.transform.localScale = Vector3.zero;
@@ -174,12 +214,35 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
                     break;
                 case LimitRewordType.Butterfly:
                     awardIcon.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("Butterfly");
+                    if (awardIcon.sprite == null) awardIcon.sprite = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("UI_Icon_Butterfly");
                     break;
                 case LimitRewordType.Tipstool:
                     awardIcon.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("Tips");
+                    if (awardIcon.sprite == null) awardIcon.sprite = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("UI_Icon_tip");
                     break;
                 case LimitRewordType.AutoComplete:
-                    awardIcon.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("Reset");
+                    // 火箭（自动完成本关）：图集名 rocket（与 AwardScreen / AdsFailScreen 一致）。
+                    //   原来这里取的是 "Reset"（复位图标），与复活道具的图标撞了。
+                    awardIcon.sprite = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("rocket");
+                    if (awardIcon.sprite == null) awardIcon.sprite = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("Coin2");
+                    break;
+                case LimitRewordType.ZenScore:
+                    // 莲花分图标在 OnboardingFlow 图集（不在默认 UI_Universal，原来取不到会回落金币）；
+                    //   兜底顺序：OnboardingFlow/Lotus_Light → UI_Universal/lotus_icon → 金币图标
+                    Sprite lotus = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("Lotus_Light", "OnboardingFlow");
+                    if (lotus == null) lotus = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("lotus_icon");
+                    if (lotus == null) lotus = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("Coin2");
+                    awardIcon.sprite = lotus;
+                    break;
+                case LimitRewordType.ReStartTool:
+                    // 复活道具（闹钟）图标：UI_Universal 里的 UI_Icon_clock，缺失再退 clock / 金币
+                    Sprite clock = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("UI_Icon_clock");
+                    if (clock == null) clock = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("clock");
+                    if (clock == null) clock = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("Coin2");
+                    awardIcon.sprite = clock;
+                    break;
+                default:
+                    Debug.LogWarning($"[MatchSuccess] 奖励图标缺失：类型 {(int)type}");
                     break;
             }                
             
@@ -262,8 +325,30 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
         //int progress = GameDataManager.MainInstance.FishUserSave.matchCount;
         AnalyticMgr.ActivityComplete("竞速活动",(int)ts.TotalSeconds);
         
-        GameDataManager.Instance.FishUserSave.UpdateRound(1);
-        GameDataManager.Instance.FishUserSave.ResetFishData();
+        var save = GameDataManager.Instance.FishUserSave;
+        bool qualified = FishInfoController.Instance.IsQualified(save.rank);
+        bool hasNextRound = qualified && FishInfoController.Instance.HasNextRound();
+
+        if (qualified)
+        {
+            if (hasNextRound)
+            {
+                // 一~三阶段晋级：进入下一阶段
+                save.UpdateRound(1);
+            }
+            else
+            {
+                // 四阶段完成：本次活动全部轮次结束，下次从第一阶段重新参与
+                save.curround = 1;
+            }
+        }
+        else
+        {
+            // ★ 需求6：挑战失败（未晋级）→ 回到阶段1，玩家在活动周期内可从第一阶段重新参与
+            save.curround = 1;
+        }
+
+        save.ResetFishData();
         FishInfoController.Instance.FishMatchOver();
         
         // 宝箱 Spine 由 PlayBoxSpineAnim 异步创建，极端情况下（界面刚打开就被关）可能还没生成
@@ -282,6 +367,20 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
             RefreshGoldUIAfterFlyIn(); // 无金币奖励时 _goldReward=0，这里是安全空操作
       
         base.Close(); // 隐藏面板
+
+        // ★ 一~三阶段晋级：领奖关闭后立刻推送「下一阶段活动开始」弹窗（CompetitionStart）。
+        //   点「加入」→ 走假匹配页（ZenRankStartScreen）→ 匹配完成进入并刷新活动页（DashCompetition）；
+        //   点关闭 → 正常关闭弹窗。这条链路在 CompetitionStart 内已实现。
+        if (hasNextRound)
+        {
+            SystemManager.Instance.ShowPanel(PanelType.CompetitionStart);
+        }
+        else
+        {
+            // 第四阶段全部完成（成功晋级）或未晋级：本次活动已结束 → 主动退回主页。
+            // 玩家需主动点入口再次参与（此时 curround=1、roundstarttime 已清空，会重新走匹配）。
+            SystemManager.Instance.ShowPanel(PanelType.PrimaryInterface);
+        }
     }
 
     private void HideAwardObjs()

@@ -16,6 +16,11 @@ public class MatchFishTable : MonoBehaviour
     [SerializeField] private Text rankcount;
     [SerializeField] private GameObject claimObj;
     [SerializeField] private Text claimText;
+
+    /// <summary>感叹号角标底图：美术补 fishexclam 后改这里即可（当前用灰底兜底）</summary>
+    private const string FishExclamSprite = "fishbtngrey";
+    private int rankCountDefaultFontSize = -1;
+    private bool rankCountDefaultBestFit = true;
     
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
@@ -27,7 +32,9 @@ public class MatchFishTable : MonoBehaviour
     {
         if (GameCoreManager.Instance.IsNetworkActive)
         {
-            if (string.IsNullOrEmpty(GameDataManager.Instance.FishUserSave.roundstarttime))
+            // ★ 用 NeedMatchOnEntry 统一判定：未匹配过才走 CompetitionStart（加入+假匹配）；
+            //   已匹配待开始 / 已开局都直接进 DashCompetition，不重复匹配。
+            if (GameDataManager.Instance.FishUserSave.NeedMatchOnEntry())
             {
                 SystemManager.Instance.ShowPanel(PanelType.CompetitionStart);
             }
@@ -73,12 +80,27 @@ public class MatchFishTable : MonoBehaviour
         }
 
         if (isJustUnlocked) return;
+
+        // 本关通关词量（= 本次"通关节点"的 S）
+        int passedWords = 0;
         if (GameDataManager.Instance.UserData.levelMode == 1)
-            GameDataManager.Instance.FishUserSave.UpdateFishProgress(StageHexController.Instance.LimitPuzzlecount);
+            passedWords = StageHexController.Instance.LimitPuzzlecount;
         else if (GameDataManager.Instance.UserData.levelMode == 2)
-            GameDataManager.Instance.FishUserSave.UpdateFishProgress(ChessStageController.Instance.CurrStageInfo.PhraseGroups.Count);
+            passedWords = ChessStageController.Instance.CurrStageInfo.PhraseGroups.Count;
         else if (GameDataManager.Instance.UserData.levelMode == 3)
-            GameDataManager.Instance.FishUserSave.UpdateFishProgress(StageHexController.Instance.LimitPuzzlecount); // HexWord 六边形模式补回
+            passedWords = StageHexController.Instance.LimitPuzzlecount; // HexWord 六边形模式补回
+
+        if (passedWords <= 0) return;
+
+        // ① 记录答词速度采样（词/秒），用于取中位数 V'
+        int seconds = FishInfoController.Instance.GetJustFinishedLevelSeconds();
+        FishInfoController.Instance.RecordLevelSpeed(passedWords, seconds);
+
+        // ② 累加本轮比赛进度
+        GameDataManager.Instance.FishUserSave.UpdateFishProgress(passedWords);
+
+        // ③ 通关节点刷新活动进度（玩家通关 / 进入主页 / 进入活动页 三处之一）
+        FishInfoController.Instance.RefreshRaceProgress(FishInfoController.RaceRefreshReason.PlayerPass, passedWords);
     }
 
     /// <summary>
@@ -179,96 +201,160 @@ public class MatchFishTable : MonoBehaviour
             ShowLockedState(true);
             return; 
         }
-        //  2. 正常更新时间，控制自身显隐与底板 Image
-        bool shouldActivate = !string.IsNullOrEmpty(time);
-        fishTime.gameObject.SetActive(shouldActivate);
-        if (shouldActivate) fishTime.text = time;
+        //  断网态由 UpdateFishRank 统一渲染（隐藏文本），这里不要反向点亮文本
+        if (!GameCoreManager.Instance.IsNetworkActive) return;
 
-        if (fishTime.transform.parent != null)
-        {
-            Image bg = fishTime.transform.parent.GetComponent<Image>();
-            if (bg != null) bg.enabled = shouldActivate;
-        }
+        //  2. 入口显隐（每天 8:00 开启，次日 0:00 关闭）
+        FishBtn.gameObject.SetActive(FishInfoController.Instance.GetOpenFishFunction());
 
-        if (FishInfoController.Instance.IsOpen())
-        {
-            FishBtn.gameObject.SetActive(FishInfoController.Instance.GetOpenFishFunction());
-        }
+        //  3. 文本按三态重算：倒计时只在「本轮未开启」时出现，
+        //     进度中/已完成不能被秒级刷新覆盖成时间串
+        UpdateFishRank();
     }
     
+    /// <summary>
+    /// 结算页竞速入口角标（与大厅入口同一套口径）：
+    ///   未解锁 → 锁态；断网 → 断网态；已结束未领 → 感叹号；
+    ///   有排名 → "#N"；无排名 → 无角标。
+    /// 文本三态（活动剩余时间 / a/X / 已完成）由 FishInfoController.GetEntryText() 统一给出。
+    /// </summary>
     public void UpdateFishRank()
     {
-        // 1. 核心拦截：如果未解锁，全面隐藏（锁图标 + 「第X关」文案）
+        // 1) 未解锁：锁图标 + 「第X关」
         if (!FishInfoController.Instance.IsOpen())
         {
             ShowLockedState(false);
             return;
         }
-        
-         if (GameCoreManager.Instance.IsNetworkActive)
-         {
-             fishwifiimage.gameObject.SetActive(false);
-             if (GameDataManager.Instance.FishUserSave.rank > 0&& !string.IsNullOrEmpty(GameDataManager.Instance.FishUserSave.roundstarttime))
-             {
-                 int rank = GameDataManager.Instance.FishUserSave.rank;
-                 switch (rank)
-                 {
-                     case 1:
-                         rankimage.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("fishbtnred");
-                         break;
-                     case 2:
-                         rankimage.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("fishbtnblue");
-                         break;
-                     case 3:
-                         rankimage.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("fishbtngreen");
-                         break;
-                     case 4:
-                     case 5:
-                         rankimage.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("fishbtngrey");
-                         break;
-        
-                 }
 
-                 if (!FishInfoController.Instance.RoundFishIsOver())
-                 {
-                     fishTime.gameObject.SetActive(true);
-                     if (fishTime.transform.parent != null)
-                     {
-                         Image bg = fishTime.transform.parent.GetComponent<Image>();
-                         if (bg != null) bg.enabled = true;
-                     }
-                     fishTime.transform.parent.gameObject.SetActive(true); 
-                     rankimage.gameObject.SetActive(true);
-                     rankcount.text = rank.ToString();
-                 }
-                 else
-                 {
-                     claimObj.gameObject.SetActive(true);
-                     rankimage.gameObject.SetActive(false);
-                     fishTime.transform.parent.gameObject.SetActive(false);
-                     fishTime.gameObject.SetActive(false);
-                     if (fishTime.transform.parent != null)
-                     {
-                         Image bg = fishTime.transform.parent.GetComponent<Image>();
-                         if (bg != null) bg.enabled = false;
-                     }
-                 }
-                
-             }
-             else
-             {
-                 fishTime.transform.parent.gameObject.SetActive(true);
-                 rankimage.gameObject.SetActive(false);
-                 claimObj.gameObject.SetActive(false);
-             }
-         }
+        var save = GameDataManager.Instance.FishUserSave;
+        bool hasRank = save.rank > 0 && !string.IsNullOrEmpty(save.roundstarttime);
+
+        // 2) 断网：断网态
+        if (!GameCoreManager.Instance.IsNetworkActive)
+        {
+            if (fishwifiimage != null) fishwifiimage.gameObject.SetActive(true);
+            HideRankBadge();
+            if (claimObj != null) claimObj.gameObject.SetActive(false);
+            SetFishTimeVisible(false);
+            return;
+        }
+
+        if (fishwifiimage != null) fishwifiimage.gameObject.SetActive(false);
+        if (claimObj != null) claimObj.gameObject.SetActive(false);
+
+        // 3) 角标：感叹号 / #N / 无
+        if (hasRank && FishInfoController.Instance.RoundFishIsOver() && !save.iscliam)
+        {
+            ShowExclamBadge();
+        }
+        else if (hasRank)
+        {
+            ApplyRankBadge(save.rank);
+        }
         else
         {
-            fishTime.transform.parent.gameObject.SetActive(true);
-            rankimage.gameObject.SetActive(false);
-            fishwifiimage.gameObject.SetActive(true);
-            claimObj.gameObject.SetActive(false);
+            HideRankBadge();
         }
+
+        // 4) 文本：未开启活动=活动剩余时间 / 进度中=a/X / 完成=已完成
+        ApplyEntryText();
+    }
+
+    /// <summary>入口文本三态渲染（活动剩余时间 / a/X / 已完成），空串则隐藏</summary>
+    private void ApplyEntryText()
+    {
+        if (fishTime == null) return;
+
+        string text = FishInfoController.Instance.GetEntryText();
+        if (string.IsNullOrEmpty(text))
+        {
+            SetFishTimeVisible(false);
+            return;
+        }
+
+        SetFishTimeVisible(true);
+        fishTime.text = text;
+    }
+
+    private void SetFishTimeVisible(bool visible)
+    {
+        if (fishTime == null) return;
+        fishTime.gameObject.SetActive(visible);
+        if (fishTime.transform.parent != null)
+        {
+            Image bg = fishTime.transform.parent.GetComponent<Image>();
+            if (bg != null) bg.enabled = visible;
+            // 只收文本与底板，父节点保持 active —— 否则后续 ShowLockedState 再打开文本会看不到
+        }
+    }
+
+    private void HideRankBadge()
+    {
+        if (rankimage != null) rankimage.gameObject.SetActive(false);
+        if (rankcount != null)
+        {
+            rankcount.text = "";
+            RestoreRankCountFontSize();
+        }
+    }
+
+    private void ApplyRankBadge(int rank)
+    {
+        if (rankimage == null || rankcount == null) return;
+
+        switch (rank)
+        {
+            case 1:
+                rankimage.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("fishbtnred");
+                break;
+            case 2:
+                rankimage.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("fishbtnblue");
+                break;
+            case 3:
+                rankimage.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("fishbtngreen");
+                break;
+            default:
+                rankimage.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("fishbtngrey");
+                break;
+        }
+
+        RestoreRankCountFontSize();
+        rankimage.gameObject.SetActive(true);
+        rankcount.text = "#" + rank;   // 与莲心榜统一格式
+    }
+
+    /// <summary>
+    /// 感叹号角标（可进结算）。底图暂用灰底，美术补 fishexclam 后替换资源名即可。
+    /// </summary>
+    private void ShowExclamBadge()
+    {
+        if (rankimage == null || rankcount == null) return;
+
+        rankimage.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas(FishExclamSprite);
+        rankimage.gameObject.SetActive(true);
+
+        if (rankCountDefaultFontSize < 0)
+        {
+            rankCountDefaultFontSize = rankcount.fontSize;
+            rankCountDefaultBestFit = rankcount.resizeTextForBestFit;
+        }
+        // prefab 开了 BestFit，fontSize 会被忽略，感叹号放大前先关掉
+        rankcount.resizeTextForBestFit = false;
+        rankcount.fontSize = Mathf.RoundToInt(rankCountDefaultFontSize * 1.25f);
+        rankcount.text = "!";
+    }
+
+    private void RestoreRankCountFontSize()
+    {
+        if (rankcount == null) return;
+        if (rankCountDefaultFontSize < 0)
+        {
+            rankCountDefaultFontSize = rankcount.fontSize;
+            rankCountDefaultBestFit = rankcount.resizeTextForBestFit;
+        }
+        rankcount.resizeTextForBestFit = rankCountDefaultBestFit;
+        rankcount.fontSize = rankCountDefaultFontSize;
     }
     
     
