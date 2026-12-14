@@ -35,8 +35,9 @@ public class CompetitionFail : UIWindow
 
     private void InitUI()
     {
-        // ★ 按轮次的失败文案（MatchLanguage.csv）：FailTitle1「错失机遇！」+ FailText{round}
-        wordtips.text = FishInfoController.Instance.GetFailText(GameDataManager.Instance.FishUserSave.rank);
+        // ★ 失败页只显示「鼓励文案」：标题「错失机遇！」由 titleImage 图片（已带特殊样式）承担，
+        //   wordtips 再走 failTitle 会重复一遍。取 KoiTurn.failText（按轮次安慰文案，第 4 轮「下次活动见」）。
+        wordtips.text = FishInfoController.Instance.GetFailEncourageText();
         UIUtilities.EnableBestFit(wordtips);
 
         // 安慰奖励（莲花分）：即使没跑完名次（rank = 0）也发，计入莲心榜，并在界面上展示数量与图标。

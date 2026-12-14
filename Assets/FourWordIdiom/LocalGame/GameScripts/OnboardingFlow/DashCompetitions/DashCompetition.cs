@@ -25,6 +25,8 @@ public class DashCompetition : UIWindow
     private List<FishItem> fishItems=new List<FishItem>();
     private ObjectPool objectPool; // 对象池实例
     private FishItem userfishItem;
+    // 宝箱奖励提示条：每个宝箱各一份（各自实例化在该宝箱节点下），下标 0/1/2 = 第 1/2/3 名
+    private readonly BoxAwardTip[] _awardTips = new BoxAwardTip[3];
     
     public Image oneBoxImage;        
     public Image twoBoxImage;        
@@ -59,8 +61,15 @@ public class DashCompetition : UIWindow
         // ★ 开始按钮只在「本轮尚未开局」时显示：
         //   匹配完成进面板后等玩家点开始；比赛中从主页/结算页回来看进度时不再显示。
         EnsureStartButton();
+        bool roundStarted = IsRoundStarted();
         if (StartBtn != null)
-            StartBtn.gameObject.SetActive(string.IsNullOrEmpty(GameDataManager.Instance.FishUserSave.roundstarttime));
+            StartBtn.gameObject.SetActive(!roundStarted);
+
+        // ★ 未点开始时所有鱼（shadow）缩放为 0，点了开始才放大出现（0.2s）
+        ApplyFishShadowState(roundStarted);
+
+        // ★ 三个宝箱可点：弹出 BoxAwardTip 预览该名次能拿到的奖励
+        InitAwardBoxButtons();
 
         // ★ 进入活动页即刷新一次活动进度（间隔不足 30s 时只累计、不推进）
         FishInfoController.Instance.RefreshRaceProgress(FishInfoController.RaceRefreshReason.EnterPanel, 0);
@@ -109,8 +118,49 @@ public class DashCompetition : UIWindow
             fishItems.Add(fishItem);
             i++;
         }
-        
+
+        // ★ 面板首次打开时 OnEnable 早于本函数（此时还没有 fishItem），这里补一次显隐状态
+        ApplyFishShadowState(IsRoundStarted());
+
         StartCoroutine(ShowFishAnim(2.1f ));
+    }
+
+    /// <summary>本轮是否已点过「开始」（roundstarttime 非空即已开局）</summary>
+    private bool IsRoundStarted()
+    {
+        var manager = GameDataManager.Instance;
+        var save = (manager != null) ? manager.FishUserSave : null;
+        return save != null && !string.IsNullOrEmpty(save.roundstarttime);
+    }
+
+    /// <summary>
+    /// 开局显隐：未开局 → 所有鱼（FishItem 里名为 shadow 的节点）缩放到 0；
+    /// 已开局（中途进面板 / 冷启动回来）→ 直接恢复原尺寸，不播放大动画。
+    /// </summary>
+    private void ApplyFishShadowState(bool roundStarted)
+    {
+        ApplyFishShadowState(userfishItem, roundStarted);
+        if (fishItems == null) return;
+        foreach (var fishItem in fishItems)
+            ApplyFishShadowState(fishItem, roundStarted);
+    }
+
+    private void ApplyFishShadowState(FishItem fishItem, bool roundStarted)
+    {
+        if (fishItem == null) return;
+        if (roundStarted) fishItem.ResetShadowScale();
+        else fishItem.HideShadowImmediate();
+    }
+
+    /// <summary>点「开始」：所有鱼在 duration 秒内从 0 放大到原尺寸（需求 0.2s）</summary>
+    private void PlayFishShadowGrow(float duration = 0.2f)
+    {
+        if (userfishItem != null) userfishItem.PlayShadowGrow(duration);
+        if (fishItems == null) return;
+        foreach (var fishItem in fishItems)
+        {
+            if (fishItem != null) fishItem.PlayShadowGrow(duration);
+        }
     }
 
     IEnumerator ShowFishAnim(float time)
@@ -400,8 +450,105 @@ public class DashCompetition : UIWindow
 
         // 玩家鱼归位到起点（进度已由 OpenRoundTime 清零）
         if (userfishItem != null) userfishItem.UpdateUI(false);
+
+        // ★ 开局：4 条鱼（玩家 + 3 个机器人）从 0 在 0.2s 内放大到原尺寸
+        PlayFishShadowGrow(0.2f);
     }
  
+    /// <summary>
+    /// 三个宝箱（左中右 = 第 1/2/3 名）点击 → 在该宝箱上方弹出奖励提示条 BoxAwardTip。
+    /// prefab 上这三个只是 Image，没有 Button，这里运行时补一个（transition=None，避免点了变色）。
+    /// </summary>
+    private void InitAwardBoxButtons()
+    {
+        BindAwardBox(oneBoxImage, 1);
+        BindAwardBox(twoBoxImage, 2);
+        BindAwardBox(threeBoxImage, 3);
+    }
+
+    /// <summary>
+    /// 懒加载该名次宝箱的提示条：commonitem/BoxAwardTip 是纯视觉横条（无 Canvas、无脚本），
+    /// ★ 直接实例化在宝箱（BoxImage）子对象下 —— 宝箱被布局 / 缩放带动时提示条自动跟随，
+    ///   纵向偏移由 BoxAwardTip 按名次给（第 1 名 313，第 2/3 名 212）。
+    /// </summary>
+    private BoxAwardTip EnsureAwardTip(Image boxImage, int rank)
+    {
+        int idx = rank - 1;
+        if (boxImage == null || idx < 0 || idx >= _awardTips.Length) return null;
+        if (_awardTips[idx] != null) return _awardTips[idx];
+
+        GameObject prefab = AdvancedBundleLoader.SharedInstance.LoadGameObject("commonitem", "BoxAwardTip");
+        if (prefab == null)
+        {
+            Debug.LogWarning("[DashCompetition] 加载 commonitem/BoxAwardTip 失败，宝箱奖励提示不可用");
+            return null;
+        }
+
+        GameObject go = Instantiate(prefab, boxImage.transform, false);
+        go.name = "BoxAwardTip" + rank;
+
+        BoxAwardTip tip = go.GetComponent<BoxAwardTip>();
+        if (tip == null) tip = go.AddComponent<BoxAwardTip>();
+        tip.Bind(rank);
+
+        // 点提示条自身收起（它不是按钮，玩家点它多半是想关掉）
+        Image bg = go.GetComponent<Image>();
+        if (bg != null)
+        {
+            bg.raycastTarget = true;
+            Button closeBtn = go.GetComponent<Button>();
+            if (closeBtn == null) closeBtn = go.AddComponent<Button>();
+            closeBtn.transition = Selectable.Transition.None;
+            closeBtn.onClick.RemoveAllListeners();
+            closeBtn .onClick.AddListener(() => { if (tip != null) tip.Hide(); });
+        }
+
+        go.SetActive(false);
+        _awardTips[idx] = tip;
+        return tip;
+    }
+
+    private void BindAwardBox(Image boxImage, int rank)
+    {
+        if (boxImage == null) return;
+
+        // 必须可接收射线，否则点不到
+        boxImage.raycastTarget = true;
+
+        // 提示条挂在这个宝箱下（先建好，点击时只切显隐）
+        EnsureAwardTip(boxImage, rank);
+
+        Button btn = boxImage.GetComponent<Button>();
+        if (btn == null) btn = boxImage.gameObject.AddComponent<Button>();
+
+        // 箱子图由美术固定，不要 Button 的按下变色
+        btn.transition = Selectable.Transition.None;
+        btn.onClick.RemoveAllListeners();
+
+        int boxRank = rank;                             // 闭包捕获：每个箱子名次不同
+        Image box = boxImage;
+        btn.onClick.AddListener(() => ToggleAwardTip(boxRank, box));
+    }
+
+    private void ToggleAwardTip(int rank, Image boxImage)
+    {
+        BoxAwardTip tip = EnsureAwardTip(boxImage, rank);
+        if (tip == null) return;
+
+        // 同一时刻只留一条：点别的宝箱直接换，点同一个收起
+        bool willShow = !tip.IsShown;
+        HideAwardTips();
+        if (willShow) tip.Show();
+    }
+
+    private void HideAwardTips()
+    {
+        for (int i = 0; i < _awardTips.Length; i++)
+        {
+            if (_awardTips[i] != null) _awardTips[i].Hide();
+        }
+    }
+
     private void OnHelpPanel()
     {
         SystemManager.Instance.ShowPanel(PanelType.CompetitionHelp);
@@ -441,7 +588,10 @@ public class DashCompetition : UIWindow
         base.OnDisable();
         FishInfoController.Instance.OnFishTimeUpdated -= UpdateFishTime;
         FishInfoController.Instance.OnFishMatchOver -= OnClosePanel;
-        
+
+        // 离开活动页时把提示条收掉，避免下次进来残留上一条（提示条常驻不销毁）
+        HideAwardTips();
+
         EventDispatcher.instance.TriggerUpdateLayerCoin(false,true);
     }
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -145,6 +146,171 @@ public static class UIUtilities
         text.resizeTextMaxSize = baseSize;
         text.resizeTextMinSize = Mathf.Max(16, baseSize / 2);
         text.resizeTextForBestFit = true;
+    }
+
+    // ======================= 字体外发光（Shader） =======================
+
+    /// <summary>发光 shader 名（资源：Assets/FourWordIdiom/LocalGame/Resources/Shaders/UI-FontGlow.shader）</summary>
+    public const string FontGlowShaderName = "UI/FontGlow";
+
+    /// <summary>
+    /// 光晕半径的上限（图集 texel）。膨胀采样会越过字形边界读到相邻字，
+    /// 所以这个值不能超过字体导入设置里的 characterPadding（本项目 StageFonts 已设为 16）。
+    /// </summary>
+    public const float MaxFontGlowWidth = 16f;
+
+    /// <summary>默认字身色：亮黄 #FFF87C（取自美术参考图 give_title.png）</summary>
+    public static readonly Color DefaultFontGlowFillColor = new Color32(0xFF, 0xF8, 0x7C, 0xFF);
+
+    /// <summary>默认描边色：深橙棕 #BD6F1C</summary>
+    public static readonly Color DefaultFontGlowOutlineColor = new Color32(0xBD, 0x6F, 0x1C, 0xFF);
+
+    /// <summary>默认光晕色：浅金 #FFE6B0，α 0.78（比参考图的暖橙更浅更透，出柔和光雾感）</summary>
+    public static readonly Color DefaultFontGlowColor = new Color32(0xFF, 0xE6, 0xB0, 0xD1);
+
+    /// <summary>默认底部渐变乘算色：字身/描边越靠下越沉（1, 0.888, 0.42 = 偏橙）</summary>
+    public static readonly Color DefaultFontGlowBottomTint = new Color(1f, 0.888f, 0.42f, 1f);
+
+    /// <summary>Text → 运行时创建的发光材质实例（同一个 Text 复用，避免每次开面板都 new 一份）</summary>
+    private static readonly Dictionary<Text, Material> _fontGlowMats = new Dictionary<Text, Material>();
+
+    /// <summary>清理已销毁 Text 时的临时缓冲，避免每次调用都 new List</summary>
+    private static readonly List<Text> _fontGlowPruneBuffer = new List<Text>();
+
+    private static bool _fontGlowHooked;
+
+    /// <summary>
+    /// 给 Text 挂「描边 + 字体外发光」（UI/FontGlow）。
+    /// 三层结构：外层浅金柔光晕 → 中层深棕描边 → 内层字身（带顶部亮/底部沉的竖向渐变）。
+    /// ★ 动态字体的图集贴图必须手动绑到 _MainTex，不绑会整块变白；图集重建后要重新绑，
+    ///   所以顺带订阅了 Font.textureRebuilt。
+    /// </summary>
+    /// <param name="fillColor">字身色（会同时写 text.color），null = 不改，用 prefab 里的颜色</param>
+    /// <param name="outlineColor">描边色，null = 默认深橙棕</param>
+    /// <param name="glowColor">光晕色，null = 默认浅金</param>
+    /// <param name="outlineWidth">描边宽度（图集 texel），&lt;=0 时按字号自动取 3.2%</param>
+    /// <param name="glowWidth">光晕半径（图集 texel），&lt;=0 时按字号自动取 13.25%，上限 MaxFontGlowWidth</param>
+    /// <param name="glowPower">光晕衰减指数，越小越"散"越柔（0.5 为本 range 下限，最柔）</param>
+    /// <param name="glowIntensity">光晕强度，0 = 关掉（0.13 ≈ 一层薄光雾）</param>
+    /// <param name="bottomTint">底部渐变乘算色，null = 默认；传白色等于关闭渐变</param>
+    /// <param name="gradientStrength">渐变强度 0~1</param>
+    public static void EnableFontGlow(
+        Text text,
+        Color? fillColor = null,
+        Color? outlineColor = null,
+        Color? glowColor = null,
+        float outlineWidth = 0f,
+        float glowWidth = 0f,
+        float glowPower = 0.5f,
+        float glowIntensity = 0.13f,
+        Color? bottomTint = null,
+        float gradientStrength = 1f)
+    {
+        if (text == null) return;
+
+        Shader shader = Shader.Find(FontGlowShaderName);
+        if (shader == null)
+        {
+            Debug.LogWarning("[UIUtilities] 找不到 " + FontGlowShaderName + "，检查 shader 是否被裁剪或没打进包体");
+            return;
+        }
+
+        if (!_fontGlowHooked)
+        {
+            // 动态字体重建图集会换掉贴图，材质上绑的旧贴图会变成白块，必须跟着换
+            Font.textureRebuilt += OnFontTextureRebuilt;
+            _fontGlowHooked = true;
+        }
+
+        PruneDestroyedFontGlowTexts();
+
+        Material mat;
+        if (!_fontGlowMats.TryGetValue(text, out mat) || mat == null || mat.shader != shader)
+        {
+            mat = new Material(shader) { name = "FontGlow (Runtime)" };
+            _fontGlowMats[text] = mat;
+        }
+
+        // 宽度按字号换算：描边 3.2%、光晕 13.25%（95 号 = 3.0 / 12.59 texel，按策划调好的材质量级固定下来），
+        // 光晕受 characterPadding 上限约束（超过就会读到相邻字）
+        float baseSize = text.fontSize > 0 ? text.fontSize : 40f;
+        if (outlineWidth <= 0f) outlineWidth = Mathf.Max(1f, Mathf.Round(baseSize * 0.0316f));
+        if (glowWidth <= 0f) glowWidth = Mathf.Clamp(baseSize * 0.13253f, 2f, MaxFontGlowWidth);
+
+        mat.SetColor("_OutlineColor", outlineColor ?? DefaultFontGlowOutlineColor);
+        mat.SetFloat("_OutlineWidth", Mathf.Max(0f, outlineWidth));
+        mat.SetColor("_GlowColor", glowColor ?? DefaultFontGlowColor);
+        mat.SetFloat("_GlowWidth", Mathf.Max(0f, glowWidth));
+        mat.SetFloat("_GlowPower", Mathf.Max(0.5f, glowPower));
+        mat.SetFloat("_GlowIntensity", Mathf.Max(0f, glowIntensity));
+        mat.SetColor("_GradientBottom", bottomTint ?? DefaultFontGlowBottomTint);
+        mat.SetFloat("_GradientStrength", Mathf.Clamp01(gradientStrength));
+
+        // 竖向渐变的上下界：以 RectTransform 高度为参考，但不超过字号 ±0.62 倍（否则渐变被拉平看不出来）
+        RectTransform rt = text.rectTransform;
+        float centerY = 0f;
+        float half = baseSize * 0.62f;
+        if (rt != null)
+        {
+            Rect rect = rt.rect;
+            centerY = rect.center.y;
+            if (rect.height > 0.01f) half = Mathf.Min(rect.height * 0.5f, baseSize * 0.62f);
+        }
+        half = Mathf.Max(1f, half);
+        mat.SetFloat("_GradientMinY", centerY - half);
+        mat.SetFloat("_GradientMaxY", centerY + half);
+
+        if (fillColor.HasValue) text.color = fillColor.Value;
+
+        // ★ 强制把当前文案的字形先请求进图集：动态字体是懒生成的，InitUI 阶段图集可能还不存在，
+        //   这时候绑上去是 null（_MainTex 为空 → 渲染成白块）。请求一次就能拿到贴图。
+        if (text.font != null && !string.IsNullOrEmpty(text.text))
+            text.font.RequestCharactersInTexture(text.text, text.fontSize, text.fontStyle);
+
+        BindFontTexture(text, mat);
+        text.material = mat;
+    }
+
+    /// <summary>清掉已销毁的 Text（面板销毁后字典还持有会漏 Material）</summary>
+    private static void PruneDestroyedFontGlowTexts()
+    {
+        if (_fontGlowMats.Count == 0) return;
+
+        _fontGlowPruneBuffer.Clear();
+        foreach (KeyValuePair<Text, Material> pair in _fontGlowMats)
+        {
+            if (pair.Key == null) _fontGlowPruneBuffer.Add(pair.Key);
+        }
+
+        for (int i = 0; i < _fontGlowPruneBuffer.Count; i++)
+            _fontGlowMats.Remove(_fontGlowPruneBuffer[i]);
+    }
+
+    /// <summary>把字体当前的图集贴图绑给发光材质（动态字体图集是运行时生成的，必须手动绑）</summary>
+    private static void BindFontTexture(Text text, Material mat)
+    {
+        if (text == null || mat == null) return;
+
+        Font font = text.font;
+        if (font == null) return;
+
+        Texture atlas = font.material != null ? font.material.mainTexture : null;
+        if (atlas != null && mat.mainTexture != atlas)
+            mat.mainTexture = atlas;
+    }
+
+    private static void OnFontTextureRebuilt(Font font)
+    {
+        if (font == null || _fontGlowMats.Count == 0) return;
+
+        foreach (KeyValuePair<Text, Material> pair in _fontGlowMats)
+        {
+            Text text = pair.Key;
+            if (text == null) continue; // 界面已销毁
+            if (text.font != font) continue;
+
+            BindFontTexture(text, pair.Value);
+        }
     }
 
     public static string GetDateDayStyle(TimeSpan timeSpan)    {

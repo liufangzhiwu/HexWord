@@ -15,6 +15,13 @@ public class AchieveSaveDatas
     public List<AchieveSaveData> achieveSaveDatalist = new List<AchieveSaveData>();
     public List<AchieveSaveData> finishAchieveList = new List<AchieveSaveData>();
 
+    /// <summary>
+    /// 锦鲤成就组首（配置表 16 竞速 / 19 跃门）。
+    /// 面板「进行中 / 已解锁 / 未解锁」三分表只按存档里有没有该行来分：
+    /// 不补种的话，老玩家要等第一次晋级/完赛才会看到这两组成就，整组 6 个成就在面板里等于不存在。
+    /// </summary>
+    private static readonly int[] KoiGroupStartIds = { 16, 19 };
+
     // ---------- 文件路径 ----------
     private static string FilePath => Path.Combine(Application.persistentDataPath, "AchieveSaveDatas.json");
 
@@ -68,7 +75,43 @@ public class AchieveSaveDatas
                 achieveTypeId = 13, finishTime = null, iscliam = false, iscomplete = false, progressvalue = 0,
                 startAchieveTypeId = 13
             },
+            new AchieveSaveData()
+            {
+                achieveTypeId = 16, finishTime = null, iscliam = false, iscomplete = false, progressvalue = 0,
+                startAchieveTypeId = 16
+            },
+            new AchieveSaveData()
+            {
+                achieveTypeId = 19, finishTime = null, iscliam = false, iscomplete = false, progressvalue = 0,
+                startAchieveTypeId = 19
+            },
         };
+        EnsureKoiGroupsSeeded();
+    }
+
+    /// <summary>
+    /// 补种锦鲤成就组首行（老存档升级路径）：组内任意一档已在进行中/已完成就跳过，可重复调用。
+    /// </summary>
+    private void EnsureKoiGroupsSeeded()
+    {
+        if (achieveSaveDatalist == null) achieveSaveDatalist = new List<AchieveSaveData>();
+        if (finishAchieveList == null) finishAchieveList = new List<AchieveSaveData>();
+
+        foreach (int startId in KoiGroupStartIds)
+        {
+            bool inGoing = achieveSaveDatalist.Exists(e => e.achieveTypeId >= startId && e.achieveTypeId <= startId + 2);
+            bool inFinish = finishAchieveList.Exists(e => e.achieveTypeId >= startId && e.achieveTypeId <= startId + 2);
+            if (inGoing || inFinish) continue;
+
+            achieveSaveDatalist.Add(new AchieveSaveData
+            {
+                startAchieveTypeId = startId,
+                achieveTypeId = startId,
+                progressvalue = 0,
+                iscliam = false,
+                iscomplete = false
+            });
+        }
     }
 
     /// <summary>
@@ -91,7 +134,12 @@ public class AchieveSaveDatas
             new AchieveSaveData(){achieveTypeId = 7,finishTime = null,iscliam = false,iscomplete =false,progressvalue =0,startAchieveTypeId = 7},
             new AchieveSaveData(){achieveTypeId = 10,finishTime = null,iscliam = false,iscomplete =false,progressvalue =0,startAchieveTypeId = 10},
             new AchieveSaveData(){achieveTypeId = 13,finishTime = null,iscliam = false,iscomplete =false,progressvalue =0,startAchieveTypeId = 13},
+            new AchieveSaveData(){achieveTypeId = 16,finishTime = null,iscliam = false,iscomplete =false,progressvalue =0,startAchieveTypeId = 16},
+            new AchieveSaveData(){achieveTypeId = 19,finishTime = null,iscliam = false,iscomplete =false,progressvalue =0,startAchieveTypeId = 19},
         } : cloned.achieveSaveDatalist;
+
+        // ★ 老存档（没有锦鲤成就行）在这里补种：读档 / 云档覆盖都会走 InitData(other)
+        EnsureKoiGroupsSeeded();
     }
 
     // ---------- 保存数据 ----------
@@ -222,7 +270,11 @@ public class AchieveSaveDatas
                 {
                     newAchieveType=newAchieveType+1;
 
-                    if ((int)newAchieveType <= (int)chieveType + 2)
+                    // ★ 组内三档都已达成但还没领奖时，上面循环会退回组首档，这里再 +1 就会补出一条重复的次档行
+                    //   （老逻辑的隐患：DoubleHit 10000 次之后每答一次都会重复插一条；锦鲤跃门只要 200 次就可能踩到）。
+                    //   补条目之前先判重，重复行会串掉面板进度与领奖。
+                    if ((int)newAchieveType <= (int)chieveType + 2
+                        && !achieveSaveDatalist.Exists(e => e.achieveTypeId == (int)newAchieveType))
                     {
                         achieveSaveDatalist.Add(new AchieveSaveData()
                         {

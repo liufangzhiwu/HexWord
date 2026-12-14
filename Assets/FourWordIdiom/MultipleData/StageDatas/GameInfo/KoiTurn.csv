@@ -1,0 +1,12 @@
+﻿轮次,目标词量,每轮机器人不通关的数量上限,晋级人数,活动开始标题,"晋级结算标题
+（前三）","晋级结算鼓励文案
+（前三）","未晋级结算标题
+（前三）","未晋级结算鼓励文案
+（前三）","挑战失败标题
+（非前三）","挑战失败鼓励文案
+（非前三）",,,,,,,,,,,,
+Turn,wordCount,LaxityNumber,UpNumber,KoiTitle,UpTitle,UpText,DownTitle,DownText,FailTitle,FailText,,,,,,,,,,,,
+1,30,1,3,KoiTitle1,UpTitle1,UpText1,DownTitle1,DownText1,FailTitle1,FailText1,,,,,,,,,,,,
+2,50,1,2,KoiTitle2,UpTitle1,UpText2,DownTitle1,DownText2,FailTitle1,FailText2,,,,,,,,,,,,
+3,100,0,1,KoiTitle3,UpTitle1,UpText3,DownTitle1,DownText3,FailTitle1,FailText3,,,,,,,,,,,,
+4,150,0,1,KoiTitle4,UpTitle2,UpText4,DownTitle1,DownText4,FailTitle1,FailText4,,,,,,,,,,,,

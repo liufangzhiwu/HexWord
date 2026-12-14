@@ -38,6 +38,16 @@ public class FishItem : MonoBehaviour
     private GameObject spinefishitem;
     //[SerializeField] private float moveSpeed = 350f;
     [HideInInspector] public bool isclaim = false;
+
+    /// <summary>
+    /// 鱼本体节点（prefab 里名为 shadow）的原始缩放。fishtrans 序列化指向的正是该节点，
+    /// 鱼身（fishicon）与词量气泡（wordbg）都是它的子节点；iPad 上美术给了 1.1 倍，不能写死 Vector3.one。
+    /// </summary>
+    private Vector3 _shadowBaseScale = Vector3.one;
+    /// <summary>未开局时的隐藏态（缩放到 0）：数据重绑 / 对象池复用后会走 InitUI，需要重新应用</summary>
+    private bool _shadowHidden;
+    /// <summary>只接管缩放 tween，避免 DOKill 把同节点上的移动 tween（DOAnchorPosX）一起杀掉</summary>
+    private Tweener _shadowScaleTween;
  
     private void InitSpine()
     {
@@ -78,6 +88,9 @@ public class FishItem : MonoBehaviour
             //wordbg.transform.localScale = Vector3.one;
             line.sprite = LoadtaskIcon("fishline");
         }
+
+        // ★ 记录鱼本体（shadow）的原始缩放：iPad 分支上面写的是 1.1，开局放大动画要回到这个值而不是 1
+        _shadowBaseScale = (fishtrans != null) ? fishtrans.localScale : Vector3.one;
     }
 
     public void SetAiFishData(FishAISaveData data,DashCompetition daparent)
@@ -158,6 +171,9 @@ public class FishItem : MonoBehaviour
        
         isclaim = false;
 
+        // ★ 未开局的隐藏态要在每次数据重绑后重新应用（对象池复用、AI 数据二次赋值都会走 LoadPanelUI → InitUI）
+        if (_shadowHidden) HideShadowImmediate();
+
         userLevel.transform.DOMoveZ(0, 0.5f).OnComplete(() =>
         {
             FishMove(out float waittime);
@@ -198,6 +214,47 @@ public class FishItem : MonoBehaviour
             });
             
         });
+    }
+
+    /// <summary>
+    /// 未点「开始」：鱼本体（prefab 里的 shadow 节点，含鱼身与词量气泡）直接缩到 0，不播动画。
+    /// 只改缩放，不动坐标，玩家点开始后仍从起点游出。
+    /// </summary>
+    public void HideShadowImmediate()
+    {
+        _shadowHidden = true;
+        if (fishtrans == null) return;
+        KillShadowScaleTween();
+        fishtrans.localScale = Vector3.zero;
+    }
+
+    /// <summary>点「开始」：鱼在 duration 秒内从 0 放大回原始缩放（默认 0.2s）</summary>
+    public void PlayShadowGrow(float duration = 0.2f)
+    {
+        _shadowHidden = false;
+        if (fishtrans == null) return;
+        KillShadowScaleTween();
+        fishtrans.localScale = Vector3.zero;
+        _shadowScaleTween = fishtrans.DOScale(_shadowBaseScale, Mathf.Max(0.01f, duration))
+                                      .SetEase(Ease.OutQuad)
+                                      .OnComplete(() => _shadowScaleTween = null);
+    }
+
+    /// <summary>本局已开局（中途进面板 / 冷启动回到面板）：直接恢复原始缩放，不播放大动画</summary>
+    public void ResetShadowScale()
+    {
+        _shadowHidden = false;
+        if (fishtrans == null) return;
+        KillShadowScaleTween();
+        fishtrans.localScale = _shadowBaseScale;
+    }
+
+    /// <summary>只杀缩放 tween：同节点上还有 FishMove 的 DOAnchorPosX，整体 DOKill 会把移动也打断</summary>
+    private void KillShadowScaleTween()
+    {
+        if (_shadowScaleTween != null && _shadowScaleTween.IsActive())
+            _shadowScaleTween.Kill();
+        _shadowScaleTween = null;
     }
 
     public void UpdateUI(bool ismove=true)

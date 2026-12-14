@@ -1309,6 +1309,10 @@ public class ChessFinishView : UIWindow
             if (_tasktable != null)
                 yield return _tasktable.WaitForTaskAnimDone();
 
+            // ★ 变现体验优化（2026-12-14）：填字结算插屏关闭后弹「插屏赠礼」
+            //   传「本次已通关卡数」用于判定「填字 30 关之后」才赠（前 30 关结算弹窗多、金币需求低）；
+            //   CurrentChessStage 此时已 +1（指向下一关），所以这里减 1 还原成本次通关关号。
+            int interstitialClearedStage = GameDataManager.Instance.UserData.CurrentChessStage - 1;
             AdRuleManager.Instance.TryShowInterstitial((issuccess) =>
             {
                 if (issuccess)
@@ -1324,7 +1328,7 @@ public class ChessFinishView : UIWindow
                 //   避免只看到 False 却不知道是"规则拦了"还是"没填充"
                 Debug.Log($"[AdRule] 调用广告插屏 {issuccess}" +
                           (issuccess ? "" : $" | 失败原因：{Middleware.AdsFailReason.GetInterstitialOrFallback()}"));
-            });
+            }, interstitialClearedStage);
         }
         // 将按钮显示逻辑提出来，并加一个安全判定。确保流程走到这里时，必定会展示按钮
         // ★ 位置保持在插屏之后：按钮一旦可点就会直接进下一关并关掉结算页，

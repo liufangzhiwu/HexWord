@@ -82,25 +82,72 @@ public class MatchFishTable : MonoBehaviour
         if (isJustUnlocked) return;
 
         // 本关通关词量（= 本次"通关节点"的 S）
-        int passedWords = 0;
-        if (GameDataManager.Instance.UserData.levelMode == 1)
-            passedWords = StageHexController.Instance.LimitPuzzlecount;
-        else if (GameDataManager.Instance.UserData.levelMode == 2)
-            passedWords = ChessStageController.Instance.CurrStageInfo.PhraseGroups.Count;
-        else if (GameDataManager.Instance.UserData.levelMode == 3)
-            passedWords = StageHexController.Instance.LimitPuzzlecount; // HexWord 六边形模式补回
-
+        int passedWords = GetPassedWords();
         if (passedWords <= 0) return;
 
-        // ① 记录答词速度采样（词/秒），用于取中位数 V'
-        int seconds = FishInfoController.Instance.GetJustFinishedLevelSeconds();
-        FishInfoController.Instance.RecordLevelSpeed(passedWords, seconds);
-
-        // ② 累加本轮比赛进度
+        // ① 累加本轮比赛进度
         GameDataManager.Instance.FishUserSave.UpdateFishProgress(passedWords);
 
-        // ③ 通关节点刷新活动进度（玩家通关 / 进入主页 / 进入活动页 三处之一）
+        // ② 通关节点刷新活动进度（玩家通关 / 进入主页 / 进入活动页 三处之一）
         FishInfoController.Instance.RefreshRaceProgress(FishInfoController.RaceRefreshReason.PlayerPass, passedWords);
+    }
+
+    /// <summary>上次已采样的关卡标识（关卡号×10+玩法）：RefreshEntryState 会重复调用，避免同一关重复采样</summary>
+    private int _lastSpeedSampleKey = -1;
+
+    /// <summary>本关通关的词量（各玩法口径不同：方块消 / 六边形取已消词数，拼字取词组数）</summary>
+    private int GetPassedWords()
+    {
+        var user = GameDataManager.Instance?.UserData;
+        if (user == null) return 0;
+
+        switch (user.levelMode)
+        {
+            case 1:
+            case 3:
+                return StageHexController.Instance != null ? StageHexController.Instance.LimitPuzzlecount : 0;
+            case 2:
+                return ChessStageController.Instance != null && ChessStageController.Instance.CurrStageInfo != null
+                    ? ChessStageController.Instance.CurrStageInfo.PhraseGroups.Count
+                    : 0;
+        }
+        return 0;
+    }
+
+    /// <summary>当前结算页对应的关卡号（用于采样去重）</summary>
+    private int GetSettleStageId()
+    {
+        var user = GameDataManager.Instance?.UserData;
+        if (user == null) return -1;
+
+        if (user.levelMode == 2)
+        {
+            return ChessStageController.Instance != null && ChessStageController.Instance.CurrStageData != null
+                ? ChessStageController.Instance.CurrStageData.StageId
+                : -1;
+        }
+        return StageHexController.Instance != null ? StageHexController.Instance.CurrentStage : -1;
+    }
+
+    /// <summary>
+    /// 记录本次通关的答词速度采样（词/秒）。关卡号到「解锁前 9 关」后才开始攒样本，
+    /// 与活动是否解锁无关——提前攒好，解锁时 V' 直接可用。
+    /// </summary>
+    private void TryRecordPassSpeed()
+    {
+        if (FishInfoController.Instance == null || !FishInfoController.Instance.InSpeedSampleWindow()) return;
+
+        // 去重键带上玩法，避免不同玩法同关卡号互相顶掉
+        int stageId = GetSettleStageId();
+        int mode = GameDataManager.Instance?.UserData != null ? GameDataManager.Instance.UserData.levelMode : 0;
+        int sampleKey = stageId * 10 + mode;
+        if (stageId > 0 && sampleKey == _lastSpeedSampleKey) return;
+
+        int passedWords = GetPassedWords();
+        if (passedWords <= 0) return;
+
+        FishInfoController.Instance.RecordLevelSpeed(passedWords, FishInfoController.Instance.GetJustFinishedLevelSeconds());
+        _lastSpeedSampleKey = sampleKey;
     }
 
     /// <summary>
@@ -117,6 +164,11 @@ public class MatchFishTable : MonoBehaviour
     public void RefreshEntryState(bool allowLockedEntry = true)
     {
         if (FishBtn == null || GameDataManager.Instance == null || GameDataManager.Instance.UserData == null) return;
+
+        // ★ 答词速度采样（活动解锁前 9 关就开始）：结算页一进来就记一条，
+        //   与解锁状态 / 竞速时间窗 / 入口三态都无关。未解锁时入口是锁态、CheckFishBtn 不会执行，
+        //   所以采样挂在这里，而不是 CheckFishBtn 里。
+        TryRecordPassSpeed();
 
         int progress = Mathf.Max(GameDataManager.Instance.UserData.CurrentHexStage,
                                  GameDataManager.Instance.UserData.CurrentChessStage);

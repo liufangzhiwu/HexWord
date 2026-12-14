@@ -22,6 +22,12 @@ public partial class ChessPlayArea
     private bool _toolFlowRunning;
 
     /// <summary>
+    /// 只读：道具演出（提示 / 火箭）是否仍在播。
+    /// 供「看激励视频获取灯泡」后的赠礼弹窗对齐时序 —— 道具生效并播完提示效果后再弹，避免弹窗盖住演出。
+    /// </summary>
+    public bool IsToolFlowRunning => _toolFlowRunning;
+
+    /// <summary>
     /// 包一层协程，保证无论正常结束、提前 yield break 还是中途出错，都把 <see cref="_toolFlowRunning"/> 复位。
     /// </summary>
     private IEnumerator RunToolFlow(IEnumerator flow)

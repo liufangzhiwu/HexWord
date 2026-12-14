@@ -69,6 +69,15 @@ public enum AchieveType
     Perfect1,
     Perfect2,
     Perfect3,
+    // ★ 锦鲤成就（配置表 TypeID 16~21，顺序不能插到中间）：
+    //   三档必须从组首开始连号，AchieveSaveData.UpdateAchieveItemData 用 (int)type .. +2 推档，
+    //   组首只能是 16 / 19，插进 6/7 会和 BreakIce3 / CollectLeaves1 撞档。
+    Speed1,     // 16 竞速达人：在鱼跃龙门（锦鲤竞速）中晋级 10 次
+    Speed2,     // 17 竞速大师：100 次
+    Speed3,     // 18 竞速大神：1000 次
+    Dragon1,    // 19 跃门达人：在鱼跃龙门中完成 10 次挑战
+    Dragon2,    // 20 跃门大师：50 次
+    Dragon3,    // 21 跃门大神：200 次
 }
 
 public class AchievementManager : Singleton<AchievementManager>
@@ -439,6 +448,35 @@ public class AchievementManager : Singleton<AchievementManager>
             }
         }
         return items;
+    }
+
+
+    /// <summary>
+    /// 成就面板统一取图标（成就图 / 未解锁的 an 前缀图 / 档位标签图 都走这里）。
+    /// 锦鲤成就（配置表 16~21：SpeedIcon1~3、DragonIcon1~3 及 an 前缀）美术图标尚未进图集，
+    /// 缺图时先用现有成就图标兜底，避免面板「进行中 / 已解锁 / 未解锁」三段整片空白；
+    /// 图集里放入同名精灵后自动生效，不需要再改代码。
+    /// </summary>
+    public static Sprite LoadAchieveSprite(string iconName)
+    {
+        if (string.IsNullOrEmpty(iconName)) return null;
+
+        Sprite sprite = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas(iconName, "UserHeadIcons");
+        if (sprite != null) return sprite;
+
+        if (IsKoiAchieveIcon(iconName))
+            return AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("PerfectIcon1", "UserHeadIcons");
+
+        // 其它图标保持原有严格口径：缺图仍要报错，便于发现资源漏配
+        Debug.LogError($"精灵不存在: {iconName} @ UserHeadIcons");
+        return null;
+    }
+
+    /// <summary>是否锦鲤成就相关图标（含未解锁态的 an 前缀）</summary>
+    private static bool IsKoiAchieveIcon(string iconName)
+    {
+        return iconName.StartsWith("SpeedIcon") || iconName.StartsWith("DragonIcon")
+            || iconName.StartsWith("anSpeedIcon") || iconName.StartsWith("anDragonIcon");
     }
 
 

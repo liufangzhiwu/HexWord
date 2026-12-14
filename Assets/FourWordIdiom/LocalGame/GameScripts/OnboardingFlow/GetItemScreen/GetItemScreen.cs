@@ -40,6 +40,14 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
     /// <summary>「支付按钮总价 &gt; 持有金币」时的文字颜色</summary>
     [SerializeField] private Color notEnoughGoldColor = new Color(1f, 0.235f, 0.235f, 1f);
 
+    [Header("道具折扣角标（ClaimGoldBtn 下，未绑定时按节点名兜底）")]
+    /// <summary>折扣角标整块：ClaimGoldBtn/discountobj。折扣未生效时必须隐藏。</summary>
+    [SerializeField] private GameObject discountObj;
+    /// <summary>原价文本：ClaimGoldBtn/oldprice（节点自带删除线 Image，文本直接挂在该节点上）。</summary>
+    [SerializeField] private Text oldPriceText;
+    /// <summary>角标文案：ClaimGoldBtn/discountobj/discountText，内容按折扣系数换算成「X折」。</summary>
+    [SerializeField] private Text discountText;
+
     /// <summary>支付按钮里的金币数字（原逻辑用 GetComponentInChildren&lt;Text&gt; 取）</summary>
     private Text _goldCostText;
     private Color _goldCostNormalColor = Color.white;
@@ -209,11 +217,18 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
         TryBindBuyCountButtons();
 
         // 记录支付按钮金币数字的原始颜色，用于「金币不足变红」后恢复
+        // ★ 20261214：ClaimGoldBtn 下新增了 oldprice / discountobj/discountText 两个 Text，
+        //   GetComponentInChildren<Text> 取到的第一个 Text 不再保证是价格文本（可能拿到原价或「X折」），
+        //   改成按节点名 price 精确取，找不到再走排除法兜底。
         if (ClaimGoldBtn != null)
         {
-            _goldCostText = ClaimGoldBtn.GetComponentInChildren<Text>();
+            _goldCostText = ResolveGoldCostText();
             if (_goldCostText != null) _goldCostNormalColor = _goldCostText.color;
         }
+
+        // ★ 折扣角标：预制体上默认是显示的，这里先按「无折扣」刷一次，避免打开弹窗就露出「X折 / 原价」
+        ResolveDiscountRefs();
+        RefreshDiscountMark();
 
         // ★ pointBtns 只作为模板，场景里原有按钮全部隐藏，运行时动态生成
         if (pointBtns != null)
@@ -341,6 +356,10 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
         adsIcon.gameObject.SetActive(true);
         scrollRect.horizontal = false;
 
+        // ★ 价格文本节点：ClaimGoldBtn 下新增 oldprice / discountobj 后，
+        //   GetComponentInChildren<Text> 可能取到原价或「X折」，这里统一按名字解析一次并复用
+        if (_goldCostText == null) _goldCostText = ResolveGoldCostText();
+
         shopDataItem = null;
         // ★ 数量模式标记先复位：RefreshAdsUseCountUI 会读它决定视频按钮显隐，
         //   若沿用上次打开的值，灯泡从「数量」切回「视频点」时会漏掉视频按钮。
@@ -361,9 +380,9 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
                 title.text = MultilingualManager.Instance.GetString("ItemName01", "pingzi");
                 tips.text = MultilingualManager.Instance.GetString("ItemDes01", "pingzi");
                 UpdateCliamBtn(true);
-                ClaimGoldBtn.GetComponentInChildren<Text>().text = GameDataManager.Instance.UserData.toolInfo[102].cost.ToString();
-                AwardIcon.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("tipicon");
-                eventDes = title.text + "弹窗广告";
+                if (_goldCostText != null)
+                    _goldCostText.text = GameDataManager.Instance.UserData.toolInfo[102].cost.ToString();
+                AwardIcon.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("tipicon");                eventDes = title.text + "弹窗广告";
                 rectTransform.sizeDelta = new Vector2(310, 310);
                 scrollRect.horizontal = true;
                 tipEffectTransform.gameObject.SetActive(true);
@@ -372,7 +391,8 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
                 UpdateCliamBtn(false);
                 title.text = MultilingualManager.Instance.GetString("ItemName02", "pingzi");
                 tips.text = MultilingualManager.Instance.GetString("ItemDes02", "pingzi");
-                ClaimGoldBtn.GetComponentInChildren<Text>().text = GameDataManager.Instance.UserData.toolInfo[104].cost.ToString();
+                if (_goldCostText != null)
+                    _goldCostText.text = GameDataManager.Instance.UserData.toolInfo[104].cost.ToString();
                 AwardIcon.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("rocket");
                 rectTransform.sizeDelta = new Vector2(460, 460);
                 eventDes = title.text + "弹窗广告";
@@ -507,6 +527,119 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
         return null;
     }
 
+    // ======================= 道具折扣角标（ClaimGoldBtn/discountobj、oldprice） =======================
+
+    /// <summary>
+    /// 支付按钮上的价格文本：优先按节点名 ClaimGoldBtn/price 精确取。
+    /// 找不到时再走排除法（跳过 oldprice 与 discountobj/discountText），避免拿到原价或「X折」。
+    /// </summary>
+    private Text ResolveGoldCostText()
+    {
+        if (ClaimGoldBtn == null) return null;
+
+        Transform price = ClaimGoldBtn.transform.Find("price");
+        if (price != null)
+        {
+            Text t = price.GetComponent<Text>();
+            if (t != null) return t;
+        }
+
+        Text[] all = ClaimGoldBtn.GetComponentsInChildren<Text>(true);
+        for (int i = 0; i < all.Length; i++)
+        {
+            if (all[i] == null) continue;
+            Transform node = all[i].transform;
+            if (node.name == "oldprice" || node.name == "discountText") continue;
+            if (node.parent != null && node.parent.name == "discountobj") continue;
+            return all[i];
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 解析折扣角标引用：discountobj / oldprice / discountobj/discountText。
+    /// 预制体上没挂引用时按节点名兜底，两者都没有就静默跳过（不影响弹窗其它逻辑）。
+    /// </summary>
+    private void ResolveDiscountRefs()
+    {
+        if (ClaimGoldBtn == null) return;
+
+        if (discountObj == null)
+        {
+            Transform node = ClaimGoldBtn.transform.Find("discountobj");
+            if (node != null) discountObj = node.gameObject;
+        }
+
+        if (oldPriceText == null)
+        {
+            Transform node = ClaimGoldBtn.transform.Find("oldprice");
+            if (node != null) oldPriceText = node.GetComponent<Text>();
+        }
+
+        if (discountText == null)
+        {
+            Transform node = ClaimGoldBtn.transform.Find("discountobj/discountText");
+            if (node != null) discountText = node.GetComponent<Text>();
+        }
+    }
+
+    /// <summary>
+    /// 折扣此刻是否仍然生效：_discountActive 是打开弹窗时的快照，
+    /// 弹窗开启期间玩家可能通过广告白拿道具而把折扣消费掉，成交价必须按实时态算，
+    /// 否则会继续按折后价卖（少收金币）。
+    /// </summary>
+    private bool DiscountActiveNow
+    {
+        get
+        {
+            if (!_discountActive) return false;
+            ShopManager shop = ShopManager.shopManager;
+            return shop != null && shop.IsToolDiscountActive(limitRewordType);
+        }
+    }
+
+    /// <summary>
+    /// 刷新折扣角标与原价：
+    ///   折扣生效 → 亮 discountobj、oldprice 显示划线原价（数量 n 时为 n×原价，与支付总价同基准）；
+    ///   未生效  → 两者都隐藏（预制体默认是显示的，不隐藏会一直露着）。
+    /// 折扣在弹窗打开期间被消费（例如走广告白拿）时，这里也会自动熄灭。
+    /// </summary>
+    private void RefreshDiscountMark(int count = 1)
+    {
+        ResolveDiscountRefs();
+
+        bool show = DiscountActiveNow;
+
+        ShopManager shop = ShopManager.shopManager;
+        float rate = shop != null ? shop.ToolDiscountRate : 1f;
+        // 系数 >= 1 等于没打折，不亮角标（避免出现「10折」）
+        if (show && rate >= 0.999f) show = false;
+
+        if (discountObj != null) discountObj.SetActive(show);
+
+        if (oldPriceText != null)
+        {
+            oldPriceText.gameObject.SetActive(show);
+            if (show)
+            {
+                int origin = _unitPrice > 0 ? _unitPrice : GetCurrentToolCost();
+                oldPriceText.text = (origin * Mathf.Max(1, count)).ToString();
+            }
+        }
+
+        if (show && discountText != null)
+            discountText.text = BuildDiscountLabel(rate);
+    }
+
+    /// <summary>折扣系数 → 「X折」文案（0.5 → 5折，0.85 → 8.5折）。</summary>
+    private static string BuildDiscountLabel(float rate)
+    {
+        float zhe = Mathf.Clamp(rate, 0.01f, 1f) * 10f;
+        if (Mathf.Abs(zhe - Mathf.Round(zhe)) < 0.05f)
+            return $"{Mathf.RoundToInt(zhe)}折";
+        return $"{zhe:0.#}折";
+    }
+
     /// <summary>
     /// 初始化购买数量：
     ///   1. 火箭（AutoComplete）恒显示数量；
@@ -518,6 +651,8 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
     {
         _showBuyCount = false;
         _discountActive = false;
+        // 先按「无折扣」刷一次：预制体上角标 / 原价默认是显示的，任何分支提前 return 都不能漏掉这一步
+        RefreshDiscountMark();
         _buyCount = UserData.ToolBuyCountDefault;
         _initBuyCount = UserData.ToolBuyCountDefault;
 
@@ -572,7 +707,8 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
         {
             _initBuyCount = 1;
             SetBuyCount(1, false);
-            LogGetItem($"购买数量：折扣生效，数量=1（首件 {_firstUnitPrice} / 原价 {_unitPrice}）");
+            RefreshDiscountMark(1);   // 亮角标 + 原价（SetBuyCount 内部刷新会先跑，这里再兜一次）
+            LogGetItem($"购买数量：折扣生效，数量=1（首件 {_firstUnitPrice} / 原价 {_unitPrice}，角标={BuildDiscountLabel(ShopManager.shopManager != null ? ShopManager.shopManager.ToolDiscountRate : 1f)}）");
             return;
         }
 
@@ -614,7 +750,11 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
     private void RefreshGoldCostText(int count)
     {
         if (_goldCostText == null && ClaimGoldBtn != null)
-            _goldCostText = ClaimGoldBtn.GetComponentInChildren<Text>();
+            _goldCostText = ResolveGoldCostText();   // 不能用 GetComponentInChildren：会先取到 oldprice / discountText
+
+        // 划线原价跟着数量 / 金币一起刷（金币变化时价格文本会重刷，这里顺带同步）
+        RefreshDiscountMark(count);
+
         if (_goldCostText == null) return;
 
         int total = GetTotalCost(count);
@@ -634,7 +774,7 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
         count = Mathf.Max(1, count);
         int origin = _unitPrice > 0 ? _unitPrice : GetCurrentToolCost();
 
-        if (_discountActive && ShopManager.shopManager != null)
+        if (DiscountActiveNow)
             return _firstUnitPrice + (count - 1) * origin;
 
         return count * origin;
@@ -1086,8 +1226,8 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
         GameDataManager.Instance.UserData.UpdateGold(-totalCost, true, true, string.Empty,
             payCtx.Index, payCtx.Category);
 
-        // 折扣已消费：本次成交即用掉，下次打开恢复原价
-        if (_discountActive && ShopManager.shopManager != null)
+        // 折扣已消费：本次成交即用掉，下次打开恢复原价（按实时态判断，避免重复消费）
+        if (DiscountActiveNow && ShopManager.shopManager != null)
             ShopManager.shopManager.OnDiscountUsed(limitRewordType == LimitRewordType.Tipstool);
 
         // ★ 购买后立刻使用 1 个（UseTips / UseComplete 内部扣 1），剩余 count-1 留在背包
@@ -1130,6 +1270,14 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
         {
             Debug.Log("上报的词语2" + targetWord);
 
+            // ★ 折扣消费（20261214）：广告白拿也算「用掉一次」——需求是「使用一次后立刻消失角标、恢复原价」。
+            //   若产品口径只认「金币成交」，删掉这一段（金币成交那条在 ClickClaimGoldBtn 里）即可。
+            if (DiscountActiveNow && ShopManager.shopManager != null)
+            {
+                ShopManager.shopManager.OnDiscountUsed(limitRewordType == LimitRewordType.Tipstool);
+                RefreshDiscountMark();
+            }
+
             if (SystemManager.Instance.PanelIsShowing(PanelType.HexGamePlayArea))
             {
                 GameDataManager.Instance.UserData.UpdateTool(LimitRewordType.Tipstool, 1, "看广告获取" + title.text + "道具");
@@ -1144,6 +1292,23 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
 
                 SystemManager.Instance.GetPanel(PanelType.ChessPlayArea)?.GetComponent<ChessPlayArea>()
                     ?.UseTips();
+            }
+
+            // ★ 变现体验优化（2026-12-14）：灯泡激励视频赠礼
+            //   上面 UseTips() 已经让灯泡道具生效，这里把「演出是否还在播」交给 AdRuleManager，
+            //   等提示效果收尾后再弹赠礼小窗（首个广告为 50 金币大弹窗，之后每日前 3 次 50/30/20）。
+            if (limitRewordType == LimitRewordType.Tipstool)
+            {
+                Func<bool> isTipEffectRunning = null;
+                if (SystemManager.Instance.PanelIsShowing(PanelType.ChessPlayArea))
+                {
+                    ChessPlayArea chess = SystemManager.Instance.GetPanel(PanelType.ChessPlayArea)
+                        ?.GetComponent<ChessPlayArea>();
+                    if (chess != null)
+                        isTipEffectRunning = () => chess != null && chess.IsToolFlowRunning;
+                }
+
+                AdRuleManager.Instance.NotifyBulbRewardVideoFinished(isTipEffectRunning);
             }
 
             // ★ 广告获取失败策略：灯泡视频成功观看，累计当前关卡次数（A 阈值判断）

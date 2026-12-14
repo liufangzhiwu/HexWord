@@ -23,6 +23,25 @@ public class FishaiInfoItem
     public float minTimer;
 }
 
+/// <summary>
+/// 竞速轮次配置（KoiTurn.csv）：把「轮次维度」的数值与文案 key 集中到一张表。
+/// 列：Turn / wordCount / LaxityNumber / UpNumber / KoiTitle / UpTitle / UpText / DownTitle / DownText / FailTitle / FailText
+/// </summary>
+public class FishTurnItem
+{
+    public int turn;
+    public int wordCount;
+    public int laxityNumber;
+    public int upNumber;
+    public string koiTitle;
+    public string upTitle;
+    public string upText;
+    public string downTitle;
+    public string downText;
+    public string failTitle;
+    public string failText;
+}
+
 public class FishAwardItem
 {
     public int roundid;
@@ -73,11 +92,19 @@ public class FishInfoController : MonoBehaviour
     /// <summary>非通关节点刷新时，玩家"本次通关词量"的固定口径</summary>
     public const int FixedWordsChess = 10;   // 填字 / 方块消
     public const int FixedWordsHex = 30;     // 六边形（暂定）
+    /// <summary>
+    /// 答词速度采样提前量（关）：活动解锁前 N 关就开始本地记录 V。
+    /// 解锁关卡见 <see cref="AppGameSettings.UnlockRequirements.FishOpenLevel"/>（当前 39），
+    /// 即第 30 关起开始攒样本，保证解锁当天 V' 已有历史数据、不会落到缺省 0.33。
+    /// </summary>
+    public const int SpeedSampleLeadLevels = 9;
     #endregion
 
     #region 核心字段
     private List<FishaiInfoItem> _fishaiInfoItems = new List<FishaiInfoItem>();
     private List<FishAwardItem> fishAwardItems = new List<FishAwardItem>();
+    /// <summary>竞速轮次配置（KoiTurn.csv）：目标词量/不通关上限/晋级人数/各结算文案 key</summary>
+    private List<FishTurnItem> _fishTurnItems = new List<FishTurnItem>();
     private readonly HashSet<int> _usedNumbers = new HashSet<int>();
     private readonly Random _rng = new Random();
     private readonly object _syncLock = new object();
@@ -126,7 +153,9 @@ public class FishInfoController : MonoBehaviour
         // 从资源管理器获取数据（需替换实际数据源）
         TextAsset csvData = AdvancedBundleLoader.SharedInstance.LoadTextFile("gameinfo","MatchRobatTable");
         TextAsset awardcsvData = AdvancedBundleLoader.SharedInstance.LoadTextFile("gameinfo","MatchConfig");
-       
+        // ★ 竞速轮次配置表（目标词量 / 不通关上限 / 晋级人数 / 各结算文案 key）
+        TextAsset turnCsvData = AdvancedBundleLoader.SharedInstance.LoadTextFile("gameinfo","KoiTurn");
+
         if (csvData != null)
         {
             ParseFishaiItems(csvData.text);
@@ -135,8 +164,17 @@ public class FishInfoController : MonoBehaviour
         {
             Debug.LogError("Failed to load CSV data.");
         }
-        
-         
+
+        if (turnCsvData != null)
+        {
+            ParseFishTurnItems(turnCsvData.text);
+        }
+        else
+        {
+            // 表未打进 bundle 时回退到 MatchRobatTable + 代码常量，不阻断玩法
+            Debug.LogWarning("[Fish] 未找到 KoiTurn 轮次配置表，目标词量/晋级人数/文案 key 回退到 MatchRobatTable 与代码默认");
+        }
+
         if (awardcsvData != null)
         {
             ParseFishAwardItems(awardcsvData.text);
@@ -152,6 +190,19 @@ public class FishInfoController : MonoBehaviour
     public List<List<int>> GetAwardItems()
     {
         var save = GameDataManager.Instance.FishUserSave;
+        return GetAwardItemsByRank(save != null ? save.rank : 0);
+    }
+
+    /// <summary>
+    /// 按「指定名次」取本轮奖励（MatchConfig）：1~3 名 = 面板上三个宝箱，
+    /// 结算页（<see cref="GetAwardItems"/>）按玩家实际名次取。
+    /// 4/5 名缺列时逐级回退，保证任何名次都能拿到一份奖励，不会出现"空奖励"。
+    /// </summary>
+    public List<List<int>> GetAwardItemsByRank(int rank)
+    {
+        var save = GameDataManager.Instance.FishUserSave;
+        if (save == null) return new List<List<int>>();
+
         FishAwardItem awardItem = fishAwardItems.Find((item) => item.roundid == save.curround);
         if (awardItem == null)
         {
@@ -159,9 +210,7 @@ public class FishInfoController : MonoBehaviour
             return new List<List<int>>();
         }
 
-        // ★ 新配置：所有排名皆有奖励。4/5 名缺列时逐级回退，保证任何名次都能拿到一份奖励，
-        //   不会因为配置漏填而出现"结算页空奖励"。
-        switch (save.rank)
+        switch (rank)
         {
             case 1:
                 return awardItem.rewardOne ?? new List<List<int>>();
@@ -474,14 +523,43 @@ public class FishInfoController : MonoBehaviour
         Tick        // 活动页驻留定时刷新
     }
 
+    /// <summary>速度采样起点关卡 = 解锁关卡 - <see cref="SpeedSampleLeadLevels"/>（当前 39 - 9 = 第 30 关）</summary>
+    public int SpeedSampleStartLevel
+    {
+        get { return Mathf.Max(1, AppGameSettings.UnlockRequirements.FishOpenLevel - SpeedSampleLeadLevels); }
+    }
+
     /// <summary>
-    /// 记录一次通关的答词速度采样（单位：词/秒），V' 取最近 9 关的中位数。
+    /// 是否已进入「提前采样」区间。与活动是否解锁 / 时间窗 / 防蹭分无关：
+    /// 玩家进度到起点关卡（第 30 关）就开始攒 V 样本，解锁时 V' 直接可用。
+    /// 进度语义：通关 N 关后 CurrentXxxStage = N+1，结算时已经 +1，
+    /// 所以 `> start` 等价于「刚打完第 30 关及以后」——到解锁（39）刚好攒满 9 条（30~38），
+    /// 与 V' 的 9 条窗口严丝合缝。
+    /// </summary>
+    public bool InSpeedSampleWindow()
+    {
+        var user = GameDataManager.Instance?.UserData;
+        if (user == null) return false;
+        int start = SpeedSampleStartLevel;
+        return user.CurrentChessStage > start || user.CurrentHexStage > start;
+    }
+
+    /// <summary>
+    /// 记录一次通关的答词速度采样。需求原文为「通关时长 / 词量」，但概率式 A×T×V/S 与
+    /// 移动式 A×T×V 只有 V = **词/秒** 才量纲成立，故这里统一存词/秒（换算见本方法）。
+    /// V' 取最近 9 条采样（≈ 解锁前 9 关 + 后续滚动窗口）的中位数。
     /// </summary>
     public void RecordLevelSpeed(int wordCount, int seconds)
     {
         if (wordCount <= 0 || seconds <= 0) return;
         var save = GameDataManager.Instance?.FishUserSave;
-        save?.AddSpeedSample(wordCount / (float)seconds);
+        if (save == null) return;
+
+        save.AddSpeedSample(wordCount / (float)seconds);
+
+        // ★ 采样必须立即落地：活动未解锁时不会走 RefreshRaceProgress（那里才存档），
+        //   否则冷启动后提前攒的 9 条样本会全部丢失，解锁当天又退回缺省 0.33。
+        save.SaveData();
     }
 
     /// <summary>玩家答词速度 V（词/秒）：最近 9 关中位数，无数据用缺省值</summary>
@@ -493,11 +571,23 @@ public class FishInfoController : MonoBehaviour
     }
 
     /// <summary>
-    /// 刚通关那一关的用时（秒）：取本地记录的最近一关（关卡号最大）。
-    /// 取不到返回 0，调用方应跳过本次采样（V 继续沿用历史中位数）。
+    /// 刚通关那一关的用时（秒）。
+    /// 优先取「本次通关」在控制器上定格的时长：拼字走 <see cref="ChessStageController.FinishedStageSeconds"/>，
+    /// 方块消 / 六边形走 <see cref="StageHexController.FinishedStageSeconds"/>（两者都已排除暂停 / 商店 / 广告时段）。
+    /// ★ 旧实现只读 passLevelUseTime，而拼字链路从不写这张字典，导致拼字玩家永远拿到 0（跳过采样）
+    ///   或拿到别的模式的旧关卡值（污染 V'）；同时该字典按"关卡号最大"取值，重玩旧关会重复采到旧值。
+    /// 返回 0 表示取不到，调用方应跳过本次采样（V 继续沿用历史中位数）。
     /// </summary>
     public int GetJustFinishedLevelSeconds()
     {
+        int mode = GameDataManager.Instance?.UserData != null
+            ? GameDataManager.Instance.UserData.levelMode
+            : (int)LevelType.ChessWord;
+
+        float live = GetFinishedSecondsByMode(mode);
+        if (live > 0.01f) return Mathf.Max(1, Mathf.RoundToInt(live));
+
+        // 兜底：本地关卡用时字典（控制器已销毁 / 老存档 / 结算页早于控制器赋值）
         var dict = GameDataManager.Instance?.UserData?.passLevelUseTime;
         if (dict == null || dict.Count == 0) return 0;
 
@@ -511,6 +601,23 @@ public class FishInfoController : MonoBehaviour
             }
         }
         return bestVal > 0 ? bestVal : 0;
+    }
+
+    /// <summary>
+    /// 按玩法取「本次通关」定格的秒数：主控制器存在就只用它的值（未赋值返回 -1 表示这次采不到），
+    /// 主控制器不存在时才用另一个作兜底，避免跨玩法拿到上一局的陈旧时长。
+    /// </summary>
+    private static float GetFinishedSecondsByMode(int mode)
+    {
+        bool chessMode = mode == (int)LevelType.ChessWord;
+        if (chessMode)
+        {
+            if (ChessStageController.Instance != null) return ChessStageController.Instance.FinishedStageSeconds;
+            return StageHexController.Instance != null ? StageHexController.Instance.FinishedStageSeconds : -1f;
+        }
+
+        if (StageHexController.Instance != null) return StageHexController.Instance.FinishedStageSeconds;
+        return ChessStageController.Instance != null ? ChessStageController.Instance.FinishedStageSeconds : -1f;
     }
 
     /// <summary>
@@ -601,7 +708,7 @@ public class FishInfoController : MonoBehaviour
     /// 逐个机器人判定：
     ///   通关概率 P = 能力系数A × 时间系数(T×V/S) + 懈怠系数L；
     ///   本次刷新不通关的机器人数量受配置上限约束，满了则后面的机器人必通关；
-    ///   通关 → 移动距离 = A×T×V×宽容系数Z×(L+1) + 随机数{-2..2}，L 清零；
+    ///   通关 → 移动距离 = A×T×V×宽容系数Z×(L+1) + 随机数{-2..2}，取整后最小 9，L 清零；
     ///   不通关 → 移动 0，L += 0.5。
     /// 说明：V 为"词/秒"，S 为本次刷新的通关词量，T 为本次刷新间隔（秒）。
     /// </summary>
@@ -652,7 +759,8 @@ public class FishInfoController : MonoBehaviour
             }
 
             float move = ability * t * v * z * (ai.laxity + 1f) + UnityEngine.Random.Range(-2, 3);
-            int delta = Mathf.Max(0, Mathf.RoundToInt(move));
+            // ★ 需求：移动距离取整后，每次移动最小为 9（避免 A/T 较小时机器人几乎不动）
+            int delta = Mathf.Max(9, Mathf.RoundToInt(move));
 
             ai.laxity = 0f;
             ai.SetProgress(ai.Puzzleprogress + delta, target);
@@ -835,6 +943,12 @@ public class FishInfoController : MonoBehaviour
     /// </summary>
     public int GetRoundTargetWordCount(int round)
     {
+        // ★ 优先 KoiTurn 轮次配置表（策划指定该表为竞速轮次配置的权威来源）
+        FishTurnItem turn = GetTurnItem(round);
+        if (turn != null && turn.wordCount > 0)
+            return turn.wordCount;
+
+        // 回退：MatchRobatTable 若仍带 wordCount 列
         FishaiInfoItem item = _fishaiInfoItems?.FirstOrDefault(x => x.round == round);
         if (item != null && item.wordCount > 0)
             return item.wordCount;
@@ -914,6 +1028,9 @@ public class FishInfoController : MonoBehaviour
     /// <summary>本轮晋级人数（第 4 阶段配置为 0，表示无晋级、活动结束）</summary>
     public int GetUpNumber(int round)
     {
+        // ★ 优先 KoiTurn 轮次配置
+        FishTurnItem turn = GetTurnItem(round);
+        if (turn != null) return Mathf.Max(0, turn.upNumber);
         FishaiInfoItem item = _fishaiInfoItems?.FirstOrDefault(x => x.round == round);
         return item != null ? Mathf.Max(0, item.upNumber) : 0;
     }
@@ -921,6 +1038,9 @@ public class FishInfoController : MonoBehaviour
     /// <summary>本轮"每次刷新允许不通关的机器人数量上限"</summary>
     public int GetLaxityNumber(int round)
     {
+        // ★ 优先 KoiTurn 轮次配置
+        FishTurnItem turn = GetTurnItem(round);
+        if (turn != null) return Mathf.Max(0, turn.laxityNumber);
         FishaiInfoItem item = _fishaiInfoItems?.FirstOrDefault(x => x.round == round);
         return item != null ? Mathf.Max(0, item.laxityNumber) : 0;
     }
@@ -950,10 +1070,13 @@ public class FishInfoController : MonoBehaviour
         return mgr != null ? mgr.GetMatchString(key) : key;
     }
 
-    /// <summary>阶段标题 key：KoiTitle1 初赛：鱼跃 / KoiTitle2 复赛：破浪 / KoiTitle3 淘汰赛：跃门 / KoiTitle4 决赛：化龙</summary>
+    /// <summary>阶段标题 key（KoiTurn.koiTitle）：初赛：鱼跃 / 复赛：破浪 / 淘汰赛：跃门 / 决赛：化龙</summary>
     public string GetRoundTitleKey(int round)
     {
-        return "KoiTitle" + Mathf.Clamp(round, 1, RoundCount);
+        int r = Mathf.Clamp(round, 1, RoundCount);
+        FishTurnItem t = GetTurnItem(r);
+        if (t != null && !string.IsNullOrEmpty(t.koiTitle)) return t.koiTitle;
+        return "KoiTitle" + r;
     }
 
     /// <summary>
@@ -990,28 +1113,83 @@ public class FishInfoController : MonoBehaviour
     }
 
     /// <summary>
-    /// 结算主文案（MatchSuccess 用，1~5 名都有奖励都会进这个面板）：
-    ///   1) 晋级且还有下一轮（1~3 阶段）→ UpTitle1「恭喜晋级」；
-    ///   2) 晋级且是第 4 阶段（夺冠）    → UpTitle2「挑战成功」+ CompleteChallenge「晋级完成4轮挑战」；
-    ///   3) 未晋级（有名次）            → DownTitle{round} + DownText{round}（含第 {0} 名）。
+    /// 结算**标题**（MatchSuccess.titleText 用，只回标题，不含名次与鼓励文案）：
+    ///   晋级            → KoiTurn.upTitle 优先（前三 UpTitle1「恭喜晋级」，第 4 轮 UpTitle2「挑战成功」）；
+    ///   晋级但没配 upTitle → 回退 "UpTitle"+（HasNextRound?1:2）；
+    ///   未晋级（有名次）  → KoiTurn.downTitle 优先，回退 "DownTitle"+round。
     /// </summary>
-    public string GetSettleText(bool qualified, int rank)
+    public string GetSettleTitle(bool qualified)
     {
         int round = Mathf.Clamp(GameDataManager.Instance.FishUserSave.curround, 1, RoundCount);
+        FishTurnItem t = GetTurnItem(round);
 
         if (qualified)
         {
-            string title = GetMatchText(GetUpTitleKey());
-            if (HasNextRound()) return title;
-            return title + "\n" + GetMatchText("CompleteChallenge");
+            string upTitleKey = (t != null && !string.IsNullOrEmpty(t.upTitle)) ? t.upTitle : GetUpTitleKey();
+            return GetMatchText(upTitleKey);
         }
 
-        string downTitle = GetMatchText("DownTitle" + round);
-        string downText = FormatMatchText(GetMatchText("DownText" + round), rank);
-        return downTitle + "\n" + downText;
+        string downTitleKey = (t != null && !string.IsNullOrEmpty(t.downTitle)) ? t.downTitle : "DownTitle" + round;
+        return GetMatchText(downTitleKey);
     }
 
-    /// <summary>晋级标题 key：前 3 阶段「恭喜晋级」，第 4 阶段「挑战成功」</summary>
+    /// <summary>
+    /// 结算**鼓励文案**（MatchSuccess.wordtips 用，不再拼标题——标题已在 titleText）：
+    ///   晋级且还有下一轮 → KoiTurn.upText（前三 UpText1~3）；
+    ///   晋级且第 4 轮夺冠 → CompleteChallenge「晋级完成4轮挑战」；
+    ///   未晋级          → KoiTurn.downText / 回退 DownText{round}（含「你获得了第 {0} 名」）。
+    /// </summary>
+    public string GetSettleEncourageText(bool qualified, int rank)
+    {
+        int round = Mathf.Clamp(GameDataManager.Instance.FishUserSave.curround, 1, RoundCount);
+        FishTurnItem t = GetTurnItem(round);
+
+        if (qualified)
+        {
+            if (HasNextRound())
+            {
+                // 优先 KoiTurn.UpText（前三轮 UpText1~3），空则回退 MatchLanguage 的 UpText{round}。
+                // ★ 2026-12-14 排查：先前按「Down 前缀」拦 key 属于误伤 —— KoiTurn 表里 UpText 列填的是
+                //   DownTitle1/2/3（key 命名混乱，但内容「旗开得胜・破浪在即」等本就是给晋级者看的），
+                //   一拦就让前三轮晋级的 wordtips 直接为空、整条 tipsbg 被隐藏，表现成「没有鼓励文案」。
+                //   现已把该列改成 UpText1~4 并在 MatchLanguage 补齐对应文案，这里不再按前缀过滤。
+                string upTextKey = (t != null && !string.IsNullOrEmpty(t.upText)) ? t.upText : "UpText" + round;
+                string upText = GetMatchText(upTextKey);
+                if (string.IsNullOrEmpty(upText) || upText == upTextKey)
+                {
+                    // GetMatchString 查不到 key 时会原样返回 key 名，这里再回退一次按轮次的 key
+                    string fallbackKey = "UpText" + round;
+                    if (fallbackKey != upTextKey)
+                        upText = GetMatchText(fallbackKey);
+
+                    if (string.IsNullOrEmpty(upText) || upText == fallbackKey)
+                    {
+                        Debug.LogWarning("[Fish] 第 " + round + " 轮晋级鼓励文案缺失：请检查 KoiTurn.UpText 与 MatchLanguage.UpText" + round);
+                        return string.Empty;
+                    }
+                }
+                return upText;
+            }
+            return GetMatchText("CompleteChallenge");
+        }
+
+        string downTextKey = (t != null && !string.IsNullOrEmpty(t.downText)) ? t.downText : "DownText" + round;
+        return FormatMatchText(GetMatchText(downTextKey), rank);
+    }
+
+    /// <summary>
+    /// 结算整串文案（标题 + 换行 + 鼓励文案），保留给需要一次性显示的调用方。
+    /// ★ MatchSuccess 现在分开取：<see cref="GetSettleTitle"/> → titleText，
+    ///   <see cref="GetSettleEncourageText"/> → wordtips。
+    /// </summary>
+    public string GetSettleText(bool qualified, int rank)
+    {
+        string title = GetSettleTitle(qualified);
+        string encourage = GetSettleEncourageText(qualified, rank);
+        return string.IsNullOrEmpty(encourage) ? title : title + "\n" + encourage;
+    }
+
+    /// <summary>晋级标题兜底 key（表无 upText/upTitle 时用）：前 3 阶段「恭喜晋级」，第 4 阶段「挑战成功」</summary>
     private string GetUpTitleKey()
     {
         return HasNextRound() ? "UpTitle1" : "UpTitle2";
@@ -1019,18 +1197,39 @@ public class FishInfoController : MonoBehaviour
 
     /// <summary>
     /// 未完成比赛（名次 0，没跑到终点）的文案（CompetitionFail 用）：
-    ///   FailTitle1「错失机遇！」+ FailText{round}（按轮次安慰文案，第 4 轮是「下次活动见」）。
+    ///   KoiTurn.failTitle「错失机遇！」+ failText（按轮次安慰文案，第 4 轮「下次活动见」）。
+    /// ★ 失败页现在只用 <see cref="GetFailEncourageText"/>（标题由 titleImage 图片承担），
+    ///   本方法保留给可能还需要"标题+文案"整串的调用方。
     /// </summary>
     public string GetFailText(int rank)
     {
         int round = Mathf.Clamp(GameDataManager.Instance.FishUserSave.curround, 1, RoundCount);
-        return GetMatchText("FailTitle1") + "\n" + GetMatchText("FailText" + round);
+        FishTurnItem t = GetTurnItem(round);
+        string failTitleKey = (t != null && !string.IsNullOrEmpty(t.failTitle)) ? t.failTitle : "FailTitle1";
+        return GetMatchText(failTitleKey) + "\n" + GetFailEncourageText();
     }
 
-    /// <summary>兼容旧调用：按胜负取结算文案 key（MatchConfig 里的 winText/loseText 列已废弃，改由 MatchLanguage 决定）</summary>
+    /// <summary>
+    /// 未完成比赛的**鼓励文案**（只取 KoiTurn.failText / 回退 FailText{round}）。
+    /// ★ 失败页 titleImage 已经是带特殊样式的「错失机遇！」出图，wordtips 再拼 failTitle 会重复一遍，
+    ///   所以这里只返回鼓励文案。
+    /// </summary>
+    public string GetFailEncourageText()
+    {
+        int round = Mathf.Clamp(GameDataManager.Instance?.FishUserSave != null ? GameDataManager.Instance.FishUserSave.curround : 1, 1, RoundCount);
+        FishTurnItem t = GetTurnItem(round);
+        string failTextKey = (t != null && !string.IsNullOrEmpty(t.failText)) ? t.failText : "FailText" + round;
+        return GetMatchText(failTextKey);
+    }
+
+    /// <summary>兼容旧调用：按胜负取结算文案 key（优先 KoiTurn，回退 MatchLanguage 约定）</summary>
     public string GetRoundTextKey(bool win)
     {
-        return win ? GetUpTitleKey() : "FailTitle1";
+        int round = Mathf.Clamp(GameDataManager.Instance?.FishUserSave != null ? GameDataManager.Instance.FishUserSave.curround : 1, 1, RoundCount);
+        FishTurnItem t = GetTurnItem(round);
+        if (win)
+            return (t != null && !string.IsNullOrEmpty(t.upTitle)) ? t.upTitle : GetUpTitleKey();
+        return (t != null && !string.IsNullOrEmpty(t.failTitle)) ? t.failTitle : "FailTitle1";
     }
 
     /// <summary>
@@ -1205,6 +1404,89 @@ public class FishInfoController : MonoBehaviour
             Debug.Log($"[Fish] 轮次{round}: 目标词量={GetRoundTargetWordCount(round)}, 晋级人数={list[0].upNumber}, " +
                       $"不通关上限={list[0].laxityNumber}, 能力系数=[{string.Join(",", list.Select(x => x.ability))}]");
         }
+    }
+
+    /// <summary>
+    /// 解析竞速轮次配置表 KoiTurn.csv。
+    /// 列：Turn,wordCount,LaxityNumber,UpNumber,KoiTitle,UpTitle,UpText,DownTitle,DownText,FailTitle,FailText
+    /// ★ 该表中文表头含换行（如 "晋级结算标题\n（前三）"），按行 split 会被拆散，
+    ///   所以不假设固定行号，而是遍历找到「字段名行」（首列=Turn 且含 wordCount），再往后读数据行。
+    /// </summary>
+    private void ParseFishTurnItems(string data)
+    {
+        _fishTurnItems.Clear();
+        if (string.IsNullOrEmpty(data)) return;
+
+        var lines = data.Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length < 2)
+        {
+            Debug.LogError("[Fish] KoiTurn 为空或缺少表头");
+            return;
+        }
+
+        // 找字段名行（英文表头）：首列 Turn 且含 wordCount 列
+        string[] header = null;
+        int headerIndex = -1;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string[] h = SplitCsvLine(lines[i]);
+            if (FindColumn(h, "turn") >= 0 && FindColumn(h, "wordcount") >= 0)
+            {
+                header = h;
+                headerIndex = i;
+                break;
+            }
+        }
+        if (header == null)
+        {
+            Debug.LogWarning("[Fish] KoiTurn 表头无法识别，轮次配置回退到 MatchRobatTable/代码默认");
+            return;
+        }
+
+        int idxTurn = FindColumn(header, "turn");
+        int idxWord = FindColumn(header, "wordcount");
+        int idxLaxity = FindColumn(header, "laxitynumber");
+        int idxUp = FindColumn(header, "upnumber");
+        int idxKoiTitle = FindColumn(header, "koititle");
+        int idxUpTitle = FindColumn(header, "uptitle");
+        int idxUpText = FindColumn(header, "uptext");
+        int idxDownTitle = FindColumn(header, "downtitle");
+        int idxDownText = FindColumn(header, "downtext");
+        int idxFailTitle = FindColumn(header, "failtitle");
+        int idxFailText = FindColumn(header, "failtext");
+
+        for (int i = headerIndex + 1; i < lines.Length; i++)
+        {
+            string[] fields = SplitCsvLine(lines[i]);
+            if (fields.Length <= idxTurn) continue;
+            if (!int.TryParse(GetField(fields, idxTurn), out int turn)) continue;
+            if (turn < 1 || turn > RoundCount) continue;
+
+            _fishTurnItems.Add(new FishTurnItem
+            {
+                turn = turn,
+                wordCount = ParseInt(GetField(fields, idxWord)),
+                laxityNumber = ParseInt(GetField(fields, idxLaxity)),
+                upNumber = ParseInt(GetField(fields, idxUp)),
+                koiTitle = GetField(fields, idxKoiTitle),
+                upTitle = GetField(fields, idxUpTitle),
+                upText = GetField(fields, idxUpText),
+                downTitle = GetField(fields, idxDownTitle),
+                downText = GetField(fields, idxDownText),
+                failTitle = GetField(fields, idxFailTitle),
+                failText = GetField(fields, idxFailText),
+            });
+        }
+
+        foreach (var t in _fishTurnItems.OrderBy(x => x.turn))
+            Debug.Log($"[Fish] KoiTurn 轮次{t.turn}: 词量={t.wordCount}, 不通关上限={t.laxityNumber}, 晋级={t.upNumber}, " +
+                      $"标题={t.koiTitle}, 晋级标题={t.upTitle}, 晋级鼓励={t.upText}, 未晋级={t.downTitle}/{t.downText}, 失败={t.failTitle}/{t.failText}");
+    }
+
+    /// <summary>取指定轮次的 KoiTurn 配置；表未加载返回 null（调用方回退旧逻辑）</summary>
+    private FishTurnItem GetTurnItem(int round)
+    {
+        return _fishTurnItems?.FirstOrDefault(x => x.turn == round);
     }
 
     /// <summary>

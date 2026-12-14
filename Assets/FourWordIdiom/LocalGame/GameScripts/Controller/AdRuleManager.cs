@@ -141,15 +141,30 @@ public class AdRuleManager : MonoBehaviour
 
     // ==========================================
     // 【赠礼系统配置】（硬编码，不走配表）
+    // 需求：变现体验优化 - 激励视频赠礼 / 插屏赠礼（2026-12-14）
     // ==========================================
+    /// <summary>首个广告（首个灯泡激励视频 或 首个插屏）的一次性感谢赠礼金币</summary>
     private const int G6_FirstAdGiftGold = 50;
+    /// <summary>激励视频赠礼每日上限（不含首个广告那一次）</summary>
     private const int R1_DailyMaxRewardGift = 3;
     private const int R2_Gold_Step1 = 50;
     private const int R2_Gold_Step2 = 30;
     private const int R2_Gold_Step3 = 20;
+    /// <summary>插屏赠礼每日上限</summary>
     private const int I1_DailyMaxInterstitialGift = 5;
     private const int I2_InterstitialGiftGold = 10;
+    /// <summary>插屏赠礼解锁关卡：填字玩法 30 关之后（前 30 关结算弹窗多、金币需求低）</summary>
     private const int I3_InterstitialUnlockStage = 30;
+    /// <summary>灯泡提示效果收尾后再弹赠礼的额外等待（秒，填字玩法：演出可判定结束）</summary>
+    private const float GIFT_DELAY_AFTER_TIP_EFFECT = 0.35f;
+    /// <summary>六边形玩法提示是「光效飞入字块」的异步演出（无流程锁），按固定时长等它播完</summary>
+    private const float GIFT_DELAY_AFTER_TIP_EFFECT_HEX = 0.9f;
+    /// <summary>等提示演出收尾的上限（秒），演出卡住时兜底</summary>
+    private const float GIFT_WAIT_TIP_EFFECT_MAX = 3f;
+    /// <summary>插屏关闭后等一帧/一小段，避开同一帧补弹的结算礼包</summary>
+    private const float GIFT_DELAY_AFTER_INTERSTITIAL = 0.3f;
+    /// <summary>本地化 key（本地化表缺失时回落到中文原文）</summary>
+    private const string GIFT_TIP_KEY = "AdsnotFun";
     private const string GIFT_TIP_TEXT = "广告并不友好，但您的确帮到了我们。";
 
     // 运行时状态 (不需要存档的 Session 级数据)
@@ -521,7 +536,13 @@ public class AdRuleManager : MonoBehaviour
     /// 展示插屏广告
     /// 流程：拦截审核 → 播广告 → onComplete 立即回调（业务继续）→ 再尝试弹赠礼
     /// </summary>
-    public void TryShowInterstitial(Action<bool> onComplete)
+    /// <param name="onComplete">插屏结束回调（成功/失败都会回调）</param>
+    /// <param name="chessGiftClearedStage">
+    /// 触发本次插屏的填字玩法已通关卡数；传 -1 表示不参与插屏赠礼（如六边形玩法结算插屏）。
+    /// 插屏赠礼只认填字玩法 30 关之后（见 <see cref="I3_InterstitialUnlockStage"/>），
+    /// 但「首个广告 50 金币」不受此限制。
+    /// </param>
+    public void TryShowInterstitial(Action<bool> onComplete, int chessGiftClearedStage = -1)
     {
         // 0. 结算页礼包弹窗（破冰 / 复购）已经真实占屏 → 插屏让位。
         //    礼包弹窗是 AdsDiscountScreen（全屏），再叠一个插屏会出现「礼包弹窗 + 插屏」双弹窗。
@@ -577,9 +598,22 @@ public class AdRuleManager : MonoBehaviour
 
             if (success)
             {
-                //TryShowInterstitialGift();
+                // ★ 变现体验优化（2026-12-14）：玩家关闭插屏后才弹赠礼。
+                //   放到下一帧之后再判定，避免与同一时刻补弹的结算礼包（AdsDiscountScreen）叠成两个弹窗。
+                StartCoroutine(CoShowInterstitialGiftAfterClosed(chessGiftClearedStage));
             }
         });
+    }
+
+    /// <summary>
+    /// 插屏关闭 → 等一小段（让结算页礼包先弹完判定）→ 弹插屏赠礼。
+    /// 若此时已有更高优先级的全屏弹窗（结算礼包 / 已有赠礼窗），本次不弹、也不消耗当日次数。
+    /// </summary>
+    private IEnumerator CoShowInterstitialGiftAfterClosed(int chessGiftClearedStage)
+    {
+        yield return new WaitForSecondsRealtime(GIFT_DELAY_AFTER_INTERSTITIAL);
+
+        TryShowInterstitialGift(chessGiftClearedStage);
     }
 
     /// <summary>展示 Banner</summary>
@@ -801,22 +835,82 @@ public class AdRuleManager : MonoBehaviour
     }
 
     // ==========================================
-    // 赠礼系统（保持原逻辑）
+    // 赠礼系统（激励视频赠礼 / 插屏赠礼）
+    // 需求（2026-12-14 变现体验优化）：
+    //   ① 首个「灯泡道具激励视频」或「插屏」关闭后 → 感谢大弹窗 +50 金币（一次性）
+    //   ② 之后每天看完前 3 个灯泡激励视频 → 小弹窗自动送金币（50 / 30 / 20）
+    //   ③ 填字玩法 30 关之后，每天前 5 个插屏 → 小弹窗每次 +10 金币
+    //   计数与「首个已发」标记都在 UserData（随存档落盘 + 自然日重置），避免重启刷奖励。
     // ==========================================
 
+    /// <summary>
+    /// 灯泡道具激励视频「领奖后」调用：等灯泡生效、提示演出收尾，再弹激励视频赠礼。
+    /// 由 GetItemScreen 在 UseTips() 之后调用（弹性传入"提示演出是否还在播"的判定）。
+    /// </summary>
+    /// <param name="isTipEffectRunning">提示演出是否仍在播；为 null 时按固定延迟收尾</param>
+    public void NotifyBulbRewardVideoFinished(Func<bool> isTipEffectRunning = null)
+    {
+        if (AuditConfig.IsAuditOpen)
+        {
+            Debug.Log("[AdRule][AuditStatus] 灯泡激励视频赠礼跳过：审核开");
+            return;
+        }
+
+        StartCoroutine(CoShowRewardVideoGiftAfterTipEffect(isTipEffectRunning));
+    }
+
+    private IEnumerator CoShowRewardVideoGiftAfterTipEffect(Func<bool> isTipEffectRunning)
+    {
+        // 等提示光效 / 落字演出播完，避免赠礼弹窗盖住道具生效过程
+        if (isTipEffectRunning != null)
+        {
+            yield return null;   // 先让 UseTips 的协程启动
+            float deadline = Time.realtimeSinceStartup + GIFT_WAIT_TIP_EFFECT_MAX;
+            while (isTipEffectRunning() && Time.realtimeSinceStartup < deadline)
+                yield return new WaitForSecondsRealtime(0.1f);
+
+            yield return new WaitForSecondsRealtime(GIFT_DELAY_AFTER_TIP_EFFECT);
+        }
+        else
+        {
+            // 六边形玩法：光效飞入字块是异步演出，没有流程锁可等，按固定时长兜底
+            yield return new WaitForSecondsRealtime(GIFT_DELAY_AFTER_TIP_EFFECT_HEX);
+        }
+
+        TryShowRewardVideoGift();
+    }
+
+    /// <summary>
+    /// 激励视频赠礼（非首次）：每天前 3 次，金币 50 / 30 / 20；首个广告那一次走 50 金币大弹窗。
+    /// </summary>
     public void TryShowRewardVideoGift(Action onGiftClosed = null)
     {
         var userData = GameDataManager.Instance.UserData;
 
+        // ① 首个广告（首次）：一次性 50 金币大弹窗，不占用每日 3 次额度
         if (!userData.HasShownFirstAdGift)
         {
+            if (!CanShowGiftWindow("激励视频赠礼(首个)"))
+            {
+                onGiftClosed?.Invoke();
+                return;
+            }
+
             userData.HasShownFirstAdGift = true;
             GameDataManager.Instance.CommitGameData();
             ShowGiftWindow(true, G6_FirstAdGiftGold, onGiftClosed);
             return;
         }
 
+        // ② 非首次：每天最多 3 次
         if (userData.DayRewardVideoGiftCount >= R1_DailyMaxRewardGift)
+        {
+            Debug.Log($"[AdRule] 激励视频赠礼已达每日上限({R1_DailyMaxRewardGift})，本次不赠");
+            onGiftClosed?.Invoke();
+            return;
+        }
+
+        if (!CanShowGiftWindow("激励视频赠礼"))
         {
             onGiftClosed?.Invoke();
             return;
@@ -828,31 +922,61 @@ public class AdRuleManager : MonoBehaviour
             case 0: giftGold = R2_Gold_Step1; break;
             case 1: giftGold = R2_Gold_Step2; break;
             case 2: giftGold = R2_Gold_Step3; break;
-            default: giftGold = 0; break;
+            default: onGiftClosed?.Invoke(); return;   // 兜底：不该走到
         }
+
         userData.DayRewardVideoGiftCount++;
         GameDataManager.Instance.CommitGameData();
+        Debug.Log($"[AdRule] 激励视频赠礼：今日第 {userData.DayRewardVideoGiftCount} 次，+{giftGold} 金币");
+        ShowGiftWindow(false, giftGold, onGiftClosed);
     }
 
-    public void TryShowInterstitialGift(Action onGiftClosed = null)
+    /// <summary>
+    /// 插屏赠礼：首个插屏 → 50 金币大弹窗；其余只在填字玩法 30 关之后、每天前 5 个插屏、每次 10 金币。
+    /// </summary>
+    /// <param name="chessGiftClearedStage">本次插屏对应的填字已通关卡数；-1 表示本次插屏不参与插屏赠礼</param>
+    public void TryShowInterstitialGift(int chessGiftClearedStage, Action onGiftClosed = null)
     {
         var userData = GameDataManager.Instance.UserData;
 
+        // ① 首个广告（首次插屏）：一次性 50 金币大弹窗，不限玩法/关卡
         if (!userData.HasShownFirstAdGift)
         {
+            if (!CanShowGiftWindow("插屏赠礼(首个)"))
+            {
+                onGiftClosed?.Invoke();
+                return;
+            }
+
             userData.HasShownFirstAdGift = true;
             GameDataManager.Instance.CommitGameData();
             ShowGiftWindow(true, G6_FirstAdGiftGold, onGiftClosed);
             return;
         }
 
-        if (userData.CurrentChessStage < I3_InterstitialUnlockStage)
+        // ② 非填字玩法插屏（六边形结算等）不赠
+        if (chessGiftClearedStage < 0)
         {
             onGiftClosed?.Invoke();
             return;
         }
 
+        // ③ 填字 30 关之后才赠（前 30 关结算弹窗多、金币需求低）
+        if (chessGiftClearedStage <= I3_InterstitialUnlockStage)
+        {
+            Debug.Log($"[AdRule] 插屏赠礼跳过：填字已通关 {chessGiftClearedStage} 关，未超过 {I3_InterstitialUnlockStage} 关");
+            onGiftClosed?.Invoke();
+            return;
+        }
+
         if (userData.DayInterstitialGiftCount >= I1_DailyMaxInterstitialGift)
+        {
+            Debug.Log($"[AdRule] 插屏赠礼已达每日上限({I1_DailyMaxInterstitialGift})，本次不赠");
+            onGiftClosed?.Invoke();
+            return;
+        }
+
+        if (!CanShowGiftWindow("插屏赠礼"))
         {
             onGiftClosed?.Invoke();
             return;
@@ -860,16 +984,57 @@ public class AdRuleManager : MonoBehaviour
 
         userData.DayInterstitialGiftCount++;
         GameDataManager.Instance.CommitGameData();
+        Debug.Log($"[AdRule] 插屏赠礼：今日第 {userData.DayInterstitialGiftCount} 次，+{I2_InterstitialGiftGold} 金币");
+        ShowGiftWindow(false, I2_InterstitialGiftGold, onGiftClosed);
     }
 
+    /// <summary>
+    /// 弹赠礼窗前的占屏校验：避免和结算礼包（破冰/复购 AdsDiscountScreen）或已有赠礼窗叠弹。
+    /// 不满足时本次直接放弃（不消耗当日次数）。
+    /// </summary>
+    private bool CanShowGiftWindow(string tag)
+    {
+        var sys = SystemManager.Instance;
+        if (sys == null) return false;
+
+        if (sys.PanelIsShowing(PanelType.AdsAwardScreen))
+        {
+            Debug.Log($"[AdRule] {tag} 跳过：已有赠礼窗在展示");
+            return false;
+        }
+
+        if (sys.PanelIsShowing(PanelType.AdsDiscountScreen)
+            || (ShopManager.shopManager != null && ShopManager.shopManager.IsSettlementGiftBlockingInterstitial))
+        {
+            Debug.Log($"[AdRule] {tag} 跳过：结算礼包弹窗正在展示，避免双弹窗");
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>本地化取文案；表里没有该 key（返回 key 本身）时回落到中文原文</summary>
+    private static string GetGiftTipText()
+    {
+        if (MultilingualManager.Instance == null) return GIFT_TIP_TEXT;
+
+        string text = MultilingualManager.Instance.GetString(GIFT_TIP_KEY);
+        return string.IsNullOrEmpty(text) || text == GIFT_TIP_KEY ? GIFT_TIP_TEXT : text;
+    }
+
+    /// <summary>
+    /// 弹赠礼窗（复用 AdsAwardScreen 的领取金币交互）：
+    /// 关闭按钮与下方按钮走同一回调，效果一致；金币在弹窗打开时即入账（自动获得）。
+    /// </summary>
     private void ShowGiftWindow(bool firstAds, int gold, Action onGiftClosed = null)
     {
         var window = SystemManager.Instance.ShowPanel(PanelType.AdsAwardScreen).GetComponent<AdsAwardScreen>();
-        window.SetContent(firstAds, gold, GIFT_TIP_TEXT, () =>
+        window.SetContent(firstAds, gold, GetGiftTipText(), () =>
         {
-            GameDataManager.Instance.UserData.Gold += gold;
+            // 金币入账 + 埋点（界面显示交给弹窗内的飞入动画）
+            GameDataManager.Instance.UserData.UpdateGold(gold, false, false, "广告赠礼");
             GameDataManager.Instance.CommitGameData();
-            Debug.Log($"[AdRule] 赠礼发放：+{gold} 金币");
+            Debug.Log($"[AdRule] 赠礼发放：+{gold} 金币，首个广告赠礼={firstAds}");
             onGiftClosed?.Invoke();
         });
     }

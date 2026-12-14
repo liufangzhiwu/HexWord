@@ -116,6 +116,32 @@ public static class LocalGameConfig
     /// </summary>
     public static bool IQEffectSwitch => GetIntPart(KeyIQEffectSwitch, 0, 0) == 1;
 
+    // ======================= 道具折扣机制（局内灯泡 / 火箭折扣） =======================
+
+    /// <summary>
+    /// 道具折扣参数名，格式：开关_折扣_灯泡每日次数_火箭每日次数_触发间隔(秒)
+    /// 默认 "1_5_3_2_300"（开关开 / 5 折 / 灯泡每日 3 次 / 火箭每日 2 次 / 间隔 300 秒）。
+    /// </summary>
+    public const string KeyPropDiscount = "cypz_propDiscount";
+
+    /// <summary>道具折扣默认参数（表里没配时兜底，与策划默认口径一致）</summary>
+    public const string PropDiscountDefault = "1_5_3_2_300";
+
+    /// <summary>道具折扣总开关（A 段）：0=关闭，默认 1。</summary>
+    public static bool PropDiscountSwitch => GetIntPart(KeyPropDiscount, 0, 1) == 1;
+
+    /// <summary>折扣力度（B 段）：X 折，1~10，默认 5（= 5 折，折后价 = 原价 × 0.5）。</summary>
+    public static int PropDiscountRate => Mathf.Clamp(GetIntPart(KeyPropDiscount, 1, 5), 1, 10);
+
+    /// <summary>灯泡折扣每日允许出现次数（C 段），默认 3。</summary>
+    public static int PropDiscountBulbDaily => Mathf.Max(0, GetIntPart(KeyPropDiscount, 2, 3));
+
+    /// <summary>火箭折扣每日允许出现次数（D 段），默认 2。</summary>
+    public static int PropDiscountRocketDaily => Mathf.Max(0, GetIntPart(KeyPropDiscount, 3, 2));
+
+    /// <summary>同一道具两次折扣之间的最小间隔秒数（E 段），默认 300。</summary>
+    public static int PropDiscountInterval => Mathf.Max(0, GetIntPart(KeyPropDiscount, 4, 300));
+
     // ======================= 解析 =======================
 
     private static void EnsureLoaded()

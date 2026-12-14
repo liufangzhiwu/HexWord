@@ -61,11 +61,13 @@ public class ShopDiscountConfig
     public int bulbDailyLimit = 3;
     public int rocketDailyLimit = 2;
     public int triggerInterval = 300;
+    /// <summary>解锁关卡：第 7 关起允许出现道具折扣（需求口径，1 为第 1 关）</summary>
     public int unlockLevel = 7;
 
     /// <summary>
     /// 折扣价系数：折后单价 = 原价 × priceRate。
-    /// 2609 折扣价口径尚未进配置表，先给 0.5 作默认，可由 param 第 6 段覆盖。
+    /// 由 cypz_propDiscount 第 2 段「折扣」（X 折）换算：5 → 0.5。
+    /// 表里没配时用 0.5 兜底。
     /// </summary>
     public float priceRate = 0.5f;
 }
@@ -971,12 +973,8 @@ public partial class ShopManager : MonoBehaviour
     private bool _rocketDiscountActive;
 
     // ======================= 激励视频/插屏赠礼状态 =======================
-
-    private int _bulbVideoGiftCount;
-    private string _bulbVideoGiftDate = "";
-    private int _interstitialGiftCount;
-    private string _interstitialGiftDate = "";
-    private bool _firstBulbVideoGifted;
+    // ★ 2026-12-14：赠礼计数与「首个广告已发」标记统一收到 AdRuleManager + UserData（随存档落盘、自然日重置），
+    //   这里不再保留内存态字段，避免重启游戏后又能刷一遍赠礼。
 
     [Header("商店模式")]
     public ShopMode shopMode = ShopMode.FixedStore;
@@ -4926,72 +4924,121 @@ public partial class ShopManager : MonoBehaviour
 
     // ======================= 道具折扣机制 =======================
 
+    /// <summary>
+    /// 解析折扣参数：开关_折扣_灯泡每日次数_火箭每日次数_触发间隔(秒)
+    /// 例：1_5_3_2_300 = 开 / 5 折 / 灯泡 3 次 / 火箭 2 次 / 间隔 300 秒。
+    ///
+    /// ★ 20261214 修复：第 2 段「折扣」原来整段被跳过（只读 0/2/3/4 段），
+    ///   折扣力度实际一直吃代码默认 0.5，策划改表不生效。
+    /// </summary>
     private void ParseDiscountConfig(string param)
     {
-        string[] p = param.Split('_');
-        if (p.Length < 5) return;
+        string[] p = string.IsNullOrEmpty(param) ? null : param.Split('_');
+        if (p == null || p.Length < 5) return;
+
         _discountConfig.enable = p[0] == "1";
         _discountConfig.bulbDailyLimit = GetInt(p[2]);
         _discountConfig.rocketDailyLimit = GetInt(p[3]);
         _discountConfig.triggerInterval = GetInt(p[4]);
 
-        // 可选第 6 段：折扣价系数（缺省沿用默认 0.5）
+        // 第 2 段「折扣」：X 折口径（1~10），5 → 0.5；
+        // 兼容直接写系数（0.xx）的旧写法，其余非法值保持默认 0.5。
+        int discount = GetInt(p[1]);
+        if (discount >= 1 && discount <= 10)
+            _discountConfig.priceRate = Mathf.Clamp(discount / 10f, 0.01f, 1f);
+        else if (float.TryParse(p[1], System.Globalization.NumberStyles.Float,
+                     System.Globalization.CultureInfo.InvariantCulture, out float rate)
+                 && rate > 0f && rate <= 1f)
+            _discountConfig.priceRate = rate;
+
+        // 可选第 6 段：折扣价系数直接覆盖（保留旧口径，优先级最高）
         if (p.Length >= 6
             && float.TryParse(p[5], System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out float rate))
+                System.Globalization.CultureInfo.InvariantCulture, out float rateOverride))
         {
-            _discountConfig.priceRate = Mathf.Clamp(rate, 0.01f, 1f);
+            _discountConfig.priceRate = Mathf.Clamp(rateOverride, 0.01f, 1f);
         }
 
-         Debug.Log($"[Shop]ParseDiscountConfig: enable={_discountConfig.enable}, bulbDaily={_discountConfig.bulbDailyLimit}, rocketDaily={_discountConfig.rocketDailyLimit}, interval={_discountConfig.triggerInterval}");
+         Debug.Log($"[Shop]ParseDiscountConfig: enable={_discountConfig.enable}, rate={_discountConfig.priceRate}, bulbDaily={_discountConfig.bulbDailyLimit}, rocketDaily={_discountConfig.rocketDailyLimit}, interval={_discountConfig.triggerInterval}");
     }
 
+    /// <summary>
+    /// 读本地参数表 cypz_propDiscount（gameinfo/LoclalGameConfig.csv）。
+    /// 表里没配 / 包内缺失 → 用策划默认 "1_5_3_2_300" 兜底。
+    /// </summary>
     private void LoadDiscountConfig()
     {
-        string discountParam = "1_5_3_2_300";
+        string discountParam = LocalGameConfig.GetString(
+            LocalGameConfig.KeyPropDiscount, LocalGameConfig.PropDiscountDefault);
         ParseDiscountConfig(discountParam);
     }
 
+    /// <summary>
+    /// 灯泡（提示灯）折扣判定。
+    /// 需同时满足：关卡 ≥ 解锁关（默认 7）、答错已过 6 秒、剩余目标词 ≥ 1、持有=0、
+    /// 今日次数未达上限、距上次触发已过 interval。
+    /// 灯泡与火箭互斥：火箭折扣正亮着时不再出灯泡（同一时刻只允许一个道具处于折扣态）。
+    /// </summary>
     public bool TryTriggerBulbDiscount(int levelId, int wrongAnswerSeconds, int remainTargetWords, int bulbCount)
     {
         if (!_discountConfig.enable) return false;
         if (AuditConfig.IsAuditOpen) return false;
         RefreshDailyCounters();
         if (levelId < _discountConfig.unlockLevel) return false;
-        if (_bulbDiscountConsumed) return false;
         if (wrongAnswerSeconds < 6 || remainTargetWords < 1) return false;
         if (bulbCount > 0) return false;
         if (_bulbDiscountToday >= _discountConfig.bulbDailyLimit) return false;
         if ((DateTime.Now - _lastBulbDiscountTime).TotalSeconds < _discountConfig.triggerInterval) return false;
-        if (IsRocketDiscountShowing()) return false;
+        if (IsRocketDiscountShowing) return false;
 
+        // ★ 20261214 修复：原来这里用 `_bulbDiscountConsumed` 直接 return false，
+        //   而 consumed 只有跨天/重启才会清 —— 结果「当天用掉一次后就再也触发不了」，
+        //   与「灯泡每日 3 次」直接冲突。次数约束只认每日上限，消费标记只作用于当次折扣态。
         _bulbDiscountToday++;
         _lastBulbDiscountTime = DateTime.Now;
         _bulbDiscountActive = true;      // 折扣生效中：道具弹窗按「折扣价 + 数量回到 1」处理
+        _bulbDiscountConsumed = false;   // 新一次折扣，消费标记复位
         _rocketDiscountActive = false;   // 同一时间只允许一个道具折扣
-         Debug.Log($"[Shop]TryTriggerBulbDiscount: 触发成功, 今日次数={_bulbDiscountToday}");
+        SaveDailyDiscountCounters();
+         Debug.Log($"[Shop]TryTriggerBulbDiscount: 触发成功, 关卡={levelId}, 今日次数={_bulbDiscountToday}/{_discountConfig.bulbDailyLimit}, 折后系数={_discountConfig.priceRate}");
         return true;
     }
 
+    /// <summary>
+    /// 火箭（自动完成）折扣判定。
+    /// 需同时满足：关卡 ≥ 解锁关（默认 7）、光标停在当前词已 3 秒、该词待填空格 ≥ 3、持有=0、
+    /// 今日次数未达上限、距上次触发已过 interval。灯泡折扣亮着时不触发（互斥）。
+    /// </summary>
     public bool TryTriggerRocketDiscount(int levelId, int cursorSeconds, int blankCount, int rocketCount)
     {
         if (!_discountConfig.enable) return false;
         if (AuditConfig.IsAuditOpen) return false;
         RefreshDailyCounters();
         if (levelId < _discountConfig.unlockLevel) return false;
-        if (_rocketDiscountConsumed) return false;
         if (cursorSeconds < 3 || blankCount < 3) return false;
         if (rocketCount > 0) return false;
         if (_rocketDiscountToday >= _discountConfig.rocketDailyLimit) return false;
         if ((DateTime.Now - _lastRocketDiscountTime).TotalSeconds < _discountConfig.triggerInterval) return false;
+        if (IsBulbDiscountShowing) return false;   // 互斥：灯泡折扣亮着时不出火箭（灯泡优先）
 
         _rocketDiscountToday++;
         _lastRocketDiscountTime = DateTime.Now;
         _rocketDiscountActive = true;    // 折扣生效中：道具弹窗按「折扣价 + 数量回到 1」处理
+        _rocketDiscountConsumed = false; // 新一次折扣，消费标记复位
         _bulbDiscountActive = false;     // 同一时间只允许一个道具折扣
-         Debug.Log($"[Shop]TryTriggerRocketDiscount: 触发成功, 今日次数={_rocketDiscountToday}");
+        SaveDailyDiscountCounters();
+         Debug.Log($"[Shop]TryTriggerRocketDiscount: 触发成功, 关卡={levelId}, 今日次数={_rocketDiscountToday}/{_discountConfig.rocketDailyLimit}, 折后系数={_discountConfig.priceRate}");
         return true;
     }
+
+    /// <summary>灯泡折扣是否正亮着（局内按钮角标用）。</summary>
+    public bool IsBulbDiscountShowing => _bulbDiscountActive && _discountConfig.enable && !AuditConfig.IsAuditOpen;
+
+    /// <summary>火箭折扣是否正亮着（局内按钮角标用）。</summary>
+    public bool IsRocketDiscountShowing => _rocketDiscountActive && _discountConfig.enable && !AuditConfig.IsAuditOpen;
+
+    /// <summary>当前折扣力度（0.01~1 的系数，UI 可换算成「X 折」文案）。</summary>
+    public float ToolDiscountRate => _discountConfig.priceRate;
 
     /// <summary>
     /// 该道具当前是否处于折扣生效态（道具弹窗打开时调用）。
@@ -5022,97 +5069,99 @@ public partial class ShopManager : MonoBehaviour
         return Mathf.Clamp(price, 1, originPrice);
     }
 
-    private bool IsRocketDiscountShowing()
-    {
-        return false;
-    }
-
+    /// <summary>
+    /// 折扣被消费（玩家按折后价买走）→ 立即熄灭角标、回到原价。
+    /// 只清当前折扣态，不动当日次数（次数在触发时已计）。
+    /// </summary>
     public void OnDiscountUsed(bool isBulb)
     {
         if (isBulb) { _bulbDiscountConsumed = true; _bulbDiscountActive = false; }
         else { _rocketDiscountConsumed = true; _rocketDiscountActive = false; }
-         Debug.Log($"[Shop]OnDiscountUsed: isBulb={isBulb}");
+         Debug.Log($"[Shop]OnDiscountUsed: isBulb={isBulb}, 角标熄灭、价格恢复原价");
     }
 
+    /// <summary>
+    /// 换关 / 重开一局时调用：清掉未消费的折扣态（避免上一关的折扣价带到下一关）。
+    /// 当日已用次数保留。
+    /// </summary>
+    public void OnLevelSessionEnd()
+    {
+        if (_bulbDiscountActive || _rocketDiscountActive)
+             Debug.Log($"[Shop]OnLevelSessionEnd: 清理未消费折扣 bulb={_bulbDiscountActive} rocket={_rocketDiscountActive}");
+        _bulbDiscountActive = false;
+        _rocketDiscountActive = false;
+    }
+
+    /// <summary>调试 / 验收用：直接点亮某个道具折扣（不受触发条件约束）。</summary>
+    public void DebugForceDiscount(bool isBulb)
+    {
+        if (isBulb) { _bulbDiscountActive = true; _rocketDiscountActive = false; }
+        else { _rocketDiscountActive = true; _bulbDiscountActive = false; }
+         Debug.Log($"[Shop]DebugForceDiscount: 强制点亮 isBulb={isBulb}, 折后系数={_discountConfig.priceRate}");
+    }
+
+    // 每日次数持久化：改用 PlayerPrefs，保证「当天杀进程重进」次数不被重置
+    private const string PrefDiscountDate = "propDiscountDate";
+    private const string PrefDiscountBulb = "propDiscountBulb";
+    private const string PrefDiscountRocket = "propDiscountRocket";
+
+    /// <summary>
+    /// 刷新当日次数：跨天（含首次启动）清次数 + 折扣态 + 消费标记；
+    /// 同一天则从 PlayerPrefs 续上已用次数。
+    /// ★ 20261214 修复：原来跨天只清次数，不清 `_xDiscountConsumed`，
+    ///   导致「用掉一次折扣后，第二天仍然触发不了」。
+    /// </summary>
     private void RefreshDailyCounters()
     {
         string today = DateTime.Now.ToString("yyyy-MM-dd");
-        if (_discountDate != today)
+        string savedDate = PlayerPrefs.GetString(PrefDiscountDate, string.Empty);
+
+        if (savedDate == today)
         {
             _discountDate = today;
-            _bulbDiscountToday = 0;
-            _rocketDiscountToday = 0;
-            _bulbDiscountActive = false;
-            _rocketDiscountActive = false;
-             Debug.Log($"[Shop]RefreshDailyCounters: 跨天重置, 日期={today}");
+            _bulbDiscountToday = PlayerPrefs.GetInt(PrefDiscountBulb, _bulbDiscountToday);
+            _rocketDiscountToday = PlayerPrefs.GetInt(PrefDiscountRocket, _rocketDiscountToday);
+            return;
         }
+
+        _discountDate = today;
+        _bulbDiscountToday = 0;
+        _rocketDiscountToday = 0;
+        _bulbDiscountActive = false;
+        _rocketDiscountActive = false;
+        _bulbDiscountConsumed = false;
+        _rocketDiscountConsumed = false;
+        _lastBulbDiscountTime = default;
+        _lastRocketDiscountTime = default;
+        SaveDailyDiscountCounters();
+         Debug.Log($"[Shop]RefreshDailyCounters: 跨天重置, 日期={today}");
+    }
+
+    private void SaveDailyDiscountCounters()
+    {
+        PlayerPrefs.SetString(PrefDiscountDate, _discountDate);
+        PlayerPrefs.SetInt(PrefDiscountBulb, _bulbDiscountToday);
+        PlayerPrefs.SetInt(PrefDiscountRocket, _rocketDiscountToday);
+        PlayerPrefs.Save();
     }
 
     // ======================= 激励视频赠礼 / 插屏赠礼 =======================
+    // ★ 2026-12-14：实现统一收敛到 AdRuleManager（计数持久化 + AdsAwardScreen 领取交互），
+    //   这里保留同名入口仅供旧调用点/其他分支复用，逻辑不再各自维护一份。
 
+    /// <summary>灯泡道具激励视频听完（灯泡已生效）→ 交给广告规则管理器弹赠礼</summary>
     public void OnBulbRewardVideoFinished()
     {
-        if (AuditConfig.IsAuditOpen)
-        {
-            LogShop("[AuditStatus] OnBulbRewardVideoFinished 跳过: 审核开，内购特殊处理不生效");
-            return;
-        }
-
-        string today = DateTime.Now.ToString("yyyy-MM-dd");
-        if (_bulbVideoGiftDate != today)
-        {
-            _bulbVideoGiftDate = today;
-            _bulbVideoGiftCount = 0;
-        }
-
-        if (!_firstBulbVideoGifted)
-        {
-            _firstBulbVideoGifted = true;
-            GameDataManager.Instance.UserData.UpdateGold(50, false, false, "激励视频赠礼");
-            SystemManager.Instance.ShowPanel(PanelType.AwardScreen);
-             Debug.Log($"[Shop]OnBulbRewardVideoFinished: 首个激励视频, 赠 50 金币");
-            return;
-        }
-
-        if (_bulbVideoGiftCount >= 3) return;
-        _bulbVideoGiftCount++;
-        int[] rewards = { 50, 30, 20 };
-        int gold = rewards[Mathf.Min(_bulbVideoGiftCount - 1, 2)];
-        GameDataManager.Instance.UserData.UpdateGold(gold, false, false, "激励视频赠礼");
-        SystemManager.Instance.ShowPanel(PanelType.AwardScreen);
-         Debug.Log($"[Shop]OnBulbRewardVideoFinished: 第{_bulbVideoGiftCount}个视频, 赠 {gold} 金币");
+        if (AdRuleManager.Instance != null)
+            AdRuleManager.Instance.NotifyBulbRewardVideoFinished();
     }
 
+    /// <summary>插屏关闭 → 交给广告规则管理器按「首个插屏 / 填字 30 关后每日 5 次」判定赠礼</summary>
+    /// <param name="currentLevel">本次插屏对应的填字已通关卡数</param>
     public void OnInterstitialClosed(int currentLevel)
     {
-        if (AuditConfig.IsAuditOpen)
-        {
-            LogShop("[AuditStatus] OnInterstitialClosed 跳过: 审核开，内购特殊处理不生效");
-            return;
-        }
-
-        if (currentLevel < 30)
-        {
-             Debug.Log($"[Shop]OnInterstitialClosed: 关卡={currentLevel} < 30, 不赠送");
-            return;
-        }
-
-        string today = DateTime.Now.ToString("yyyy-MM-dd");
-        if (_interstitialGiftDate != today)
-        {
-            _interstitialGiftDate = today;
-            _interstitialGiftCount = 0;
-        }
-        if (_interstitialGiftCount >= 5)
-        {
-             Debug.Log($"[Shop]OnInterstitialClosed: 今日已达上限(5), 不赠送");
-            return;
-        }
-
-        _interstitialGiftCount++;
-        GameDataManager.Instance.UserData.UpdateGold(10, false, false, "插屏赠礼");
-        SystemManager.Instance.ShowPanel(PanelType.AwardScreen);
-         Debug.Log($"[Shop]OnInterstitialClosed: 第{_interstitialGiftCount}个插屏, 赠 10 金币");
+        if (AdRuleManager.Instance != null)
+            AdRuleManager.Instance.TryShowInterstitialGift(currentLevel);
     }
 
     // ======================= 礼包主动弹出策略 =======================

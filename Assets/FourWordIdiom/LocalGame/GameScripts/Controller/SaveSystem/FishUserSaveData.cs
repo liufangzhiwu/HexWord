@@ -130,6 +130,14 @@ public class FishUserSaveData
     public bool hasMatched;
 
     /// <summary>
+    /// 本局结算是否已计入锦鲤成就（晋级 → Speed 组，完赛 → Dragon 组）。
+    /// 结算面板每次进入都会重算 IsQualified，靠这个标记保证一局只累加一次；
+    /// ★ 只在 OpenRoundTime（开新一局）重置，ResetFishData 不重置：
+    ///   否则同一局结算面板复用/重开时会重复计数。
+    /// </summary>
+    public bool achieveCounted;
+
+    /// <summary>
     /// 从主页/结算点竞速入口时是否需要先走「开始弹窗 + 假匹配」。
     /// 只有「既没开局、也没匹配过」才需要匹配；已匹配待开始或已开局都直接进 DashCompetition。
     /// </summary>
@@ -193,6 +201,7 @@ public class FishUserSaveData
         pendingPassWords = 0;
         advanced = false;
         hasMatched = false;
+        achieveCounted = false;
     }
        
     /// <summary>
@@ -225,6 +234,7 @@ public class FishUserSaveData
         pendingPassWords = fishUserSaveData.pendingPassWords;
         advanced = fishUserSaveData.advanced;
         hasMatched = fishUserSaveData.hasMatched;
+        achieveCounted = fishUserSaveData.achieveCounted;
 
         if (curround <= 0) curround = 1;
         if (curround > FishInfoController.RoundCount) curround = FishInfoController.RoundCount;
@@ -247,6 +257,7 @@ public class FishUserSaveData
         pendingPassWords = 0;
         advanced = false;
         hasMatched = false; // 已点「开始」→ 清除「已匹配待开始」标记
+        achieveCounted = false; // 新一局开始，本局成就计数标记归零
         // ★ 不再清空 aiSaveDatas：4 个 AI 对手已在「加入 + 假匹配」进入面板时
         //   （DashCompetition.CrateFishAIItem → GetRoundFishaiSaveItems）匹配好并写入本列表，
         //   且已绑定到面板上的 fishItems。点「开始」只是正式起跑，不应重新刷新机器人

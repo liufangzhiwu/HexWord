@@ -160,6 +160,9 @@ public partial class ChessPlayArea : UIWindow
         wordErrorCount = 0;
         usetoolCount = 0;
         _levelStatStageId = stageId;
+
+        // ★ 换关 / 重开：清道具折扣的计时与未消费折扣态（当日次数保留）
+        ResetPropDiscountState();
     }
 
     // 蝴蝶道具设置

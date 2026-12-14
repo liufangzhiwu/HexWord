@@ -613,6 +613,9 @@ public partial class ChessPlayArea
     {
         wordErrorCount++;
         ComboErrorCount++;
+
+        // ★ 道具折扣：灯泡折扣要求「答错后 6 秒」，这里重置计时起点
+        NotifyWrongAnswerForDiscount();
         // 精准记录特定词组的试错次数
         string targetPhrase = GetCurrentSelectedPhrase(); // 获取玩家正在填的词
         if (chessboardGrid.currentFailingPhrase == targetPhrase)

@@ -10,7 +10,7 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
 {        
     [SerializeField] private Button closeBtn; // 关闭按钮
     [SerializeField] private Text wordtips;
-    [SerializeField] private Image titleImage; 
+    [SerializeField] private Text titleText; 
     [SerializeField] private Transform boxImageParent;
     //[SerializeField] private Image closeboxImage;
     [SerializeField] private Image awardIconprofab; 
@@ -50,6 +50,28 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
         AudioManager.Instance.PlaySoundEffect("ShowUI");
         
         AchievementManager.Instance.AddAvatarFrameItems(AvatarUnlockType.FishMatch,GameDataManager.Instance.FishUserSave.rank);
+
+        ReportKoiAchievements();
+    }
+
+    /// <summary>
+    /// 锦鲤成就上报（一局只报一次，见 <see cref="FishUserSaveData.achieveCounted"/>）：
+    ///   · Dragon 组（19~21「跃门」）：进入本结算面板 = 完成一次鱼跃龙门挑战（名次 &gt; 0 才算，没跑到终点的 Fail 面板不计）；
+    ///   · Speed 组（16~18「竞速」）：本局晋级再 +1（rank 在本轮晋级人数内，第 4 轮夺冠算「挑战成功」也计晋级）。
+    /// 累计值与三档推进由 <see cref="AchieveSaveDatas.UpdateAchieveItemData"/> 负责，这里只报组首档位。
+    /// </summary>
+    private void ReportKoiAchievements()
+    {
+        FishUserSaveData save = GameDataManager.Instance.FishUserSave;
+        if (save == null || save.achieveCounted) return;
+        if (save.rank <= 0) return; // 未跑完（名次 0）不算完成挑战
+
+        save.achieveCounted = true;
+
+        GameDataManager.Instance.AchieveSaveDataList.UpdateAchieveItemData(AchieveType.Dragon1, 1);
+
+        if (FishInfoController.Instance.IsQualified(save.rank))
+            GameDataManager.Instance.AchieveSaveDataList.UpdateAchieveItemData(AchieveType.Speed1, 1);
     }
 
     IEnumerator PlayBoxSpineAnim()
@@ -112,12 +134,32 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
     {
         closeBtn.GetComponentInChildren<Text>().text = MultilingualManager.Instance.GetString("ADPopReceive");
 
-        // ★ 按轮次的结算文案（MatchLanguage.csv）：
-        //   晋级 → UpTitle1「恭喜晋级」/ 第4轮夺冠 → UpTitle2「挑战成功」+ CompleteChallenge；
-        //   未晋级 → DownTitle{round} + DownText{round}（含「你获得了第 N 名」）。
-        bool qualified = FishInfoController.Instance.IsQualified(GameDataManager.Instance.FishUserSave.rank);
-        wordtips.text = FishInfoController.Instance.GetSettleText(qualified, GameDataManager.Instance.FishUserSave.rank);
-        // 两行文案（标题 + 名次/鼓励语）长度不固定，prefab 是固定字号 → 开自适应当底
+        // ★ 按轮次的结算文案（MatchLanguage.csv），标题 / 鼓励文案分开两个 Text：
+        //   titleText ← 结算标题（晋级 UpTitle1「恭喜晋级」/ 第 4 轮 UpTitle2「挑战成功」，未晋级 DownTitle{round}）
+        //   wordtips  ← 结算鼓励文案（UpText* / 第 4 轮 CompleteChallenge，未晋级 DownText{round}「你获得了第 N 名」）
+        int rank = GameDataManager.Instance.FishUserSave.rank;
+        bool qualified = FishInfoController.Instance.IsQualified(rank);
+        FishInfoController fish = FishInfoController.Instance;
+
+        if (titleText != null)
+        {
+            titleText.text = fish.GetSettleTitle(qualified);
+            // 标题长度按轮次会变（恭喜晋级 / 挑战成功 / 未晋级标题），prefab 字号固定 → 开自适应
+            UIUtilities.EnableBestFit(titleText);
+            // ★ 字体发光（UI/FontGlow）暂时停用：观感未达标，等美术定参数后再开。
+            //   要用时恢复下面一行即可（shader 与 UIUtilities.EnableFontGlow 都还在）：
+            //   UIUtilities.EnableFontGlow(titleText, fillColor: UIUtilities.DefaultFontGlowFillColor);
+        }
+
+        string encourage = fish.GetSettleEncourageText(qualified, rank);
+        wordtips.text = encourage;
+        // 没配鼓励文案（如前三轮晋级）时不留空行/空白条：连同文字的父级（prefab 里是 tipsbg）一起隐藏；
+        // 文字直接挂在面板根下时只隐藏文字本身。
+        Transform tipsRoot = wordtips.transform.parent != null && wordtips.transform.parent != transform
+            ? wordtips.transform.parent
+            : wordtips.transform;
+        tipsRoot.gameObject.SetActive(!string.IsNullOrEmpty(encourage));
+        // 文案长度不固定，prefab 是固定字号 → 开自适应当底
         UIUtilities.EnableBestFit(wordtips);
 
         // 浅拷贝：下面会追加"鼓励莲花分"，不能污染配置里的奖励列表
@@ -134,17 +176,13 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
     }
 
     /// <summary>
-    /// 竞速奖励表 MatchConfig 的「商品种类」口径里 15 = 闹钟（复活）。
-    /// ★ 游戏内枚举 <see cref="LimitRewordType"/> 里 15 是 HeadIcon、复活是 ReStartTool(8)，
-    ///   两套 id 只有这一个不一致，所以配置值不能直接强转，必须先过 <see cref="ToGameRewardType"/>。
-    ///   （其余口径与枚举一致：0 金币 / 1 蝴蝶 / 2 提示 / 3 火箭 / 4 5min双倍 / 5 15min双倍 /
-    ///     11 蝶蛹 / 12 禅意值 / 13 金箔 / 14 红心）
+    /// 竞速奖励表 MatchConfig 的「商品种类」口径 → 游戏内枚举。
+    /// 映射统一放在 <see cref="FishAwardUtil"/>（宝箱奖励提示条 BoxAwardTip 共用同一份），
+    /// 这里保留一个转发，避免散落在两处各写一遍 15=闹钟 的特例。
     /// </summary>
-    private const int TableTypeRestart = 15;
-
     private static LimitRewordType ToGameRewardType(int tableType)
     {
-        return tableType == TableTypeRestart ? LimitRewordType.ReStartTool : (LimitRewordType)tableType;
+        return FishAwardUtil.ToGameRewardType(tableType);
     }
 
     private void GetAwardValue()
@@ -205,47 +243,17 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
             Image awardIcon = awarditem.GetComponent<Image>();
             Text count = awarditem.GetComponentInChildren<Text>();
             count.text = award[1].ToString();
-            switch (type)
+
+            // 图标映射与宝箱奖励预览共用 FishAwardUtil（取图顺序 / 兜底完全一致）
+            awardIcon.sprite = FishAwardUtil.GetIcon(type);
+            if (type == LimitRewordType.Coins)
             {
-                case LimitRewordType.Coins:
-                    awardIcon.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("Coin2");
-                    awardObj=awarditem;
-                    _hasGold=true;
-                    break;
-                case LimitRewordType.Butterfly:
-                    awardIcon.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("Butterfly");
-                    if (awardIcon.sprite == null) awardIcon.sprite = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("UI_Icon_Butterfly");
-                    break;
-                case LimitRewordType.Tipstool:
-                    awardIcon.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas("Tips");
-                    if (awardIcon.sprite == null) awardIcon.sprite = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("UI_Icon_tip");
-                    break;
-                case LimitRewordType.AutoComplete:
-                    // 火箭（自动完成本关）：图集名 rocket（与 AwardScreen / AdsFailScreen 一致）。
-                    //   原来这里取的是 "Reset"（复位图标），与复活道具的图标撞了。
-                    awardIcon.sprite = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("rocket");
-                    if (awardIcon.sprite == null) awardIcon.sprite = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("Coin2");
-                    break;
-                case LimitRewordType.ZenScore:
-                    // 莲花分图标在 OnboardingFlow 图集（不在默认 UI_Universal，原来取不到会回落金币）；
-                    //   兜底顺序：OnboardingFlow/Lotus_Light → UI_Universal/lotus_icon → 金币图标
-                    Sprite lotus = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("Lotus_Light", "OnboardingFlow");
-                    if (lotus == null) lotus = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("lotus_icon");
-                    if (lotus == null) lotus = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("Coin2");
-                    awardIcon.sprite = lotus;
-                    break;
-                case LimitRewordType.ReStartTool:
-                    // 复活道具（闹钟）图标：UI_Universal 里的 UI_Icon_clock，缺失再退 clock / 金币
-                    Sprite clock = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("UI_Icon_clock");
-                    if (clock == null) clock = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("clock");
-                    if (clock == null) clock = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas("Coin2");
-                    awardIcon.sprite = clock;
-                    break;
-                default:
-                    Debug.LogWarning($"[MatchSuccess] 奖励图标缺失：类型 {(int)type}");
-                    break;
-            }                
-            
+                awardObj = awarditem;
+                _hasGold = true;
+            }
+            if (awardIcon.sprite == null)
+                Debug.LogWarning($"[MatchSuccess] 奖励图标缺失：类型 {(int)type}");
+
             awarditem.gameObject.SetActive(true);
             awarditem.transform.DOScale(Vector3.one, 0.4f);
             _awardobjs.Add(awarditem);

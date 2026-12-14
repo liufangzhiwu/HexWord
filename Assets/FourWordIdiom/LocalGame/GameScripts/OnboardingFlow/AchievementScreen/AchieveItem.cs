@@ -54,7 +54,8 @@ public class AchieveItem : MonoBehaviour
     
     private Sprite LoadheadIcon(string showIcon)
     {
-        return AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas(showIcon,"UserHeadIcons");
+        // 统一走成就取图入口（锦鲤成就缺图时兜底，见 AchievementManager.LoadAchieveSprite）
+        return AchievementManager.LoadAchieveSprite(showIcon);
     }
    
 }

@@ -463,6 +463,28 @@ public class GiftItem : MonoBehaviour
             bonusTag.SetActive(isBonus);
     }
 
+    // ======================= 宝箱奖励提示条（BoxAwardTip）=======================
+
+    /// <summary>
+    /// 奖励提示条专用：只替换图标与数量文本，**不动**尺寸 / 字号 / 位置
+    /// （横条版式在 BoxAwardTip.prefab 里已经排好，走 SetShopData 会把图标撑成礼包尺寸）。
+    /// </summary>
+    /// <param name="icon">奖励图标</param>
+    /// <param name="count">数量文本，形如 "x 150"（跟 prefab 里美术给的样式一致）</param>
+    public void SetPreviewReward(Sprite icon, string count)
+    {
+        if (shopIcon != null && icon != null)
+            shopIcon.sprite = icon;
+
+        if (countText == null) return;
+
+        countText.text = count;
+        // 数量位数随名次变化（x 2 ~ x 1000），用 BestFit 收敛，避免顶出格子
+        countText.resizeTextForBestFit = true;
+        countText.resizeTextMinSize = 22;
+        countText.resizeTextMaxSize = 38;
+    }
+
     // ======================= 复购弹窗：奖励图标按资源类型定尺寸 =======================
 
     /// <summary>Prefab 上 shopIcon 的默认尺寸 / 位置（复购图标覆盖前先还原，避免池子复用残留）</summary>
