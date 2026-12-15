@@ -31,6 +31,16 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
     // 避免「打开结算时数字先滚一次 + 点领取金币再飞一次」被看成两段金币动效
     private int _goldReward;
 
+    // ★ 宝箱动画节奏（出现 → 飞到中间 → 打开），2026-12-15 整体加速：
+    //   原时间线 0.4 + 0.1 + 0.5(飞) + 0.5 + 0.5 + 0.5 ≈ 2.0s，压缩到约 1.35s。
+    //   BoxFlyDuration 保留 0.45 是因为 CustomFlyInManager.FlyInCoroutine 里有 0.45s 下限钳制，
+    //   传更小的值也会被钳回 0.45，等待必须与实际飞入时长一致，否则开箱动画会在飞入回调前就起播。
+    private const float BoxAppearWait  = 0.22f; // 原 0.4：out 出现动画展示
+    private const float BoxIdleWait    = 0.06f; // 原 0.1：idle01 过渡
+    private const float BoxFlyDuration = 0.45f; // 原 0.5：飞到中间（FlyIn 时长 + 等待同步）
+    private const float BoxOpenWait    = 0.32f; // 原 0.5：end 开箱动画
+    private const float BoxOpenHold    = 0.30f; // 原 0.5：开箱音效后停留，再切 idle02
+
     protected void Start()
     {
         // 初始化对象池
@@ -106,26 +116,27 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
         AudioManager.Instance.PlaySoundEffect("FishBoxFly");
         _boxSpine.GetComponent<SkeletonAnimation>().AnimationState.SetAnimation(0, "out", false);
         _boxSpine.GetComponent<SkeletonAnimation>().DOPlay();
-        _boxSpine.transform.DOScale(new Vector3(0.7f, 0.7f, 0.7f), 0.8f);
-        yield return new WaitForSeconds(0.4f);
+        // 缩放补间 0.8s 比出现阶段 0.4s 还长（原来就是个没放完的补间），一并收敛到出现阶段时长
+        _boxSpine.transform.DOScale(new Vector3(0.7f, 0.7f, 0.7f), BoxAppearWait);
+        yield return new WaitForSeconds(BoxAppearWait);
         _boxSpine.GetComponent<SkeletonAnimation>().AnimationState.SetAnimation(0, "idle01", true);
         _boxSpine.GetComponent<SkeletonAnimation>().DOPlay();
-        yield return new WaitForSeconds(0.1f);
+        yield return new WaitForSeconds(BoxIdleWait);
         _boxSpine.gameObject.SetActive(false);
         _boxSpine.transform.localScale = new Vector3(0.7f, 0.7f, 0.7f) ;
         CustomFlyInManager.Instance.FlyIn(_boxSpine.transform,boxImageParent.transform,_boxSpine, () =>
         {
             _boxSpine.gameObject.SetActive(true);
             _boxSpine.transform.SetParent(boxImageParent);
-            _boxSpine.transform.localScale = new Vector3(100, 100, 100);
+            _boxSpine.transform.localScale = new Vector3(120, 120, 120);
             _boxSpine.transform.localPosition = Vector3.zero;
-        },0.5f);
-        yield return new WaitForSeconds(0.5f);
+        },BoxFlyDuration);
+        yield return new WaitForSeconds(BoxFlyDuration);
         _boxSpine.GetComponent<SkeletonAnimation>().AnimationState.SetAnimation(0, "end", false);
         _boxSpine.GetComponent<SkeletonAnimation>().DOPlay();
-        yield return new WaitForSeconds(0.5f);
+        yield return new WaitForSeconds(BoxOpenWait);
         AudioManager.Instance.PlaySoundEffect("FishBoxOpen");
-        yield return new WaitForSeconds(0.5f);
+        yield return new WaitForSeconds(BoxOpenHold);
         _boxSpine.GetComponent<SkeletonAnimation>().AnimationState.SetAnimation(0, "idle02", true);
         _boxSpine.GetComponent<SkeletonAnimation>().DOPlay();
     }
@@ -242,7 +253,7 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
             
             Image awardIcon = awarditem.GetComponent<Image>();
             Text count = awarditem.GetComponentInChildren<Text>();
-            count.text = award[1].ToString();
+            count.text = "x " + award[1].ToString();
 
             // 图标映射与宝箱奖励预览共用 FishAwardUtil（取图顺序 / 兜底完全一致）
             awardIcon.sprite = FishAwardUtil.GetIcon(type);

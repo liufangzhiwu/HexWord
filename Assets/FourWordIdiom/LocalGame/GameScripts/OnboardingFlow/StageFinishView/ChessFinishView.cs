@@ -1140,7 +1140,10 @@ public class ChessFinishView : UIWindow
         }
         bool canSynthesize = butterflyGrow != null && displayCount >= butterflyGrow.Count;
         if (ButterflyRedpoint != null)
-            ButterflyRedpoint.gameObject.SetActive(ButterfliesManager.Instance.showButterflyRedPoint || canSynthesize);
+            // ★ 红点必须跟着「入口已显示的数值」走：data 侧 AddPupa 会在蝉蛹还在飞入时就把
+            //   showButterflyRedPoint 置 true，若直接 OR 进去，入口停在 11/12 时红点已经亮了。
+            //   这里只认 displayCount 达到当前蝶园所需数量（即入口显示 12/12）才亮红点。
+            ButterflyRedpoint.gameObject.SetActive(canSynthesize);
     }
     
     private void UpdateSliderProgress()

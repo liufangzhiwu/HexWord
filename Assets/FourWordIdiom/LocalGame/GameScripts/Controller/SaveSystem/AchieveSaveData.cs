@@ -253,8 +253,23 @@ public class AchieveSaveDatas
             AchieveSaveData curAchieveSaveData = achieveSaveDatalist.Find(achieve=>achieve.achieveTypeId == (int)newAchieveType);
             if (curAchieveSaveData != null)
             {
+                if (AchievementManager.Instance == null)
+                {
+                    Debug.LogWarning("[Achieve] AchievementManager 尚未初始化，跳过本次成就累加");
+                    return;
+                }
+
                 AchieveDataItem achieveDataItem = AchievementManager.Instance.GetAchieveItemById(newAchieveType);
-           
+
+                // ★ 配置表缺行（或表 ID 口径与代码不一致）时绝不能让通关流程崩：
+                //   原来直接 achieveDataItem.needValue → NullReferenceException，异常沿
+                //   CompleteStageRoutine 冒泡，整局结算中断（2026-12-14 组 ID 口径表踩到）。
+                if (achieveDataItem == null)
+                {
+                    Debug.LogError($"[Achieve] 配置表缺少成就行 {(int)newAchieveType}（请求组 {chieveType}），本次累加已跳过");
+                    return;
+                }
+
                 curAchieveSaveData.progressvalue += progress;
         
                 int newProgress = curAchieveSaveData.progressvalue;
@@ -310,6 +325,9 @@ public class AchieveSaveDatas
     public void ClaimAchieveItemData(AchieveType achieveType)
     {
         AchieveSaveData curAchieveSaveData = achieveSaveDatalist.Find(achieve=>achieve.achieveTypeId == (int)achieveType);
+
+        // 行已被领走 / 存档与界面状态不同步时，直接忽略，避免连点或旧界面拿到 null 后 NRE
+        if (curAchieveSaveData == null) return;
       
         if ( curAchieveSaveData.iscomplete&&!curAchieveSaveData.iscliam)
         {

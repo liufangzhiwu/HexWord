@@ -41,7 +41,7 @@ public static class FishAwardUtil
 
             case LimitRewordType.Tipstool:
             {
-                Sprite s = loader.GetSpriteFromAtlas("Tips");
+                Sprite s = loader.GetSpriteFromAtlas("tipicon");
                 if (s == null) s = loader.TryGetSpriteFromAtlas("UI_Icon_tip");
                 return s;
             }

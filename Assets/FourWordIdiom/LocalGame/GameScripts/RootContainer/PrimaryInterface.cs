@@ -56,11 +56,13 @@ public class PrimaryInterface : UIWindow
     [SerializeField] private GameObject fishLock;   // 捕鱼入口锁图标（WT 预留，未挂则为空）
 
     /// <summary>
-    /// 竞速「可结算」感叹号角标的底图资源名。
-    /// ★ 目前工程没有专属感叹号素材，先复用灰底 + "!" 文本；
-    ///   美术补 fishexclam.png（建议 51×51，打进 UI_Universal 图集）后改成 "fishexclam" 即可。
+    /// 竞速「可结算」感叹号角标的贴图名（UI_Universal 图集）。
+    /// gan.png（51×51）本身就是**带样式的感叹号**，直接整张贴上去，不再拼 "!" 文本。
+    /// 图集里没有时退回灰底 + "!"（老表现），并在日志里提示。
     /// </summary>
-    private const string FishExclamSprite = "fishbtngrey";
+    private const string FishExclamSprite = "gan";
+    /// <summary>感叹号图缺失时的兜底底图（灰底 + 文本 "!"）</summary>
+    private const string FishExclamFallbackSprite = "fishbtngrey";
     /// <summary>名次文本的原始字号，用于感叹号放大后还原</summary>
     private int fishRankCountDefaultFontSize = -1;
     /// <summary>名次文本原始的「自动适配字号」开关（感叹号要放大，需临时关掉 BestFit）</summary>
@@ -256,6 +258,12 @@ public class PrimaryInterface : UIWindow
     private bool _zenFlyRunning;
 
     /// <summary>
+    /// 主页「禅意分滚动」期间的循环音效（与结算页 ChessFinishView 同一口径）。
+    /// 竞速失败领到安慰莲花分后，回主页把分数从旧值滚到新值这一段要出声。
+    /// </summary>
+    private const string ZenRollSfxName = "event_rank_change";
+
+    /// <summary>
     /// 消费「竞速失败页领到的莲花分」并播放飞入动效。
     /// ★ 主页在竞速过程中可能一直保持 active（竞速面板只是盖在上面），
     ///   此时关闭失败页后再 ShowPanel(PrimaryInterface) 不会触发 OnEnable，
@@ -311,8 +319,21 @@ public class PrimaryInterface : UIWindow
         {
             entrance.HoldZenScoreBeforeRoll(amount);
 
+            // ★ 竞速失败 → 主页「禅意分从旧值滚到新值」这段要出声：口径与结算页
+            //   ChessFinishView 的禅意分滚动一致（开始滚就起播、分数加完立刻收掉）。
+            //   走循环音源而不是一次性 PlaySoundEffect：滚动时长不固定（按分差/帧率），
+            //   一次性播放会在数字还没加完时断掉。
+            AudioSource rollSfx = AudioManager.Instance != null
+                ? AudioManager.Instance.PlaySoundEffectLoop(ZenRollSfxName)
+                : null;
+
             bool rolled = false;
-            entrance.RollZenScore(amount, () => rolled = true);
+            entrance.RollZenScore(amount, () =>
+            {
+                rolled = true;
+                // 滚完立刻收，避免和后面莲花飞入的 BtnUnlock 叠在一起
+                AudioManager.Instance.StopLoopSoundEffect(rollSfx);
+            });
 
             // 兜底超时：Tween 被 Kill（切场景等）时不会回调，避免协程卡死
             float rollElapsed = 0f;
@@ -321,6 +342,9 @@ public class PrimaryInterface : UIWindow
                 rollElapsed += Time.unscaledDeltaTime;
                 yield return null;
             }
+
+            // 兜底收尾：RollZenScore 走了「分数无变化」分支或补间被 Kill 时也把循环音收掉
+            AudioManager.Instance.StopLoopSoundEffect(rollSfx);
         }
 
         // ② 落点：主页 ZenRank 按钮（需求指定）；未解锁/隐藏时退到莲心榜入口（ZenTable）
@@ -801,14 +825,33 @@ public class PrimaryInterface : UIWindow
 
     /// <summary>
     /// 感叹号角标：本轮名次已定、可以进结算。
-    /// ★ 底图说明：工程里暂无专属感叹号素材（fishIcons 只有 red/blue/green/grey）。
-    ///   美术补 fishexclam.png 后，把 FishExclamSprite 改成 "fishexclam" 即可，无需改其他逻辑。
+    /// ★ 现在整张 gan 图就是「带样式的感叹号」（51×51，UI_Universal 图集），
+    ///   所以只换 Image 的 sprite、把名次文本清空 —— 不再用文本画 "!"。
+    ///   Image 是 PreserveAspect，60×60 的框里按原比例居中，不会被拉变形。
     /// </summary>
     private void ShowFishExclamBadge()
     {
-        if (fishrankimage == null || fishrankcount == null) return;
+        if (fishrankimage == null) return;
 
-        fishrankimage.sprite = LoadCommonIcon(FishExclamSprite);
+        Sprite exclam = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas(FishExclamSprite);
+        if (exclam != null)
+        {
+            fishrankimage.sprite = exclam;
+            fishrankimage.gameObject.SetActive(true);
+            // 图里已经带感叹号：文本清空，避免 "!" 叠在图上
+            if (fishrankcount != null)
+            {
+                fishrankcount.text = "";
+                RestoreFishRankCountFontSize();
+            }
+            return;
+        }
+
+        // 图集里没这张图（未导入 / 忘打图集）→ 退回"灰底 + !"，至少还能看出可结算
+        Debug.LogWarning("[PrimaryInterface] UI_Universal 缺少感叹号图 " + FishExclamSprite + "，回退到灰底+文本");
+        if (fishrankcount == null) return;
+
+        fishrankimage.sprite = LoadCommonIcon(FishExclamFallbackSprite);
         fishrankimage.gameObject.SetActive(true);
 
         // prefab 里名次文本开了 BestFit，fontSize 会被忽略；感叹号要放大需先关掉

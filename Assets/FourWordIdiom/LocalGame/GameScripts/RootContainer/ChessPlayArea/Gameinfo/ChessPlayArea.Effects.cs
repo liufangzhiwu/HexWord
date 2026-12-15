@@ -17,6 +17,16 @@ public partial class ChessPlayArea
     private const string ZenScoreSfxName = "event_rank_change";
 
     /// <summary>
+    /// 禅意分得分事件序号：用来丢弃「乱序落地」的过期飞分回调。
+    /// 一次消除同时消掉多个词组时会同帧连发多次 OnChessScoreChanged，
+    /// 每次各自发射一颗飞分粒子、飞行时长按起点到分数牌的**距离**计算（1.4~2.2s 钳制）。
+    /// 若先发的粒子距离远、后发的距离近，后发的会先落地把分数写成新值，
+    /// 先发的过期粒子随后落地又把分数写回旧值 → 表现为「先加到 15，又变回 5」。
+    /// 回调落地时若序号已不是最新，说明这已是过期事件，直接丢弃。
+    /// </summary>
+    private int _zenScoreEventSeq;
+
+    /// <summary>
     /// 禅意值变化时播放一次。
     /// 注意：玩法内得分频率高，这里刻意不用循环播放（结算页才是"一直响到分数加完"）。
     /// </summary>
@@ -1002,6 +1012,8 @@ public partial class ChessPlayArea
         bool isDeduction = scoreDiff < 0;
         // 记录一下分数，防止连续触发时算错差值
         _lastZenScore = newScore;
+        // 本次得分事件序号：飞分粒子落地时用它判断回调是否已过期（见字段注释）
+        int scoreEventSeq = ++_zenScoreEventSeq;
         // 起飞点：屏幕中下方，或者用填词盘的位置
         Vector3 startPos;
         if (ScoreFlyPos.HasValue)
@@ -1016,7 +1028,7 @@ public partial class ChessPlayArea
                 chessboardGrid.transform.position; 
         }
         // 1. 发射禅意分粒子 (对/错)
-        FlyToZenScore(startPos, newScore, scoreDiff, isDeduction);
+        FlyToZenScore(startPos, newScore, scoreDiff, isDeduction, scoreEventSeq);
         // 2. 如果是加分，发射蝶蛹粒子
         if (!isDeduction)
         {
@@ -1416,7 +1428,7 @@ public partial class ChessPlayArea
     /// <summary>
     /// 飞向禅意分 UI
     /// </summary>
-    private void FlyToZenScore(Vector3 startPos, int targetScore, int scoreDiff, bool isDeduction)
+    private void FlyToZenScore(Vector3 startPos, int targetScore, int scoreDiff, bool isDeduction, int scoreEventSeq = -1)
     {
         ObjectPool pool = isDeduction ? _zenWrongTrailPool : _zenCorrectTrailPool;
         GameObject particle = pool.GetObject();
@@ -1468,6 +1480,13 @@ public partial class ChessPlayArea
             // ★ 回收前彻底停掉粒子与拖尾，避免池对象残留发射
             StopParticleCompletely(particle);
             pool.ReturnObjectToPool(particle.GetComponent<PoolObject>());
+            // ★ 过期飞分回调丢弃：这颗粒子是更早的得分事件发出的，期间已有更新的得分事件，
+            //   不能拿它携带的旧 targetScore 覆盖当前显示（否则会出现「先加到 15 又变回 5」）。
+            if (scoreEventSeq >= 0 && scoreEventSeq != _zenScoreEventSeq)
+            {
+                Debug.Log($"[禅意分] 丢弃过期飞分回调：targetScore={targetScore}，seq={scoreEventSeq}，最新={_zenScoreEventSeq}，当前显示={_zenScoreText.text}");
+                return;
+            }
             // 🌟 命中！执行禅意分的UI跳动和飘字特效
             UpdateZenScoreUI(targetScore, scoreDiff, isDeduction);
         });
@@ -2667,6 +2686,33 @@ public partial class ChessPlayArea
     private const float CoinArriveInterval = 0.06f;
     // 仅用于记录【视觉上】已经飞进收集栏的金币，纯粹为了让 UI 动画不穿帮
     private int _visualEarnedGold = 0;
+    // 正在滚动的金币数字 Tween：DOVirtual.Float 的目标不是 Text 组件，coldNumberText.DOKill() 杀不到它
+    private Tween _coldNumberRollTween;
+
+    /// <summary>
+    /// 把金币栏数字立即对齐到「当前真实持有 + 本轮已飞入的视觉金币」。
+    /// ★ 每次展开金币栏（局内金币关拾取 / 树叶结算金币）前必须调用：
+    ///   coldNumberText 在预制体里的默认文本是 "10"，非金币关（如树叶关）开局走 UpdateUI
+    ///   的 else 分支不会初始化它，展开瞬间就会先露出 "10"，等第一枚金币飞入才被改写成真实金币。
+    /// </summary>
+    private void RefreshColdTableNumberImmediate()
+    {
+        if (coldNumberText == null) return;
+
+        coldNumberText.DOKill();
+        if (_coldNumberRollTween != null)
+        {
+            _coldNumberRollTween.Kill();
+            _coldNumberRollTween = null;
+        }
+
+        int baseGold = GameDataManager.Instance.UserData.Gold;
+        if (_isGoldSettled)
+            baseGold -= ChessStageController.Instance.CurrStageData.CollectedGold;
+
+        coldNumberText.text = (baseGold + _visualEarnedGold).ToString();
+        coldNumberText.transform.localScale = Vector3.one;
+    }
     // 保证每局只结算一次的开关
     private bool _isGoldSettled = false;
     /// <summary>
@@ -2678,6 +2724,8 @@ public partial class ChessPlayArea
         // 只有当节点激活，且确实需要显示时才播动画
         if (ColdTable != null && ColdTable.activeSelf)
         {
+            // ★ 展开前先对齐数字，避免预制体默认文本 "10" 露出来
+            RefreshColdTableNumberImmediate();
             RectTransform rt = ColdTable.GetComponent<RectTransform>();
             CanvasGroup cg = ColdTable.GetComponent<CanvasGroup>();
 
@@ -2757,15 +2805,23 @@ public partial class ChessPlayArea
         // userData.UpdateGold(addAmount, false, false, "金币词获得");
 
         // 1. 杀掉旧动画，防止高速排队时动画乱套
+        // ★ DOVirtual.Float 不是以 coldNumberText 为 target 的补间，coldNumberText.DOKill() 杀不到它，
+        //   必须自己保存 Tween 句柄显式 Kill，否则 0.06s 排队间隔 < 0.15s 滚动时长时，
+        //   多个滚动补间会同时往同一个 Text 写值（数字来回跳、回落）
         coldNumberText.DOKill();
         coldNumberText.transform.DOKill();
+        if (_coldNumberRollTween != null)
+        {
+            _coldNumberRollTween.Kill();
+            _coldNumberRollTween = null;
+        }
 
         // 2. 视觉冲击：文字瞬间 Q 弹放大 (缩短时长 0.35 -> 0.15，以适应排队节奏)
         coldNumberText.transform.localScale = Vector3.one;
         coldNumberText.transform.DOPunchScale(new Vector3(0.4f, 0.4f, 0f), 0.08f, 5, 1f); 
 
         // 3. 核心爽感：数字快速滚动
-        DOVirtual.Float(startValue, targetValue, 0.15f, (val) =>
+        _coldNumberRollTween = DOVirtual.Float(startValue, targetValue, 0.15f, (val) =>
             {
                 coldNumberText.text = Mathf.RoundToInt(val).ToString();
             })
@@ -2774,6 +2830,7 @@ public partial class ChessPlayArea
             {
                 // 兜底：动画结束时赋最终精确值
                 coldNumberText.text = targetValue.ToString();
+                _coldNumberRollTween = null;
             });
         
         // 4. 播放排队到达的清脆“叮~”结算音效

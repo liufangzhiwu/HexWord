@@ -70,6 +70,12 @@ public class FishRankInfo
     public bool IsPlayer { get; set; }
     public string name { get; set; }
     public int Rank { get; set; }
+    /// <summary>
+    /// 该条目是否真正跑完本轮目标词量。
+    /// 名次可以按词量排出 2/3 名，但「晋级」只发给到达终点的人，
+    /// 所以结算/飞箱必须同时看这个标记，不能只看 Rank。
+    /// </summary>
+    public bool Reached { get; set; }
 }
 
 public class FishInfoController : MonoBehaviour
@@ -87,15 +93,21 @@ public class FishInfoController : MonoBehaviour
     public const float MinRefreshInterval = 30f;
     /// <summary>单次刷新可回放的最大时间间隔（秒），防止离线多天后机器人瞬间冲线</summary>
     public const float MaxRefreshInterval = 600f;
-    /// <summary>玩家速度 V 缺省值（词/秒，≈ 3 秒一个词）</summary>
-    public const float DefaultPlayerSpeed = 0.33f;
+    /// <summary>玩家速度 V 缺省值（秒/词，≈ 3 秒一个词；等价于旧口径 0.33 词/秒）</summary>
+    public const float DefaultPlayerSpeed = 3.03f;
+    /// <summary>平均通关值 a 缺省值：无最近 9 关通关时长数据时按 3min（2026-12-15 补充需求）</summary>
+    public const float DefaultAverageClearTime = 180f;
+    /// <summary>机器人到终点总时间的分段数：把 T 随机分成 10 段（2026-12-15 补充需求）</summary>
+    public const int TimelineSegmentCount = 10;
+    /// <summary>机器人到每关的单段时间下限（秒）：随机分段后每段不得短于 40s</summary>
+    public const float MinSegmentSeconds = 40f;
     /// <summary>非通关节点刷新时，玩家"本次通关词量"的固定口径</summary>
     public const int FixedWordsChess = 10;   // 填字 / 方块消
     public const int FixedWordsHex = 30;     // 六边形（暂定）
     /// <summary>
     /// 答词速度采样提前量（关）：活动解锁前 N 关就开始本地记录 V。
     /// 解锁关卡见 <see cref="AppGameSettings.UnlockRequirements.FishOpenLevel"/>（当前 39），
-    /// 即第 30 关起开始攒样本，保证解锁当天 V' 已有历史数据、不会落到缺省 0.33。
+    /// 即第 30 关起开始攒样本，保证解锁当天 V' 已有历史数据、不会落到缺省 3.03 秒/词。
     /// </summary>
     public const int SpeedSampleLeadLevels = 9;
     #endregion
@@ -228,8 +240,10 @@ public class FishInfoController : MonoBehaviour
     }
 
     /// <summary>
-    /// 计算本轮名次（新玩法：按已跑词量降序；同词量玩家优先，其次先到终点者）。
+    /// 计算本轮名次（新玩法）：先按「是否跑完目标词量 + 到达先后」，未到达者按已跑词量降序排在后面。
     /// 名次从 1 开始连续编号，玩家本轮进度为 0 时视为无排名（入口不显示角标）。
+    /// ★ 名次 ≠ 晋级：未到达目标词量的条目 Rank 可能是 2/3，但 <see cref="FishRankInfo.Reached"/>
+    ///   为 false，结算与飞箱都必须再判一次，避免「AI 停在中途却显示晋级」。
     /// </summary>
     public List<FishRankInfo> RoundResultFishRank()
     {
@@ -238,26 +252,47 @@ public class FishInfoController : MonoBehaviour
         int target = GetRoundTargetWordCount(round);
         AppGameSettings.FishTargetWordCount = target;
 
-        var entries = new List<(bool IsPlayer, FishAISaveData Data, int Progress)>();
+        var entries = new List<(bool IsPlayer, FishAISaveData Data, int Progress, bool Reached)>();
         if (save.aiSaveDatas != null)
         {
             foreach (var ai in save.aiSaveDatas)
             {
                 if (ai == null) continue;
-                entries.Add((false, ai, ai.Puzzleprogress));
+                entries.Add((false, ai, ai.Puzzleprogress, target > 0 && ai.Puzzleprogress >= target));
             }
         }
         if (save.Puzzleprogress > 0)
-            entries.Add((true, null, save.Puzzleprogress));
+            entries.Add((true, null, save.Puzzleprogress, target > 0 && save.Puzzleprogress >= target));
+
+        // 兜底：已到终点却没记到达序（老存档 / 直接进结算页没走 RefreshRaceProgress），
+        // 按已有到达序往后补一个号 —— 否则 key 会掉到未到达者堆里，被已经跑完的人挤到后面。
+        if (target > 0 && save.Puzzleprogress >= target && save.playerFinishOrder <= 0)
+            save.playerFinishOrder = NextFinishOrder(save);
+        if (target > 0 && save.aiSaveDatas != null)
+        {
+            foreach (var ai in save.aiSaveDatas)
+            {
+                if (ai != null && ai.Puzzleprogress >= target && ai.finishOrder <= 0)
+                    ai.finishOrder = NextFinishOrder(save);
+            }
+        }
 
         entries.Sort((a, b) =>
         {
+            // ★ 名次首先看「到达终点的先后」，而不是「已跑词量」：
+            //   到达者（finishOrder > 0）恒排在未到达者前面，到达者之间按到达顺序；
+            //   只有都没到达（或都没记到达序）时才退回按词量降序 —— 原实现直接比词量，
+            //   于是玩家打满那一刻比赛立即结束，AI 明明还差几十个词停在中途，
+            //   也会因为"词量第二/第三"被排成第 2/3 名并显示晋级（现在靠 Reached 拦住）。
+            int fa = a.IsPlayer ? save.playerFinishOrder : (a.Data != null ? a.Data.finishOrder : 0);
+            int fb = b.IsPlayer ? save.playerFinishOrder : (b.Data != null ? b.Data.finishOrder : 0);
+            int ka = fa > 0 ? fa : int.MaxValue;
+            int kb = fb > 0 ? fb : int.MaxValue;
+            if (ka != kb) return ka.CompareTo(kb);
+
             if (b.Progress != a.Progress) return b.Progress.CompareTo(a.Progress);
-            // 同进度：玩家优先，避免并列时把玩家挤到后面
+            // 同进度且都未到达：玩家优先，避免并列时把玩家挤到后面
             if (a.IsPlayer != b.IsPlayer) return a.IsPlayer ? -1 : 1;
-            int fa = a.Data != null ? (a.Data.finishOrder > 0 ? a.Data.finishOrder : int.MaxValue) : int.MaxValue;
-            int fb = b.Data != null ? (b.Data.finishOrder > 0 ? b.Data.finishOrder : int.MaxValue) : int.MaxValue;
-            if (fa != fb) return fa.CompareTo(fb);
             return (a.Data?.aiid ?? 0).CompareTo(b.Data?.aiid ?? 0);
         });
 
@@ -273,7 +308,8 @@ public class FishInfoController : MonoBehaviour
             {
                 IsPlayer = x.IsPlayer,
                 name = x.IsPlayer ? "" : x.Data.ainame,
-                Rank = rank
+                Rank = rank,
+                Reached = x.Reached
             });
         }
 
@@ -416,6 +452,8 @@ public class FishInfoController : MonoBehaviour
             foreach (var ai in fishAISaves)
             {
                 if (ai == null || ai.ability <= 0f) { invalid = true; break; }
+                // 旧存档没有时间线数据 → 按新规则重建（否则时间线闸门无数据可依）
+                if (ai.segmentDeadlines == null || ai.segmentDeadlines.Count != TimelineSegmentCount) { invalid = true; break; }
             }
         }
         if (invalid)
@@ -444,7 +482,7 @@ public class FishInfoController : MonoBehaviour
                     roundIndex: roundindex
                 );
                 
-                fishAISaves.Add(new FishAISaveData()
+                var fishAI = new FishAISaveData()
                 {
                     aiid = aInfo.id,
                     iscliam = false,
@@ -457,7 +495,10 @@ public class FishInfoController : MonoBehaviour
                     ability = aInfo.ability > 0f ? aInfo.ability : 0.5f,
                     laxity = 0f,
                     finishOrder = 0,
-                });
+                };
+                // ★ 2026-12-15：定格本局绝对时间线（T=a×时间系数×10，分10段每段≥40s）
+                BuildRobotTimeline(fishAI, fishAI.ability, aInfo);
+                fishAISaves.Add(fishAI);
             }
             Shuffle(fishAISaves);
         }
@@ -545,8 +586,8 @@ public class FishInfoController : MonoBehaviour
     }
 
     /// <summary>
-    /// 记录一次通关的答词速度采样。需求原文为「通关时长 / 词量」，但概率式 A×T×V/S 与
-    /// 移动式 A×T×V 只有 V = **词/秒** 才量纲成立，故这里统一存词/秒（换算见本方法）。
+    /// 记录一次通关的答词速度采样。按需求口径 V = 通关时长 / 本关词量（秒/词）。
+    /// 概率式 A×T/(V×S) 与移动式 A×T/V 均以「秒/词」V 代入（见 SimulateRobots）。
     /// V' 取最近 9 条采样（≈ 解锁前 9 关 + 后续滚动窗口）的中位数。
     /// </summary>
     public void RecordLevelSpeed(int wordCount, int seconds)
@@ -555,19 +596,129 @@ public class FishInfoController : MonoBehaviour
         var save = GameDataManager.Instance?.FishUserSave;
         if (save == null) return;
 
-        save.AddSpeedSample(wordCount / (float)seconds);
+        // V = 通关时长 / 词量（秒/词）；数值越小答得越快
+        save.AddSpeedSample(seconds / (float)wordCount);
 
         // ★ 采样必须立即落地：活动未解锁时不会走 RefreshRaceProgress（那里才存档），
-        //   否则冷启动后提前攒的 9 条样本会全部丢失，解锁当天又退回缺省 0.33。
+        //   否则冷启动后提前攒的 9 条样本会全部丢失，解锁当天又退回缺省 3.03 秒/词。
         save.SaveData();
     }
 
-    /// <summary>玩家答词速度 V（词/秒）：最近 9 关中位数，无数据用缺省值</summary>
+    /// <summary>玩家答词速度 V（秒/词，数值越小越快）：最近 9 关中位数，无数据用缺省值</summary>
     public float GetPlayerSpeed()
     {
         var save = GameDataManager.Instance?.FishUserSave;
         float v = save != null ? save.GetMedianSpeed() : 0f;
         return v > 0.01f ? v : DefaultPlayerSpeed;
+    }
+
+    // ==================== 绝对时间线（2026-12-15 补充需求）====================
+
+    /// <summary>
+    /// 平均通关值 a（秒）：最近 9 关通关时长中位数；无数据时默认 3min（<see cref="DefaultAverageClearTime"/>）。
+    /// 用于机器人到终点时间 T = a × 时间系数 × 10。
+    /// </summary>
+    public float GetAverageClearTime()
+    {
+        var save = GameDataManager.Instance?.FishUserSave;
+        float a = save != null ? save.GetMedianClearTime() : 0f;
+        return a > 0.01f ? a : DefaultAverageClearTime;
+    }
+
+    /// <summary>记录一次完整通关耗时（秒），与速度采样同步；无有效数据时返回 false</summary>
+    public bool RecordClearTime(int seconds)
+    {
+        if (seconds <= 0) return false;
+        var save = GameDataManager.Instance?.FishUserSave;
+        if (save == null) return false;
+        save.AddClearTimeSample(seconds);
+        save.SaveData();
+        return true;
+    }
+
+    /// <summary>
+    /// 机器人的「时间系数」：旧表 timeFactor 与能力系数 ability 互为倒数（ability = 1/timeFactor）。
+    /// 新表只有 ability，故用 1/ability；若旧表直接给了 timeFactor 则优先用它。
+    /// 时间系数越大 → 到终点时间 T 越长 → 机器人越慢，与 ability 语义一致。
+    /// </summary>
+    private float GetTimeFactorByAbility(float ability, FishaiInfoItem item = null)
+    {
+        if (item != null && item.timeFactor > 0f) return item.timeFactor;
+        float a = ability > 0f ? ability : 0.5f;
+        return 1f / a;
+    }
+
+    /// <summary>
+    /// 把总时间 T 随机分成 10 段不等时长，每段 ≥ 40s；返回 10 个累计时间点（相对开局）。
+    /// 做法：每段先保底 40s，剩余额度按随机权重分配，保证总和恰为 T、各段不等且不低于下限。
+    /// </summary>
+    public List<float> SplitTimeIntoSegments(float totalSeconds)
+    {
+        var result = new List<float>(TimelineSegmentCount);
+        float floorTotal = TimelineSegmentCount * MinSegmentSeconds;
+        float spare = Mathf.Max(0f, totalSeconds - floorTotal);
+
+        float[] weights = new float[TimelineSegmentCount];
+        float weightSum = 0f;
+        for (int i = 0; i < TimelineSegmentCount; i++)
+        {
+            weights[i] = UnityEngine.Random.Range(0.4f, 1.6f);
+            weightSum += weights[i];
+        }
+
+        float acc = 0f;
+        for (int i = 0; i < TimelineSegmentCount; i++)
+        {
+            float seg = MinSegmentSeconds + (weightSum > 0f ? spare * weights[i] / weightSum : 0f);
+            acc += seg;
+            result.Add(acc);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// GM：设置竞速 AI 的「V 值」= 前 9 关通关时间（秒）。
+    /// 做法：把最近 9 关通关时长采样全部写成该值（clearTimeSamples × 9）→ 中位数 a = 该值
+    /// → 每只机器人时间线 T = a × 时间系数 × 10 随之固定（见 <see cref="BuildRobotTimeline"/>）。
+    /// 同时按「V = 通关时长 ÷ 词量」把 9 条速度采样也写成 该值/当前轮目标词量，
+    /// 让概率式里的 V' 与 a 自洽（避免只改 a 而 V' 仍是旧值导致 P 偏低、AI 落后于时间线）。
+    /// 本局若已匹配好机器人，立即按新 a 重建它们的时间线；立即存档，重开游戏仍生效。
+    /// </summary>
+    public void DebugSetRaceClearTime(float clearTimeSeconds)
+    {
+        var save = GameDataManager.Instance?.FishUserSave;
+        if (save == null)
+        {
+            Debug.LogWarning("[Fish] GM 设置竞速通关时间失败：FishUserSave 为空");
+            return;
+        }
+        if (clearTimeSeconds <= 0f || float.IsNaN(clearTimeSeconds) || float.IsInfinity(clearTimeSeconds))
+        {
+            Debug.LogWarning("[Fish] GM 设置竞速通关时间失败：数值非法（需 >0 秒）");
+            return;
+        }
+
+        int refWords = GetRoundTargetWordCount(save.curround);
+        if (refWords <= 0) refWords = 50;
+        float secondsPerWord = clearTimeSeconds / refWords;
+
+        save.SetAllClearTimeSamples(clearTimeSeconds);
+        save.SetAllSpeedSamples(secondsPerWord);
+
+        // 已匹配好的机器人：按新 a 立即重建时间线（未匹配则下次加入匹配时按新 a 现算）
+        if (save.aiSaveDatas != null && save.aiSaveDatas.Count > 0)
+        {
+            foreach (var ai in save.aiSaveDatas)
+            {
+                if (ai == null) continue;
+                FishaiInfoItem item = _fishaiInfoItems != null ? _fishaiInfoItems.FirstOrDefault(x => x.id == ai.aiid) : null;
+                BuildRobotTimeline(ai, ai.ability, item);
+            }
+        }
+
+        save.SaveData();
+        Debug.Log($"[Fish] GM 设置前9关通关时间 = {clearTimeSeconds:F1}s（9 条通关采样同值 → a={GetAverageClearTime():F1}s），" +
+                  $"按第{save.curround}轮目标词量 {refWords} 折算 V = {secondsPerWord:F3} 秒/词（9 条速度采样同值 → V'={GetPlayerSpeed():F3}）");
     }
 
     /// <summary>
@@ -618,6 +769,39 @@ public class FishInfoController : MonoBehaviour
 
         if (StageHexController.Instance != null) return StageHexController.Instance.FinishedStageSeconds;
         return ChessStageController.Instance != null ? ChessStageController.Instance.FinishedStageSeconds : -1f;
+    }
+
+    /// <summary>
+    /// 本关答词速度是否"有效可采样"（2026-12-15 补充需求）：
+    ///   ① 看视频跳关（仅拼字模式）：本关不是完整作答，时长不可信 → 不计入；
+    ///   ② 带进度续玩通关（老用户升级上来、活动已解锁时常见）：时长只覆盖后半段，
+    ///      不是完整通关时间 → 不计入。
+    /// 只有「全新开局 + 未跳关」的完整通关才计入 V'。判断依据由两个关卡控制器在
+    /// 进关瞬间定格（IsFreshBoardForFishSpeed），结算时才读，避免进度标记已被改写。
+    /// </summary>
+    public bool CanRecordSpeedForJustFinishedLevel()
+    {
+        int mode = GameDataManager.Instance?.UserData != null
+            ? GameDataManager.Instance.UserData.levelMode
+            : (int)LevelType.ChessWord;
+
+        bool chessMode = mode == (int)LevelType.ChessWord;
+        if (chessMode)
+        {
+            var ctrl = ChessStageController.Instance;
+            // 控制器已销毁（极少数时序）→ 无法确认是完整通关，保守不计入
+            if (ctrl == null) return false;
+            if (ctrl.IsJump) return false;                       // ① 视频跳关
+            if (!ctrl.IsFreshBoardForFishSpeed) return false;    // ② 带进度续玩
+        }
+        else
+        {
+            var ctrl = StageHexController.Instance;
+            if (ctrl == null) return false;
+            // 方块消 / 六边形没有「看视频跳关」，只需拦带进度续玩
+            if (!ctrl.IsFreshBoardForFishSpeed) return false;    // ② 带进度续玩
+        }
+        return true;
     }
 
     /// <summary>
@@ -675,13 +859,27 @@ public class FishInfoController : MonoBehaviour
         }
 
         double elapsed = (now - lastTime).TotalSeconds;
-        if (elapsed < MinRefreshInterval) return;      // 间隔不足 30s：累计，等下次
-        if (elapsed > MaxRefreshInterval) elapsed = MaxRefreshInterval;
 
         int target = GetRoundTargetWordCount(save.curround);
-        int s = save.pendingPassWords > 0 ? save.pendingPassWords : GetFixedRefreshWords();
+        // ★ 玩家已跑满目标词量 = 本局终局，必须立即结算：
+        //   原来 30s 抑制会把"刚好在上一轮刷新后 30s 内打满"的终局挡掉，
+        //   战斗结束却不落 isRoundOver / 不算名次，得等下一次进面板才补。
+        bool playerArrived = target > 0 && save.Puzzleprogress >= target;
 
-        SimulateRobots((float)elapsed, GetPlayerSpeed(), s, target);
+        if (elapsed < MinRefreshInterval && !playerArrived) return; // 间隔不足 30s：累计，等下次
+        if (elapsed > MaxRefreshInterval) elapsed = MaxRefreshInterval;
+
+        int s = save.pendingPassWords > 0 ? save.pendingPassWords : GetFixedRefreshWords();
+        float v = GetPlayerSpeed();
+
+        SimulateRobots((float)elapsed, v, s, target);
+
+        // ★ 玩家到达终点 → 只记"到达序"，不再替机器人补推。
+        //   规则：谁真的跑完目标词量，谁才算到达；没跑完的机器人就停在中途，
+        //   名次可以按词量排到第 2/3，但结算/飞箱靠 FishRankInfo.Reached 判定，
+        //   不会显示晋级（原来把机器人补推到满词量，等于给"没跑完的人"发了晋级）。
+        if (playerArrived)
+            RecordPlayerArrival(save);
 
         save.lastRefreshTime = now.ToString();
         save.pendingPassWords = 0;
@@ -706,11 +904,12 @@ public class FishInfoController : MonoBehaviour
 
     /// <summary>
     /// 逐个机器人判定：
-    ///   通关概率 P = 能力系数A × 时间系数(T×V/S) + 懈怠系数L；
+    ///   通关概率 P = 能力系数A × 时间系数(T/(V×S)) + 懈怠系数L；
     ///   本次刷新不通关的机器人数量受配置上限约束，满了则后面的机器人必通关；
-    ///   通关 → 移动距离 = A×T×V×宽容系数Z×(L+1) + 随机数{-2..2}，取整后最小 9，L 清零；
+    ///   通关 → 移动距离 = A×T÷V×宽容系数Z×(L+1) + 随机数{-2..2}，取整后最小 9，L 清零；
     ///   不通关 → 移动 0，L += 0.5。
-    /// 说明：V 为"词/秒"，S 为本次刷新的通关词量，T 为本次刷新间隔（秒）。
+    /// 说明：V 为"秒/词"（通关时长÷词量，数值越小越快），S 为本次刷新的通关词量，T 为本次刷新间隔（秒）。
+    ///   公式里 V 作除数，与旧口径"词/秒"作乘数数值等价（1/V），机器人行为不变。
     /// </summary>
     private void SimulateRobots(float t, float v, int s, int target)
     {
@@ -725,58 +924,115 @@ public class FishInfoController : MonoBehaviour
         // 宽容系数只在"通关节点"被道具扣减，且只降不升
         if (save.pendingPassWords > 0 && save.pendingToolPenalty > 0f)
         {
+            float zBefore = save.toleranceZ;
             save.toleranceZ = Mathf.Max(0f, save.toleranceZ - save.pendingToolPenalty);
+            Debug.Log($"[Fish] 宽容系数扣减: Z {zBefore:F3} - 道具 {save.pendingToolPenalty:F3} = {save.toleranceZ:F3}");
         }
         save.pendingToolPenalty = 0f;
 
         float z = save.toleranceZ >= 0f ? save.toleranceZ : 1f;
-        float timeFactor = t * v / s;
+        // V 改为"秒/词"，公式里用 1/V 与旧"词/秒"数值等价：T/(V×S)
+        float timeFactor = t / (v * s);
         int failThisRefresh = 0;
+
+        // ★ 2026-12-15：本局已进行时间（相对开局），用于时间线闸门封顶。
+        //   解析失败置 -1，让闸门直接跳过（避免把进度误压到 0）。
+        float raceElapsed = -1f;
+        DateTime rt;
+        if (TryParseTime(save.roundstarttime, out rt))
+            raceElapsed = Mathf.Max(0f, (float)(DateTime.Now - rt).TotalSeconds);
+
+        // ★ [Fish] 每次刷新输出一次行动规则的输入参数，便于对照配置排查机器人跑快/跑慢
+        Debug.Log($"[Fish] 机器人行动刷新: 第{round}轮, T={t:F2}s, V={v:F3}秒/词, S={s}词, 目标={target}, " +
+                  $"不通关上限={laxityLimit}, Z={z:F3}, 时间系数T/(V*S)={timeFactor:F4}");
 
         foreach (var ai in save.aiSaveDatas)
         {
             if (ai == null) continue;
             if (ai.Puzzleprogress >= target) continue;
 
+            // ★ 2026-12-15 时间线闸门：机器人进度不得超过「当前比赛时刻已到达的时间线段」上限。
+            //   时间线 = 4 条需求（T 随机分 10 段、每段≥40s）；已到本段上限 → 本轮跳过不判定。
+            //   概率公式仍决定"到点后能否真正通关"（可能懈怠滞后），但绝不会因大间隔提前冲线。
+            int reachedSegments = CountReachedSegments(ai, raceElapsed);
+            ai.segmentIndex = reachedSegments;
+            int cap = Mathf.Clamp(Mathf.CeilToInt(reachedSegments * target / (float)TimelineSegmentCount), 0, target);
+            if (ai.Puzzleprogress >= cap) continue;
+
             float ability = ai.ability > 0f ? ai.ability : 0.5f;
             float p = Mathf.Clamp01(ability * timeFactor + ai.laxity);
 
-            bool pass;
-            if (failThisRefresh >= laxityLimit)
+            // ★ 强制通关时原来就不摇随机数；这里保持同样的随机消耗顺序，避免加日志改变结果
+            bool forcedPass = failThisRefresh >= laxityLimit;
+            float roll = -1f;
+            bool pass = forcedPass;
+            if (!forcedPass)
             {
-                pass = true;
-            }
-            else
-            {
-                pass = UnityEngine.Random.value < p;
+                roll = UnityEngine.Random.value;
+                pass = roll < p;
             }
 
             if (!pass)
             {
+                float laxityBefore = ai.laxity;
                 ai.laxity += 0.5f;
                 failThisRefresh++;
+                Debug.Log($"[Fish] 机器人行动[{ai.ainame}] 不通关: A={ability:F3}, L={laxityBefore:F2}, " +
+                          $"P=A*(T/(V*S))+L={p:F4}, 随机={roll:F4} → 移动距离0, L={laxityBefore:F2}→{ai.laxity:F2}, " +
+                          $"本次不通关数={failThisRefresh}/{laxityLimit}");
                 continue;
             }
 
-            float move = ability * t * v * z * (ai.laxity + 1f) + UnityEngine.Random.Range(-2, 3);
+            float laxityBeforePass = ai.laxity;
+            float luck = UnityEngine.Random.Range(-2, 3);
+            // V 为"秒/词"，1/V 与旧"词/秒"数值等价：A×T÷V×Z×(L+1)
+            float move = ability * t / v * z * (ai.laxity + 1f) + luck;
             // ★ 需求：移动距离取整后，每次移动最小为 9（避免 A/T 较小时机器人几乎不动）
             int delta = Mathf.Max(9, Mathf.RoundToInt(move));
+            int oldProgress = ai.Puzzleprogress;
 
             ai.laxity = 0f;
             ai.SetProgress(ai.Puzzleprogress + delta, target);
+            // 时间线上限封顶：本段允许的进度上限，防止一次跳过多段提前冲线
+            if (ai.Puzzleprogress > cap) ai.SetProgress(cap, target);
             ai.ailevel++;
             if (ai.Puzzleprogress >= target && ai.finishOrder <= 0)
             {
                 ai.finishOrder = NextFinishOrder(save);
             }
+
+            // ★ [Fish] 行动距离规则逐项展开：A×T÷V×Z×(L+1) + 随机{-2..2} → 取整、最小 9
+            Debug.Log($"[Fish] 机器人行动[{ai.ainame}] {(forcedPass ? "强制通关" : "通关")}: " +
+                      $"A={ability:F3}×T={t:F2}÷V={v:F3}×Z={z:F3}×(L+1)={laxityBeforePass + 1f:F2} + 随机={luck}, " +
+                      $"P={p:F4}{(forcedPass ? "(强制)" : $"/随机{roll:F4}")}, 距离={move:F2}→取整/最小9={delta}, " +
+                      $"进度 {oldProgress}→{ai.Puzzleprogress}/{target}（时间线上限{cap}, 段{reachedSegments}/{TimelineSegmentCount}）, " +
+                      $"L={laxityBeforePass:F2}→0, 等级={ai.ailevel}, 到达序={(ai.finishOrder > 0 ? ai.finishOrder.ToString() : "未到达")}");
         }
     }
 
-    /// <summary>下一个到达终点的序号（1 开始）</summary>
+    /// <summary>
+    /// 计算当前比赛时刻已到达的时间线段数（0..10）：segmentDeadlines[k] 是第 k+1 段的累计到达时间点。
+    /// 无时间线数据或开局时间未知（raceElapsed&lt;0）→ 返回完整段数，即不限制（退化为原概率模型）。
+    /// </summary>
+    private int CountReachedSegments(FishAISaveData ai, float raceElapsed)
+    {
+        if (ai == null || ai.segmentDeadlines == null || ai.segmentDeadlines.Count < TimelineSegmentCount)
+            return TimelineSegmentCount;
+        if (raceElapsed < 0f) return TimelineSegmentCount;
+        int reached = 0;
+        for (int k = 0; k < ai.segmentDeadlines.Count; k++)
+        {
+            if (raceElapsed + 0.0001f >= ai.segmentDeadlines[k]) reached = k + 1;
+            else break;
+        }
+        return reached;
+    }
+
+    /// <summary>下一个到达终点的序号（1 开始）。玩家的到达序也算在内，避免玩家与 AI 撞号。</summary>
     private int NextFinishOrder(FishUserSaveData save)
     {
-        int max = 0;
-        if (save.aiSaveDatas != null)
+        int max = save != null && save.playerFinishOrder > 0 ? save.playerFinishOrder : 0;
+        if (save != null && save.aiSaveDatas != null)
         {
             foreach (var ai in save.aiSaveDatas)
             {
@@ -784,6 +1040,37 @@ public class FishInfoController : MonoBehaviour
             }
         }
         return max + 1;
+    }
+
+    /// <summary>本轮真正跑完目标词量的人数（玩家 + 机器人）。未到达者不计入 —— "到达"只看词量是否跑满。</summary>
+    public int CountReached(FishUserSaveData save)
+    {
+        if (save == null) return 0;
+        int target = GetRoundTargetWordCount(save.curround);
+        if (target <= 0) return 0;
+
+        int finished = save.Puzzleprogress >= target ? 1 : 0;
+        if (save.aiSaveDatas != null)
+        {
+            foreach (var ai in save.aiSaveDatas)
+            {
+                if (ai != null && ai.Puzzleprogress >= target) finished++;
+            }
+        }
+        return finished;
+    }
+
+    /// <summary>
+    /// 玩家到达终点时只做一件事：记到达序。
+    /// ★ 不再把机器人补推/硬拉到目标词量 —— 没跑完的机器人就停在中途，
+    ///   名次按词量排在后面没问题，但结算与飞箱会用 FishRankInfo.Reached 拦住晋级标识，
+    ///   而不是像原来那样"替它跑完"来凑够三名到达者。
+    /// </summary>
+    private void RecordPlayerArrival(FishUserSaveData save)
+    {
+        if (save == null) return;
+        if (save.playerFinishOrder <= 0)
+            save.playerFinishOrder = NextFinishOrder(save);
     }
 
     private static bool TryParseTime(string value, out DateTime result)
@@ -805,16 +1092,40 @@ public class FishInfoController : MonoBehaviour
         callback?.Invoke();
     }
 
-    /// <summary>旧规则残留接口（绝对时间线已废弃），保留以兼容调用方</summary>
+    /// <summary>
+    /// 机器人到终点总时间 T = a × 时间系数 × 10（2026-12-15 补充需求）。
+    /// a = 平均通关值（最近 9 关通关时长中位数，缺省 180s）；时间系数取该机器人配置（1/ability）。
+    /// </summary>
     public float GetAiTargetTime(int aiid)
     {
-        return 0f;
+        FishaiInfoItem item = _fishaiInfoItems?.FirstOrDefault(x => x.id == aiid);
+        float ability = item != null && item.ability > 0f ? item.ability : 0.5f;
+        float timeFactor = GetTimeFactorByAbility(ability, item);
+        float a = GetAverageClearTime();
+        float total = a * timeFactor * TimelineSegmentCount;
+        return Mathf.Max(TimelineSegmentCount * MinSegmentSeconds, total);
     }
 
-    /// <summary>旧规则残留接口（平均通关时长已废弃），保留以兼容调用方</summary>
+    /// <summary>平均通关值 a（最近 9 关通关时长中位数，缺省 180s）</summary>
     public float GetLevelUseAverageTime()
     {
-        return 0f;
+        return GetAverageClearTime();
+    }
+
+    /// <summary>
+    /// 为一只机器人定格本局的绝对时间线：到终点总时间 T、10 段时间点（每段≥40s）、段索引清零。
+    /// 在「加入 + 假匹配」生成机器人时调用一次，之后整局沿用。
+    /// </summary>
+    private void BuildRobotTimeline(FishAISaveData ai, float ability, FishaiInfoItem item)
+    {
+        float timeFactor = GetTimeFactorByAbility(ability, item);
+        float a = GetAverageClearTime();
+        float total = Mathf.Max(TimelineSegmentCount * MinSegmentSeconds, a * timeFactor * TimelineSegmentCount);
+        ai.targetFinishSeconds = total;
+        ai.segmentDeadlines = SplitTimeIntoSegments(total);
+        ai.segmentIndex = 0;
+        Debug.Log($"[Fish] 机器人[{ai.ainame}] 时间线: a={a:F1}s × 时间系数={timeFactor:F3} × 10 = T={total:F1}s, " +
+                  $"10段时间点=[{string.Join(", ", ai.segmentDeadlines.Select(x => x.ToString("F0")))}]");
     }
 
 
@@ -1052,6 +1363,23 @@ public class FishInfoController : MonoBehaviour
         return rank <= GetUpNumber(GameDataManager.Instance.FishUserSave.curround);
     }
 
+    /// <summary>
+    /// 结算是否属于「成功」侧（走 <see cref="MatchSuccess"/> 领奖、飞宝箱）：
+    ///   前 3 轮 → 名次在晋级人数内；
+    ///   第 4 轮 → 夺冠（名次 1）。KoiTurn 把第 4 轮 UpNumber 配成 0（＝无晋级）时也算成功，
+    ///   否则冠军会被判成「挑战失败」进 CompetitionFail。
+    /// 其余名次 → 挑战失败（CompetitionFail，发安慰莲花分）。
+    /// </summary>
+    public bool IsRoundSuccess(int rank)
+    {
+        if (rank <= 0) return false;
+        if (IsQualified(rank)) return true;
+
+        var save = GameDataManager.Instance != null ? GameDataManager.Instance.FishUserSave : null;
+        bool isFinalRound = save != null && save.curround >= RoundCount;
+        return isFinalRound && rank == 1;
+    }
+
     /// <summary>本轮是否有下一阶段（第 4 阶段之后活动结束）</summary>
     public bool HasNextRound()
     {
@@ -1080,12 +1408,21 @@ public class FishInfoController : MonoBehaviour
     }
 
     /// <summary>
-    /// 竞速文案里的数字强调样式：字号 70 + 主色 #DD4400。
-    /// 语言表里只写纯数字占位符（{0}/{1}），样式统一由程序补，改颜色/字号只改这一处。
+    /// 竞速文案里的数字强调样式：字号 70，两套主色分开：
+    ///   · 开始界面（CompetitionStart）→ #DD4400
+    ///   · 竞速活动页（DashCompetition）→ #FFDC74
+    /// 语言表里只写纯数字占位符（{0}/{1}），样式统一由程序补，改颜色/字号只改这里。
     /// </summary>
-    public const string MatchNumberStyle = "<size=70><color=#DD4400>{0}</color></size>";
+    public const string StartMatchNumberStyle = "<size=70><color=#DD4400>{0}</color></size>";
+    public const string MatchNumberStyle = "<size=70><color=#FFDC74>{0}</color></size>";
 
-    /// <summary>把数字包成竞速文案统一的强调样式（字号 70 + #DD4400）</summary>
+    /// <summary>开始界面数字强调样式（字号 70 + #DD4400）</summary>
+    public static string FormatStartMatchNumber(int value)
+    {
+        return string.Format(StartMatchNumberStyle, value);
+    }
+
+    /// <summary>竞速活动页数字强调样式（字号 70 + #FFDC74）</summary>
     public static string FormatMatchNumber(int value)
     {
         return string.Format(MatchNumberStyle, value);

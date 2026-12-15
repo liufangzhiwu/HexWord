@@ -131,6 +131,10 @@ public class AchievementManager : Singleton<AchievementManager>
 
     /// <summary>
     /// 解析 CSV 数据并填充成就字典
+    /// ★ 2026-12-14：兼容策划表的两种 ID 口径（见 <see cref="AchievementTableSchema"/>）——
+    ///   逐行 ID（1..N 唯一）与「组 ID + 三档」（同一 ID 出现 3 行，如类型 6/7 = 锦鲤竞速/跃门）。
+    ///   组 ID 口径必须换算成唯一行号，否则字典里只剩 7 个 key：
+    ///   存档/面板按 13..21 查配置全部取不到 → `UpdateAchieveItemData` 里 `achieveDataItem.needValue` 直接 NRE 崩通关流程。
     /// </summary>
     private void ParseAchievementData(string csvData)
     {
@@ -141,8 +145,10 @@ public class AchievementManager : Singleton<AchievementManager>
             return;
         }
 
-        // 从第 2 行开始（索引 2），跳过可能的标题行或空行
-        for (int i = 2; i < lines.Length; i++)
+        // 第一遍：只收合法行与原始 ID，先判定表口径，再决定行号怎么算
+        List<string[]> rows = new List<string[]>();
+        List<int> rawIds = new List<int>();
+        for (int i = 2; i < lines.Length; i++) // 跳过中文表头 + 英文字段名两行
         {
             string line = lines[i].Trim();
             if (string.IsNullOrEmpty(line))
@@ -154,16 +160,62 @@ public class AchievementManager : Singleton<AchievementManager>
                 Debug.LogWarning($"Skipping line {i + 1}: Not enough fields (found {fields.Length}).");
                 continue;
             }
-           
-            int id = int.Parse(fields[0].Trim());
-            string name = fields[1].Trim(); // 修正：原代码使用了 fields[0] 两次，现改为 fields[1]
+
+            int rawId;
+            if (!int.TryParse(fields[0].Trim(), out rawId))
+            {
+                Debug.LogError($"[Achieve] 第 {i + 1} 行成就类型ID 非法，已跳过：{fields[0]}");
+                continue;
+            }
+
+            rows.Add(fields);
+            rawIds.Add(rawId);
+        }
+
+        bool groupSchema = AchievementTableSchema.IsGroupIdSchema(rawIds);
+        Dictionary<int, int> tierCursor = new Dictionary<int, int>();
+
+        for (int r = 0; r < rows.Count; r++)
+        {
+            string[] fields = rows[r];
+            int rawId = rawIds[r];
+            int id = rawId;
+
+            if (groupSchema)
+            {
+                int tier;
+                tierCursor.TryGetValue(rawId, out tier);
+                tierCursor[rawId] = tier + 1;
+
+                if (tier >= AchievementTableSchema.TiersPerType)
+                {
+                    Debug.LogError($"[Achieve] 类型 {rawId} 超过 {AchievementTableSchema.TiersPerType} 档，已忽略：{fields[1]}");
+                    continue;
+                }
+
+                id = AchievementTableSchema.ResolveRowId(rawId, tier);
+            }
+
+            string name = fields[1].Trim();
             string tip = fields[2].Trim();
-            int needValue = int.Parse(fields[3].Trim());
             string icon = fields[4].Trim();
-          
+
+            int needValue;
+            if (!int.TryParse(fields[3].Trim(), out needValue))
+            {
+                Debug.LogError($"[Achieve] 行 {id}（{name}）三档条件数值非法，已跳过：{fields[3]}");
+                continue;
+            }
 
             AchieveType achieveType = (AchieveType)id;
-            AchieveDataItem item = new AchieveDataItem
+            if (achieveItemsByType.ContainsKey(achieveType))
+            {
+                // 换算后仍撞行号，说明组 ID 口径下某组多配了行（或逐行 ID 表里有重复），必须报错而不是静默覆盖
+                Debug.LogError($"[Achieve] 行号 {id} 重复（原始类型ID {rawId} / {name}），已忽略：请检查配置表 ID 列");
+                continue;
+            }
+
+            achieveItemsByType.Add(achieveType, new AchieveDataItem
             {
                 id = id,
                 achieveType = achieveType,
@@ -171,18 +223,10 @@ public class AchievementManager : Singleton<AchievementManager>
                 achieveTip = tip,
                 needValue = needValue,
                 achieveIcon = icon
-            };
-            // 添加到类型字典（若类型重复则覆盖并警告）
-
-            if (!achieveItemsByType.ContainsKey(achieveType))
-            {
-                achieveItemsByType.Add(achieveType,item);
-            }
-            
-            
+            });
         }
 
-        Debug.Log($"Loaded {achieveItemsByType.Count} achievement items.");
+        Debug.Log($"Loaded {achieveItemsByType.Count} achievement items.（ID 口径：{(groupSchema ? "组ID+三档" : "逐行ID")}）");
     }
     
       /// <summary>

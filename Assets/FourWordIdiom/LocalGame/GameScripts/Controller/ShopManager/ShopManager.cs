@@ -4959,7 +4959,7 @@ public partial class ShopManager : MonoBehaviour
             _discountConfig.priceRate = Mathf.Clamp(rateOverride, 0.01f, 1f);
         }
 
-         Debug.Log($"[Shop]ParseDiscountConfig: enable={_discountConfig.enable}, rate={_discountConfig.priceRate}, bulbDaily={_discountConfig.bulbDailyLimit}, rocketDaily={_discountConfig.rocketDailyLimit}, interval={_discountConfig.triggerInterval}");
+         Debug.Log($"[折扣]配置解析：开关={_discountConfig.enable}, 折后系数={_discountConfig.priceRate}, 灯泡日限={_discountConfig.bulbDailyLimit}, 火箭日限={_discountConfig.rocketDailyLimit}, 触发间隔={_discountConfig.triggerInterval}s, 解锁关={_discountConfig.unlockLevel}");
     }
 
     /// <summary>
@@ -4981,15 +4981,53 @@ public partial class ShopManager : MonoBehaviour
     /// </summary>
     public bool TryTriggerBulbDiscount(int levelId, int wrongAnswerSeconds, int remainTargetWords, int bulbCount)
     {
-        if (!_discountConfig.enable) return false;
-        if (AuditConfig.IsAuditOpen) return false;
+        if (!_discountConfig.enable)
+        {
+            LogDiscountReject(true, "disabled", "折扣开关关闭（cypz_propDiscount 第 1 段 ≠ 1）", true);
+            return false;
+        }
+        if (AuditConfig.IsAuditOpen)
+        {
+            LogDiscountReject(true, "audit", "审核模式开启，屏蔽道具折扣", true);
+            return false;
+        }
         RefreshDailyCounters();
-        if (levelId < _discountConfig.unlockLevel) return false;
-        if (wrongAnswerSeconds < 6 || remainTargetWords < 1) return false;
-        if (bulbCount > 0) return false;
-        if (_bulbDiscountToday >= _discountConfig.bulbDailyLimit) return false;
-        if ((DateTime.Now - _lastBulbDiscountTime).TotalSeconds < _discountConfig.triggerInterval) return false;
-        if (IsRocketDiscountShowing) return false;
+        if (levelId < _discountConfig.unlockLevel)
+        {
+            LogDiscountReject(true, $"stage_{levelId}", $"关卡 {levelId} < 解锁关 {_discountConfig.unlockLevel}", true);
+            return false;
+        }
+        if (IsBulbDiscountShowing)
+        {
+            LogDiscountReject(true, "showing", "灯泡折扣已亮着，不重复触发", true);
+            return false;   // ★ 已亮着：不重复触发（否则停 6s 就再扣一次当日次数、重置间隔）
+        }
+        if (wrongAnswerSeconds < 6 || remainTargetWords < 1)
+        {
+            LogDiscountReject(true, "base", $"答错后 {wrongAnswerSeconds}s（需≥6s）或剩余目标词 {remainTargetWords}（需≥1）不满足", false);
+            return false;
+        }
+        if (bulbCount > 0)
+        {
+            LogDiscountReject(true, "owned", $"当前持有灯泡 {bulbCount} 个（需=0）", true);
+            return false;
+        }
+        if (_bulbDiscountToday >= _discountConfig.bulbDailyLimit)
+        {
+            LogDiscountReject(true, "daily", $"今日触发次数 {_bulbDiscountToday}/{_discountConfig.bulbDailyLimit} 已达上限", true);
+            return false;
+        }
+        double bulbSince = (DateTime.Now - _lastBulbDiscountTime).TotalSeconds;
+        if (bulbSince < _discountConfig.triggerInterval)
+        {
+            LogDiscountReject(true, "interval", $"距上次触发 {bulbSince:0}s，未满间隔 {_discountConfig.triggerInterval}s（还差 {_discountConfig.triggerInterval - bulbSince:0}s）", false);
+            return false;
+        }
+        if (IsRocketDiscountShowing)
+        {
+            LogDiscountReject(true, "rocket_showing", "火箭折扣已亮着（互斥，同一时间只允许一个折扣）", false);
+            return false;
+        }
 
         // ★ 20261214 修复：原来这里用 `_bulbDiscountConsumed` 直接 return false，
         //   而 consumed 只有跨天/重启才会清 —— 结果「当天用掉一次后就再也触发不了」，
@@ -5000,7 +5038,7 @@ public partial class ShopManager : MonoBehaviour
         _bulbDiscountConsumed = false;   // 新一次折扣，消费标记复位
         _rocketDiscountActive = false;   // 同一时间只允许一个道具折扣
         SaveDailyDiscountCounters();
-         Debug.Log($"[Shop]TryTriggerBulbDiscount: 触发成功, 关卡={levelId}, 今日次数={_bulbDiscountToday}/{_discountConfig.bulbDailyLimit}, 折后系数={_discountConfig.priceRate}");
+        LogDiscountAppear(true, $"关卡={levelId}, 答错后={wrongAnswerSeconds}s, 剩余目标词={remainTargetWords}, 今日次数={_bulbDiscountToday}/{_discountConfig.bulbDailyLimit}, 折后系数={_discountConfig.priceRate}");
         return true;
     }
 
@@ -5011,15 +5049,53 @@ public partial class ShopManager : MonoBehaviour
     /// </summary>
     public bool TryTriggerRocketDiscount(int levelId, int cursorSeconds, int blankCount, int rocketCount)
     {
-        if (!_discountConfig.enable) return false;
-        if (AuditConfig.IsAuditOpen) return false;
+        if (!_discountConfig.enable)
+        {
+            LogDiscountReject(false, "disabled", "折扣开关关闭（cypz_propDiscount 第 1 段 ≠ 1）", true);
+            return false;
+        }
+        if (AuditConfig.IsAuditOpen)
+        {
+            LogDiscountReject(false, "audit", "审核模式开启，屏蔽道具折扣", true);
+            return false;
+        }
         RefreshDailyCounters();
-        if (levelId < _discountConfig.unlockLevel) return false;
-        if (cursorSeconds < 3 || blankCount < 3) return false;
-        if (rocketCount > 0) return false;
-        if (_rocketDiscountToday >= _discountConfig.rocketDailyLimit) return false;
-        if ((DateTime.Now - _lastRocketDiscountTime).TotalSeconds < _discountConfig.triggerInterval) return false;
-        if (IsBulbDiscountShowing) return false;   // 互斥：灯泡折扣亮着时不出火箭（灯泡优先）
+        if (levelId < _discountConfig.unlockLevel)
+        {
+            LogDiscountReject(false, $"stage_{levelId}", $"关卡 {levelId} < 解锁关 {_discountConfig.unlockLevel}", true);
+            return false;
+        }
+        if (IsRocketDiscountShowing)
+        {
+            LogDiscountReject(false, "showing", "火箭折扣已亮着，不重复触发", true);
+            return false;  // ★ 已亮着：不重复触发（否则停 3s 就再扣一次当日次数、重置间隔）
+        }
+        if (cursorSeconds < 3 || blankCount < 3)
+        {
+            LogDiscountReject(false, "base", $"光标停留 {cursorSeconds}s（需≥3s）或待填空格 {blankCount}（需≥3）不满足", false);
+            return false;
+        }
+        if (rocketCount > 0)
+        {
+            LogDiscountReject(false, "owned", $"当前持有火箭 {rocketCount} 个（需=0）", true);
+            return false;
+        }
+        if (_rocketDiscountToday >= _discountConfig.rocketDailyLimit)
+        {
+            LogDiscountReject(false, "daily", $"今日触发次数 {_rocketDiscountToday}/{_discountConfig.rocketDailyLimit} 已达上限", true);
+            return false;
+        }
+        double rocketSince = (DateTime.Now - _lastRocketDiscountTime).TotalSeconds;
+        if (rocketSince < _discountConfig.triggerInterval)
+        {
+            LogDiscountReject(false, "interval", $"距上次触发 {rocketSince:0}s，未满间隔 {_discountConfig.triggerInterval}s（还差 {_discountConfig.triggerInterval - rocketSince:0}s）", false);
+            return false;
+        }
+        if (IsBulbDiscountShowing)
+        {
+            LogDiscountReject(false, "bulb_showing", "灯泡折扣亮着（互斥，同时满足时优先灯泡）", false);
+            return false;   // 互斥：灯泡折扣亮着时不出火箭（灯泡优先）
+        }
 
         _rocketDiscountToday++;
         _lastRocketDiscountTime = DateTime.Now;
@@ -5027,8 +5103,51 @@ public partial class ShopManager : MonoBehaviour
         _rocketDiscountConsumed = false; // 新一次折扣，消费标记复位
         _bulbDiscountActive = false;     // 同一时间只允许一个道具折扣
         SaveDailyDiscountCounters();
-         Debug.Log($"[Shop]TryTriggerRocketDiscount: 触发成功, 关卡={levelId}, 今日次数={_rocketDiscountToday}/{_discountConfig.rocketDailyLimit}, 折后系数={_discountConfig.priceRate}");
+        LogDiscountAppear(false, $"关卡={levelId}, 光标停留={cursorSeconds}s, 待填空格={blankCount}, 今日次数={_rocketDiscountToday}/{_discountConfig.rocketDailyLimit}, 折后系数={_discountConfig.priceRate}");
         return true;
+    }
+
+    // ======================= 道具折扣日志（tag=[折扣]） =======================
+    // 同一条原因 5 秒内不重复打印：判定由 Update 每 0.2s 驱动，不去重会刷屏。
+    private const float DiscountLogRepeatSeconds = 5f;
+    private string _discountLogLastKeyBulb = string.Empty;
+    private string _discountLogLastKeyRocket = string.Empty;
+    private float _discountLogLastTimeBulb = -999f;
+    private float _discountLogLastTimeRocket = -999f;
+
+    private void LogDiscountReject(bool isBulb, string reasonKey, string reason, bool levelOnce)
+    {
+        // levelOnce：整关状态类原因（开关/审核/关卡不足），状态不变就不重复刷
+        float now = Time.unscaledTime;
+        string lastKey = isBulb ? _discountLogLastKeyBulb : _discountLogLastKeyRocket;
+        float lastTime = isBulb ? _discountLogLastTimeBulb : _discountLogLastTimeRocket;
+        if (reasonKey == lastKey && (levelOnce || now - lastTime < DiscountLogRepeatSeconds)) return;
+        if (isBulb)
+        {
+            _discountLogLastKeyBulb = reasonKey;
+            _discountLogLastTimeBulb = now;
+        }
+        else
+        {
+            _discountLogLastKeyRocket = reasonKey;
+            _discountLogLastTimeRocket = now;
+        }
+        Debug.Log($"[折扣]{(isBulb ? "灯泡" : "火箭")}折扣未出现：{reason}");
+    }
+
+    private void LogDiscountAppear(bool isBulb, string detail)
+    {
+        if (isBulb)
+        {
+            _discountLogLastKeyBulb = string.Empty;
+            _discountLogLastTimeBulb = -999f;
+        }
+        else
+        {
+            _discountLogLastKeyRocket = string.Empty;
+            _discountLogLastTimeRocket = -999f;
+        }
+        Debug.Log($"[折扣]{(isBulb ? "灯泡" : "火箭")}折扣出现：{detail}");
     }
 
     /// <summary>灯泡折扣是否正亮着（局内按钮角标用）。</summary>
@@ -5039,6 +5158,21 @@ public partial class ShopManager : MonoBehaviour
 
     /// <summary>当前折扣力度（0.01~1 的系数，UI 可换算成「X 折」文案）。</summary>
     public float ToolDiscountRate => _discountConfig.priceRate;
+
+    /// <summary>道具弹窗用：说明该道具当前为何没有折扣生效（无折扣时输出 [折扣] 日志用）。</summary>
+    public string GetToolDiscountInactiveReason(LimitRewordType type)
+    {
+        if (!_discountConfig.enable) return "折扣开关关闭（cypz_propDiscount 第 1 段 ≠ 1）";
+        if (AuditConfig.IsAuditOpen) return "审核模式开启，屏蔽道具折扣";
+        if (type != LimitRewordType.Tipstool && type != LimitRewordType.AutoComplete)
+            return "该道具不参与折扣（仅灯泡/火箭）";
+
+        bool active = type == LimitRewordType.Tipstool ? _bulbDiscountActive : _rocketDiscountActive;
+        bool consumed = type == LimitRewordType.Tipstool ? _bulbDiscountConsumed : _rocketDiscountConsumed;
+        if (consumed) return "折扣已使用过（角标已消失，价格恢复原价）";
+        if (!active) return "当前没有已触发的折扣（未触发 / 换关已清理 / 跨天重置）";
+        return "未知原因";
+    }
 
     /// <summary>
     /// 该道具当前是否处于折扣生效态（道具弹窗打开时调用）。
@@ -5077,7 +5211,8 @@ public partial class ShopManager : MonoBehaviour
     {
         if (isBulb) { _bulbDiscountConsumed = true; _bulbDiscountActive = false; }
         else { _rocketDiscountConsumed = true; _rocketDiscountActive = false; }
-         Debug.Log($"[Shop]OnDiscountUsed: isBulb={isBulb}, 角标熄灭、价格恢复原价");
+        ResetDiscountLogState();
+        Debug.Log($"[折扣]{(isBulb ? "灯泡" : "火箭")}折扣已使用（isBulb={isBulb}）：角标消失，价格恢复原价");
     }
 
     /// <summary>
@@ -5087,7 +5222,10 @@ public partial class ShopManager : MonoBehaviour
     public void OnLevelSessionEnd()
     {
         if (_bulbDiscountActive || _rocketDiscountActive)
-             Debug.Log($"[Shop]OnLevelSessionEnd: 清理未消费折扣 bulb={_bulbDiscountActive} rocket={_rocketDiscountActive}");
+        {
+            Debug.Log($"[折扣]换关清理未消费折扣：灯泡亮着={_bulbDiscountActive}, 火箭亮着={_rocketDiscountActive}");
+            ResetDiscountLogState();
+        }
         _bulbDiscountActive = false;
         _rocketDiscountActive = false;
     }
@@ -5097,13 +5235,25 @@ public partial class ShopManager : MonoBehaviour
     {
         if (isBulb) { _bulbDiscountActive = true; _rocketDiscountActive = false; }
         else { _rocketDiscountActive = true; _bulbDiscountActive = false; }
-         Debug.Log($"[Shop]DebugForceDiscount: 强制点亮 isBulb={isBulb}, 折后系数={_discountConfig.priceRate}");
+        ResetDiscountLogState();
+        LogDiscountAppear(isBulb, $"调试强制点亮，折后系数={_discountConfig.priceRate}");
+    }
+
+    private void ResetDiscountLogState()
+    {
+        _discountLogLastKeyBulb = string.Empty;
+        _discountLogLastKeyRocket = string.Empty;
+        _discountLogLastTimeBulb = -999f;
+        _discountLogLastTimeRocket = -999f;
     }
 
     // 每日次数持久化：改用 PlayerPrefs，保证「当天杀进程重进」次数不被重置
     private const string PrefDiscountDate = "propDiscountDate";
     private const string PrefDiscountBulb = "propDiscountBulb";
     private const string PrefDiscountRocket = "propDiscountRocket";
+    /// <summary>上次触发时间（DateTime.Ticks）：落盘后杀进程重进仍受「触发间隔」约束。</summary>
+    private const string PrefLastBulbTicks = "propDiscountLastBulbTicks";
+    private const string PrefLastRocketTicks = "propDiscountLastRocketTicks";
 
     /// <summary>
     /// 刷新当日次数：跨天（含首次启动）清次数 + 折扣态 + 消费标记；
@@ -5121,6 +5271,13 @@ public partial class ShopManager : MonoBehaviour
             _discountDate = today;
             _bulbDiscountToday = PlayerPrefs.GetInt(PrefDiscountBulb, _bulbDiscountToday);
             _rocketDiscountToday = PlayerPrefs.GetInt(PrefDiscountRocket, _rocketDiscountToday);
+
+            // ★ 触发间隔也要续上：原来只存内存，重启后 _lastXxxDiscountTime = default
+            //   → (Now - default) 巨大 → 间隔判定永真，300 秒间隔被重启绕过。
+            if (long.TryParse(PlayerPrefs.GetString(PrefLastBulbTicks, string.Empty), out long bulbTicks) && bulbTicks > 0)
+                _lastBulbDiscountTime = new DateTime(bulbTicks);
+            if (long.TryParse(PlayerPrefs.GetString(PrefLastRocketTicks, string.Empty), out long rocketTicks) && rocketTicks > 0)
+                _lastRocketDiscountTime = new DateTime(rocketTicks);
             return;
         }
 
@@ -5134,7 +5291,8 @@ public partial class ShopManager : MonoBehaviour
         _lastBulbDiscountTime = default;
         _lastRocketDiscountTime = default;
         SaveDailyDiscountCounters();
-         Debug.Log($"[Shop]RefreshDailyCounters: 跨天重置, 日期={today}");
+        ResetDiscountLogState();
+        Debug.Log($"[折扣]跨天重置：日期={today}，灯泡/火箭次数与触发间隔清零，折扣角标状态复位");
     }
 
     private void SaveDailyDiscountCounters()
@@ -5142,6 +5300,8 @@ public partial class ShopManager : MonoBehaviour
         PlayerPrefs.SetString(PrefDiscountDate, _discountDate);
         PlayerPrefs.SetInt(PrefDiscountBulb, _bulbDiscountToday);
         PlayerPrefs.SetInt(PrefDiscountRocket, _rocketDiscountToday);
+        PlayerPrefs.SetString(PrefLastBulbTicks, _lastBulbDiscountTime.Ticks.ToString());
+        PlayerPrefs.SetString(PrefLastRocketTicks, _lastRocketDiscountTime.Ticks.ToString());
         PlayerPrefs.Save();
     }
 

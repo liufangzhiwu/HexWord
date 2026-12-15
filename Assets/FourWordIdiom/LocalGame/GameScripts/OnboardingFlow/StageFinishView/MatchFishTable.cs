@@ -17,8 +17,12 @@ public class MatchFishTable : MonoBehaviour
     [SerializeField] private GameObject claimObj;
     [SerializeField] private Text claimText;
 
-    /// <summary>感叹号角标底图：美术补 fishexclam 后改这里即可（当前用灰底兜底）</summary>
-    private const string FishExclamSprite = "fishbtngrey";
+    /// <summary>
+    /// 感叹号角标贴图（UI_Universal 图集）：gan.png 本身就是带样式的感叹号，直接整张显示。
+    /// 缺图时退回灰底 + "!" 文本。
+    /// </summary>
+    private const string FishExclamSprite = "gan";
+    private const string FishExclamFallbackSprite = "fishbtngrey";
     private int rankCountDefaultFontSize = -1;
     private bool rankCountDefaultBestFit = true;
     
@@ -130,12 +134,21 @@ public class MatchFishTable : MonoBehaviour
     }
 
     /// <summary>
-    /// 记录本次通关的答词速度采样（词/秒）。关卡号到「解锁前 9 关」后才开始攒样本，
+    /// 记录本次通关的答词速度采样（秒/词 = 通关时长÷词量）。关卡号到「解锁前 9 关」后才开始攒样本，
     /// 与活动是否解锁无关——提前攒好，解锁时 V' 直接可用。
+    /// ★ 2026-12-15 补充：仅「全新开局 + 未跳关」的完整通关计入；视频跳关、带进度续玩
+    ///   这关的速度无效，不写入采样（否则时长被压短/只覆盖后半段，V 虚高带崩 AI）。
     /// </summary>
     private void TryRecordPassSpeed()
     {
-        if (FishInfoController.Instance == null || !FishInfoController.Instance.InSpeedSampleWindow()) return;
+        if (FishInfoController.Instance == null) return;
+
+        // ★ 本关速度无效（跳关 / 带进度续玩）→ 不采样（速度与通关时长都不记）
+        if (!FishInfoController.Instance.CanRecordSpeedForJustFinishedLevel())
+        {
+            Debug.Log("[竞速采样] 本关非完整通关（跳关或带进度续玩），速度不计入");
+            return;
+        }
 
         // 去重键带上玩法，避免不同玩法同关卡号互相顶掉
         int stageId = GetSettleStageId();
@@ -143,10 +156,20 @@ public class MatchFishTable : MonoBehaviour
         int sampleKey = stageId * 10 + mode;
         if (stageId > 0 && sampleKey == _lastSpeedSampleKey) return;
 
-        int passedWords = GetPassedWords();
-        if (passedWords <= 0) return;
+        // 本次完整通关耗时（本关定格时长）；速度与通关时长共用同一个秒数，保证 V 与 a 口径同源
+        int seconds = FishInfoController.Instance.GetJustFinishedLevelSeconds();
+        if (seconds <= 0) return;
 
-        FishInfoController.Instance.RecordLevelSpeed(passedWords, FishInfoController.Instance.GetJustFinishedLevelSeconds());
+        // ★ 需求1：记录最近 9 关通关时长（取中位数得 a）——不受速度采样窗口限制，完整通关即记录
+        FishInfoController.Instance.RecordClearTime(seconds);
+
+        // 答词速度 V 采样仍需在「解锁前 9 关」窗口内才攒
+        if (FishInfoController.Instance.InSpeedSampleWindow())
+        {
+            int passedWords = GetPassedWords();
+            if (passedWords > 0)
+                FishInfoController.Instance.RecordLevelSpeed(passedWords, seconds);
+        }
         _lastSpeedSampleKey = sampleKey;
     }
 
@@ -377,13 +400,30 @@ public class MatchFishTable : MonoBehaviour
     }
 
     /// <summary>
-    /// 感叹号角标（可进结算）。底图暂用灰底，美术补 fishexclam 后替换资源名即可。
+    /// 感叹号角标（可进结算）。gan 图自带感叹号样式 → 只换 sprite、清空文本，
+    /// 不再用 "!" 文本拼（文本会叠在图上）。图集缺图时回退灰底 + 文本。
     /// </summary>
     private void ShowExclamBadge()
     {
-        if (rankimage == null || rankcount == null) return;
+        if (rankimage == null) return;
 
-        rankimage.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas(FishExclamSprite);
+        Sprite exclam = AdvancedBundleLoader.SharedInstance.TryGetSpriteFromAtlas(FishExclamSprite);
+        if (exclam != null)
+        {
+            rankimage.sprite = exclam;
+            rankimage.gameObject.SetActive(true);
+            if (rankcount != null)
+            {
+                rankcount.text = "";
+                RestoreRankCountFontSize();
+            }
+            return;
+        }
+
+        Debug.LogWarning("[MatchFishTable] UI_Universal 缺少感叹号图 " + FishExclamSprite + "，回退到灰底+文本");
+        if (rankcount == null) return;
+
+        rankimage.sprite = AdvancedBundleLoader.SharedInstance.GetSpriteFromAtlas(FishExclamFallbackSprite);
         rankimage.gameObject.SetActive(true);
 
         if (rankCountDefaultFontSize < 0)

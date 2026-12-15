@@ -166,16 +166,16 @@ public class DashCompetition : UIWindow
     IEnumerator ShowFishAnim(float time)
     {
         yield return new WaitForSeconds(0.12f);
+
+        // ★ 所有鱼一起出现 / 一起缩放（原来 foreach 里每条鱼 yield 0.12s，4 条鱼要 0.48s 才依次亮完，
+        //   进活动页时观感就是"一条一条来"，太慢）。这里去掉逐条等待，同帧全部启用 + 同帧一起放大。
         userfishItem.GetComponent<Animator>().enabled = true;
-        yield return new WaitForSeconds(0.12f);
-        
         foreach (FishItem fishItem in fishItems)
         {
             fishItem.GetComponent<Animator>().enabled = true;
             fishItem.wordbg.transform.localScale = Vector3.zero;
-            yield return new WaitForSeconds(0.12f);
         }
-        
+
         userfishItem.wordbg.transform.DOScale(Vector3.one, 0.2f);
         foreach (FishItem fishItem in fishItems)
         {
@@ -297,7 +297,17 @@ public class DashCompetition : UIWindow
     {
         List<FishRankInfo> rankInfos = new List<FishRankInfo>();
         rankInfos= FishInfoController.Instance.RoundResultFishRank();
-        yield return new WaitForSeconds(0.5f);
+
+        // ★ 成功面板提前：只要本轮已结束且走成功侧，就先把 MatchSuccess 弹出来，
+        //   再播后面的「鱼到位 → 宝箱飞出」。原来等所有箱子飞完再等 1.2s 才弹，
+        //   导致竞速界面宝箱已经出现、成功面板还没显示。
+        //   RoundResultFishRank() 已写好 save.rank，MatchSuccess.OnEnable 取的是同一份数据，提前弹不会读错。
+        bool showSuccessEarly = GameDataManager.Instance.FishUserSave.isRoundOver
+                                && FishInfoController.Instance.IsRoundSuccess(GameDataManager.Instance.FishUserSave.rank);
+        if (showSuccessEarly)
+            SystemManager.Instance.ShowPanel(PanelType.MatchSuccess);
+
+        yield return new WaitForSeconds(0.1f);
         if (rankInfos.Count>0)
         {
             for (int i = 0; i < rankInfos.Count; i++)
@@ -331,18 +341,19 @@ public class DashCompetition : UIWindow
             
             if (GameDataManager.Instance.FishUserSave.isRoundOver)
             {
-                // ★ 新配置：所有排名皆有奖励 → 1~5 名统一走结算面板领奖。
-                //   原来只有 1~3 名进 MatchSuccess，4/5 名进 CompetitionFail（无奖励可领）。
-                if (GameDataManager.Instance.FishUserSave.rank > 0)
+                // ★ 结算页分流按「是否晋级」，不再按「有没有名次」：
+                //   晋级（名次 ≤ KoiTurn.UpNumber）→ MatchSuccess 领奖；
+                //   未晋级（第 1 轮 4/5 名、第 2 轮 3~5 名、第 3/4 轮 2~5 名）→ CompetitionFail（发安慰莲花分）。
+                //   原来写的是 rank > 0 就进 MatchSuccess（旧口径「所有名次都有奖励」），
+                //   于是第 5 名也会弹出结算领奖页，而不是挑战失败页。
+                if (!showSuccessEarly)
                 {
-                    yield return new WaitForSeconds(GameDataManager.Instance.FishUserSave.rank <= 3 ? 1.2f : 0.8f);
-                    SystemManager.Instance.ShowPanel(PanelType.MatchSuccess);
-                }
-                else
-                {
+                    // 未晋级：挑战失败页仍按原来的收尾节奏弹（飞箱循环结束后 0.5s）
                     yield return new WaitForSeconds(0.5f);
                     SystemManager.Instance.ShowPanel(PanelType.CompetitionFail);
                 }
+                // 成功侧面板已在方法开头弹出，这里不再重复 ShowPanel：
+                // 重复调用会再次触发 MatchSuccess.OnEnable（又播一次宝箱 Spine / 埋点 / 成就）。
                 onComplete?.Invoke();
             }
         }
@@ -393,7 +404,7 @@ public class DashCompetition : UIWindow
         AppGameSettings.FishTargetWordCount = targetWordCount;
 
         // 活动页顶部说明：MatchLanguage 的 CarpMatchDes =「答对 {0} 个词赢得奖励，前 {1} 名晋级！」
-        // ★ 数字与开始界面一致：由 FormatMatchNumber 补 <size=70><color=#DD4400> 强调样式，语言表只放纯数字。
+        // ★ 活动页数字用 <size=70><color=#FFDC74>（开始界面是 #DD4400，两套分开），由 FormatMatchNumber 补样式，语言表只放纯数字。
         int upNumber = FishInfoController.Instance.GetUpNumber(round);
         tipsText.text = FishInfoController.FormatMatchText(
             FishInfoController.Instance.GetMatchText("CarpMatchDes"),

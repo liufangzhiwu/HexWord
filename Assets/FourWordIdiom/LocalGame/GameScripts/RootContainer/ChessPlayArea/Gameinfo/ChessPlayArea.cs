@@ -395,7 +395,7 @@ public partial class ChessPlayArea : UIWindow
         Transform hitsTip = GetHitsTipNode();
         if (hitsTip != null) hitsTip.gameObject.SetActive(false);
         HitsBtn.gameObject.SetActive(CurrStageData.StageId >= 2);
-        CompleteBtn.gameObject.SetActive(CurrStageData.StageId >= 9);
+        CompleteBtn.gameObject.SetActive(CurrStageData.StageId >= RocketButtonUnlockStageId);
         
         pauseBtn.gameObject.SetActive(ChessStageController.Instance.CurrentStage>1);
         if (emojiTip != null) emojiTip.SetActive(false);

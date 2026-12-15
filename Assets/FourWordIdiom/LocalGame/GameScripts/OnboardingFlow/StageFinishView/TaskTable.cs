@@ -24,6 +24,13 @@ public class TaskTable : MonoBehaviour
     {
         TaskBtn.AddClickAction(OnTaskClick);
     }
+
+    private void OnDisable()
+    {
+        // 面板关闭 / 动效被打断时复位：避免延迟标记残留，下次打开入口红点一直被憋住不亮
+        _delayClaimRedDot = false;
+        _taskAnimPlaying = false;
+    }
     
     private void OnTaskClick()
     {
@@ -45,6 +52,12 @@ public class TaskTable : MonoBehaviour
     /// ≥0 = 由结算页传入，用来对齐到「灯笼动效显示进度条」的那一刻。
     /// </summary>
     private float _pendingAlignDelay = -1f;
+
+    /// <summary>
+    /// 红点（可领取）延迟显示开关：结算页任务完成时会先播叶子飞入动效，
+    /// 动效播放期间憋住 TaskClaim，等整段动效播完再按真实状态刷新，避免「叶子还没落到入口，红点先亮」。
+    /// </summary>
+    private bool _delayClaimRedDot;
 
     /// <summary>叶子飞入动效是否仍在播放</summary>
     public bool IsTaskAnimPlaying
@@ -117,6 +130,12 @@ public class TaskTable : MonoBehaviour
                 InitTaskBtnUI(); 
                 return;
             }
+
+            // ★ 任务进度更新（UpdateTaskProgress）内部一完成就会同步发 OnDailyTaskBtnUI → InitTaskBtnUI，
+            //   若不憋住，红点会在叶子飞入动效起播前（甚至显示延迟期间）就亮。先统一延后，
+            //   等 ShowTaskWordAnim 整段播完再放开并刷新；没有动效可播时在下面立刻按真实状态刷新。
+            _delayClaimRedDot = true;
+            InitTaskBtnUI(); // 立刻先把旧的红点收掉，避免在动效起播前/延迟期间露出
             if (GameDataManager.Instance.UserData.levelMode == 1)
             {
                 DailyTaskManager.Instance.UpdateTaskProgress(TaskEvent.NeedFindWord,StageHexController.Instance.LimitPuzzlecount);
@@ -134,6 +153,12 @@ public class TaskTable : MonoBehaviour
             
             if(DailyTaskManager.Instance.UpdatetaskItem.Count > 0)
                 StartCoroutine(ShowTaskWordAnim());
+            else
+            {
+                // 没有叶子动效要播：直接放开红点并按真实任务状态刷新
+                _delayClaimRedDot = false;
+                InitTaskBtnUI();
+            }
     }
     
     /// <summary>
@@ -178,7 +203,13 @@ public class TaskTable : MonoBehaviour
                 taskyezi.transform.DOScale(new Vector3(1.2f,1.15f,1.15f), 0.3f).OnComplete(() =>
                 {
                     taskEffect.gameObject.SetActive(false);
-                    taskyezi.transform.DOScale(Vector3.one, 0.2f).OnComplete(() => _taskAnimPlaying = false);
+                    taskyezi.transform.DOScale(Vector3.one, 0.2f).OnComplete(() =>
+                    {
+                        _taskAnimPlaying = false;
+                        // ★ 整段叶子动效播完，才放开红点并刷新入口（红点与动效收尾同步亮起）
+                        _delayClaimRedDot = false;
+                        InitTaskBtnUI();
+                    });
                 });
             });
         });
@@ -250,7 +281,8 @@ public class TaskTable : MonoBehaviour
         
         if (!DailyTaskManager.Instance.IsAllComplete())
         {
-            if (!DailyTaskManager.Instance.IsClaim())
+            // ★ 叶子动效播放期间延迟亮红点：动效播完（ShowTaskWordAnim 末尾）会放开并重新刷新
+            if (!DailyTaskManager.Instance.IsClaim() || _delayClaimRedDot)
             {
                 if (TaskClaim.activeSelf)
                 {

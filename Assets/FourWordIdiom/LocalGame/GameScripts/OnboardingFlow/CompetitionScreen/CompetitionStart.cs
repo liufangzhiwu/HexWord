@@ -104,11 +104,11 @@ public class CompetitionStart : UIWindow
 
         // 正文：CarpMatchStartDes 在表里是一整句「率先答对 {0} 个词赢得惊喜奖励！前 {1} 名晋级下一轮！」，
         // 界面上拆成 targettips（词量行）+ nexttips（晋级行）两个文本节点。
-        // ★ 数字由 FormatMatchNumber 补样式（<size=70><color=#DD4400>），语言表里只放纯数字。
+        // ★ 开始界面数字用 #DD4400（字号 70），竞速活动页用 #FFDC74，两套分开；语言表里只放纯数字。
         string full = FishInfoController.FormatMatchText(
             fish.GetMatchText("CarpMatchStartDes"),
-            FishInfoController.FormatMatchNumber(targetWordCount),
-            FishInfoController.FormatMatchNumber(upNumber));
+            FishInfoController.FormatStartMatchNumber(targetWordCount),
+            FishInfoController.FormatStartMatchNumber(upNumber));
         SplitStartDescription(full, out string wordLine, out string upLine);
         SetAutoFitText(targettips, wordLine);
         SetAutoFitText(nexttips, upLine);

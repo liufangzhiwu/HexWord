@@ -181,6 +181,18 @@ public class ZenRankStartScreen : UIWindow, IBackGestureClosePanel
             radarCircle.DOKill();
             radarCircle.sizeDelta = _originalCircleSize; // 恢复到原始大小
         }
+
+        // ★ 进度条必须归零：面板是复用的（HidePanel 不销毁），上一次匹配结束时 Slider 停在 1（100%）。
+        //   第二次打开时若不重置，进度条先满格显示一瞬，再被 DOValue 从 1 拉回到 1/total，
+        //   观感就是「进度从 100 回撤到 0」。
+        //   DOKill 一定要先做：残留的 DOValue 会把值又推回 1。
+        if (progressBar != null)
+        {
+            progressBar.DOKill();
+            progressBar.value = 0f;
+        }
+        if (stage2ProgressText != null)
+            stage2ProgressText.text = string.Empty;
     }
     /// <summary>
     /// 外部调用：设置关闭此界面时需要返回的面板
@@ -318,7 +330,7 @@ public class ZenRankStartScreen : UIWindow, IBackGestureClosePanel
             : rotateDuration * 1.5f;
 
         int currentPlayerCount = 1; // 初始只有玩家自己
-        UpdateProgressUI(currentPlayerCount, total);
+        UpdateProgressUI(currentPlayerCount, total, true); // 开局瞬间落值：避免从上次的 100% 往回补间
         ClearAllAvatars(); // 清理旧头像
         yield return new WaitForSeconds(fishMode ? 0.2f : 0.5f);
         
@@ -422,12 +434,22 @@ public class ZenRankStartScreen : UIWindow, IBackGestureClosePanel
     }
 
     // 更新进度条和文字（total 由调用方按模式传入：竞速 5 / 莲心榜 30）
-    private void UpdateProgressUI(int count, int total)
+    // instant=true 时直接落值（不做补间）：用于开局把进度条从「上次的满格」瞬间压到当前值，
+    // 否则 DOValue 会从 1 往回补间，看起来像进度回撤。
+    private void UpdateProgressUI(int count, int total, bool instant = false)
     {
         if (progressBar != null)
         {
             float progress = total > 0 ? (float)count / total : 0f;
-            progressBar.DOValue(progress,0.1f);
+            if (instant)
+            {
+                progressBar.DOKill();
+                progressBar.value = progress;
+            }
+            else
+            {
+                progressBar.DOValue(progress,0.1f);
+            }
         }
         if (stage2ProgressText != null)
         {

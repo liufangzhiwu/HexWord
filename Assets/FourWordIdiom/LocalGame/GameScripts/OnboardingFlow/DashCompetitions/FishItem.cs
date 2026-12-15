@@ -48,6 +48,11 @@ public class FishItem : MonoBehaviour
     private bool _shadowHidden;
     /// <summary>只接管缩放 tween，避免 DOKill 把同节点上的移动 tween（DOAnchorPosX）一起杀掉</summary>
     private Tweener _shadowScaleTween;
+
+    /// <summary>AI 鱼 nameText / level 的「索引 1 Outline」颜色：hsla(219,100%,22%,1) = #002770</summary>
+    private static readonly Color AiNameOutlineColor = new Color(0f, 39f / 255f, 112f / 255f, 1f);
+    /// <summary>玩家鱼 nameText / level 的「索引 1 Outline」颜色：hsla(152,90%,20%,1) = #056136</summary>
+    private static readonly Color PlayerNameOutlineColor = new Color(5f / 255f, 97f / 255f, 54f / 255f, 1f);
  
     private void InitSpine()
     {
@@ -119,7 +124,9 @@ public class FishItem : MonoBehaviour
             distanceX = totalWidth -targetRect.rect.width-fishRect.rect.width;
             // 计算水平距离（基于锚点坐标系）
             //distanceX = Mathf.Abs( targetRect.anchoredPosition.x-fishRect.anchoredPosition.x);
-            Debug.Log("水平距离：" + distanceX);
+            Debug.Log($"[Fish] {(curisai ? "机器人" : "玩家")}[{(curisai && fishaiSaveData != null ? fishaiSaveData.ainame : "自己")}] " +
+                      $"赛道距离初始化: 父容器宽={totalWidth:F1}, 终点标宽={targetRect.rect.width:F1}, 鱼宽={fishRect.rect.width:F1}, " +
+                      $"distanceX={distanceX:F2}, 起点startx={startx:F2}");
         }
     }
     
@@ -135,6 +142,11 @@ public class FishItem : MonoBehaviour
 
     public void InitUI()
     {
+        // ★ nameText / level 上「索引 1 的 Outline」按身份着色：AI 蓝 #002770、玩家绿 #056136。
+        //   prefab 里两个 Text 各挂了两个 Outline（索引 0 白底、索引 1 主色），且 AI/玩家共用同一 prefab，
+        //   所以必须运行时按 curisai 分别设，不能写死在 prefab 上。
+        ApplyNameLevelOutlineColor();
+
         if (curisai)
         {
             // 机器人进度由 FishInfoController 在刷新时机统一推进，这里只负责展示
@@ -214,6 +226,28 @@ public class FishItem : MonoBehaviour
             });
             
         });
+    }
+
+    /// <summary>
+    /// 给 nameText / userLevel 两个 Text 上「索引 1 的 Outline」着色（索引 0 是白色底描边，不动）。
+    /// 用 GetComponents&lt;Outline&gt;()[1] 而不是按名字找，是因为这两个 Text 各挂了两个 Outline，
+    /// prefab 上的顺序是白底（0）+ 主色（1），策划口径明确改索引 1。
+    /// </summary>
+    private void ApplyNameLevelOutlineColor()
+    {
+        Color color = curisai ? AiNameOutlineColor : PlayerNameOutlineColor;
+        SetSecondOutline(userName, color);
+        SetSecondOutline(userLevel, color);
+    }
+
+    private static void SetSecondOutline(Text text, Color color)
+    {
+        if (text == null) return;
+        Outline[] outlines = text.GetComponents<Outline>();
+        if (outlines.Length > 1)
+            outlines[1].effectColor = color;
+        else
+            Debug.LogWarning($"[Fish] {text.name} 的 Outline 数量不足 2（当前 {outlines.Length}），无法着色索引 1");
     }
 
     /// <summary>
@@ -357,10 +391,24 @@ public class FishItem : MonoBehaviour
         
         targetx=distanceX*point+startx;
 
+        Debug.Log($"[Fish] {(curisai ? "机器人行动" : "玩家行动")}[{(curisai && fishaiSaveData != null ? fishaiSaveData.ainame : "自己")}]: " +
+                  $"进度={(fishaiSaveData != null ? fishaiSaveData.Puzzleprogress : GameDataManager.Instance.FishUserSave.Puzzleprogress)}/{fishTargetWordCount}, " +
+                  $"point={point:F4}, distanceX={distanceX:F2}, startx={startx:F2}, 目标x={targetx:F2}, 当前x={fishRect.anchoredPosition.x:F2}");
+
+        // ★ 机器人只要游动（包括玩家到达后结算阶段 EnsureArriveFinish 触发的那次），
+        //   就把气泡里的词语数量同步为本次移动所用的进度。
+        //   原来只有 UpdateUI() 写 targetcount；结算动画直接走 FishMove 不经过 UpdateUI，
+        //   于是出现「AI 鱼动了，头顶词数还是旧值」。
+        if (curisai && fishaiSaveData != null && targetcount != null)
+        {
+            targetcount.text = fishaiSaveData.Puzzleprogress.ToString();
+            Debug.Log($"[Fish] 机器人行动[{fishaiSaveData.ainame}] 词语数量同步: {targetcount.text}/{fishTargetWordCount}");
+        }
+
         if (point > 0&&isneedmove)
         {
             if(Mathf.Approximately(fishRect.anchoredPosition.x, targetx)) {
-                Debug.LogWarning("目标位置相同");
+                Debug.LogWarning("[Fish] 目标位置相同，跳过本次行动");
                 waittime = 0;
                 return ;
             }            
@@ -374,6 +422,8 @@ public class FishItem : MonoBehaviour
             float currentX = fishRect.anchoredPosition.x;
             float distance = Mathf.Abs(targetx - currentX);
             float moveDuration = GetMoveDuration(distance);
+            Debug.Log($"[Fish] {(curisai ? "机器人行动" : "玩家行动")}[{(curisai && fishaiSaveData != null ? fishaiSaveData.ainame : "自己")}] " +
+                      $"游动: {currentX:F2}→{targetx:F2}, 距离={distance:F2}, 时长={moveDuration:F3}s (动画 run→idle)");
 
             // 开始移动（先杀掉同节点旧 tween，避免连续调用时双 tween 叠加抖动）
             fishRect.DOKill();
@@ -393,6 +443,8 @@ public class FishItem : MonoBehaviour
             // 开始移动（同样按匀速，替代原来的 0.1s 瞬移贴位，避免"刷新即跳一大格"）
             float distance2 = Mathf.Abs(targetx - fishRect.anchoredPosition.x);
             float moveDuration2 = GetMoveDuration(distance2);
+            Debug.Log($"[Fish] {(curisai ? "机器人行动" : "玩家行动")}[{(curisai && fishaiSaveData != null ? fishaiSaveData.ainame : "自己")}] " +
+                      $"贴位: {fishRect.anchoredPosition.x:F2}→{targetx:F2}, 距离={distance2:F2}, 时长={moveDuration2:F3}s, 外层等待={Mathf.Min(moveDuration2, 0.5f):F3}s");
             fishRect.DOKill();
             fishRect.DOAnchorPosX(targetx, moveDuration2).OnComplete(() =>
             {
@@ -405,14 +457,17 @@ public class FishItem : MonoBehaviour
     }
 
     /// <summary>
-    /// 匀速移动时长：以"游完整个赛道需要 FullTrackSeconds 秒"的恒定速度换算，
-    /// 短距离最快 0.2s，整段赛道最多 FullTrackSeconds 秒。
+    /// 统一移动时长：所有鱼同一时刻开始、同一时刻到位。
+    /// ★ 原来按距离换算（0.2~1.5s），进度高的鱼游得久、低的很快停，进活动页看进度变化时
+    ///   就是"一条一条先后到位"，太慢。现在改成固定短时长，四条鱼同步游、同步停。
+    ///   distance 仍记录日志便于排查进度，但不再决定时长。
     /// </summary>
+    private const float FishMoveSeconds = 0.4f;
     private float GetMoveDuration(float distance)
     {
-        const float FullTrackSeconds = 1.5f;
-        float trackLen = Mathf.Max(1f, distanceX);
-        return Mathf.Clamp(FullTrackSeconds * distance / trackLen, 0.2f, FullTrackSeconds);
+        Debug.Log($"[Fish] 行动距离规则: 距离={distance:F2}, 赛道长={Mathf.Max(1f, distanceX):F2}, " +
+                  $"统一时长={FishMoveSeconds:F3}s（所有鱼同步到位）");
+        return FishMoveSeconds;
     }
     
     // private float CalculateMoveDuration(float from, float to) {
@@ -431,14 +486,30 @@ public class FishItem : MonoBehaviour
         return waittime;
     }
 
+    /// <summary>本条（玩家或机器人）是否真正跑完本轮目标词量</summary>
+    private bool HasReachedTarget()
+    {
+        var save = GameDataManager.Instance.FishUserSave;
+        int target = FishInfoController.Instance.GetRoundTargetWordCount(save.curround);
+        if (target <= 0) return false;
+        int progress = curisai
+            ? (fishaiSaveData != null ? fishaiSaveData.Puzzleprogress : 0)
+            : save.Puzzleprogress;
+        return progress >= target;
+    }
+
     public void FlyBoxToTarget(int rank)
     {
-        // ★ 是否显示/飞箱：前 3 轮只有晋级名次显示 levelup，最后一轮所有名次显示宝箱；
-        //   未晋级的名次（如第 4 名）不显示 box、不播飞箱动画。
+        // ★ 是否显示/飞箱：只有「真正跑完目标词量 + 结算走成功侧（晋级 / 决赛夺冠）」才飞箱。
+        //   ★ 未跑完的人（玩家一到终点比赛就结束，AI 常常停在中途）即使词量排在 2/3 名，
+        //     也不算晋级：不显示 levelup、不飞箱。名次照旧显示，但晋级标识只给到达者。
+        //   ★ 未晋级名次（第 1 轮 4/5 名、第 2 轮 3~5 名、第 3/4 轮 2~5 名）会进 CompetitionFail，
+        //     那里只发安慰莲花分，所以这里不飞箱 —— 否则"飞了宝箱却进失败页"。
         int round = GameDataManager.Instance.FishUserSave.curround;
         bool isFinalRound = round >= FishInfoController.RoundCount;
-        bool isQualified = FishInfoController.Instance.IsQualified(rank);
-        bool showBox = isFinalRound || isQualified;
+        bool reached = HasReachedTarget();
+        bool isQualified = reached && FishInfoController.Instance.IsRoundSuccess(rank);
+        bool showBox = isQualified;
 
         if (showBox)
         {

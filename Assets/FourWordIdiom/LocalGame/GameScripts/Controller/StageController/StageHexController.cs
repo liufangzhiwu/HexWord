@@ -78,6 +78,13 @@ public class StageHexController
     public bool IsGMEnterStage { get; set; }    // 是否通过GM工具进入关卡
     public bool IsFirstEnterStage { get; set; } // 是否首次进入当前关卡
 
+    /// <summary>
+    /// 竞速答词速度采样专用：本关是否为「全新开局」（非带进度续玩）。
+    /// 只有全新开局且完整通关的一局才计入 V'；带进度续玩的一局时长不完整，不计入。
+    /// ★ 在进关瞬间定格（curIsEnter=false 表示新开一局），结算时 Read。2026-12-15 补充需求。
+    /// </summary>
+    public bool IsFreshBoardForFishSpeed { get; private set; } = true;
+
     // 引用组件（通过方法注入）
     public PuzzleTile UpPuzzleGrid { get; set; }    // 字块矩阵中最上方字块
     private int _limitPuzzleCount = 0;            // 限时活动连词计数
@@ -184,6 +191,10 @@ public class StageHexController
         AnalyticMgr.SetCommonProperties();
         FinishedStageSeconds = -1f; // 新的一次进关，清掉上一局定格的通关时长
         _stageCompletedReported = false;
+
+        // ★ 竞速速度采样（2026-12-15）：进关瞬间定格「是否全新开局」，
+        //   curIsEnter=false=全新开局、true=带进度续局；结算时据此拦截不完整时长。
+        IsFreshBoardForFishSpeed = !GameDataManager.Instance.UserData.curIsEnter;
 
         // 首次进入关卡的特殊处理
         if (!GameDataManager.Instance.UserData.curIsEnter)

@@ -16,25 +16,34 @@ using UnityEngine;
 /// 同源，所以「提示条里看到的」和「结算真正到账的」是同一份配置。这里只展示，不发奖。
 ///
 /// 格子数与底图宽度联动（策划口径）：
-/// - 3 项奖励：底图 314 宽，「品」字排布 —— 第 1 格（莲花）在上排，第 2 格（道具）左下，第 3 格（金币）右下；
-/// - 2 项奖励：底图 212 宽，第 1 格莲花、第 2 格金币 / 道具；
+/// - 3 项奖励：底图 314 宽，第 1 格（莲花）在上排，第 2 格（道具）左下（x=78.5），第 3 格（金币）右下；
+/// - 2 项奖励：底图 212 宽，第 1 格莲花在上、第 2 格金币 / 道具在下（x=105）；
 /// - 1 项奖励：底图 212 宽，单格。
-/// 代码只按项数改底图宽度、按顺序填内容、隐藏多余格；
-/// **格子的尺寸、锚点、坐标全部由 prefab（美术）决定，代码不碰。**
+/// 代码按项数改底图宽度、按顺序填内容、隐藏多余格，并切换第 2 格的横向位置（105 / 78.5）；
+/// **格子的尺寸、锚点、其余坐标由 prefab（美术）决定，代码不碰。**
 /// </summary>
 public class BoxAwardTip : MonoBehaviour
 {
     /// <summary>第 1 名宝箱（OneBox）上方的纵向偏移（设计分辨率像素）</summary>
-    private const float FirstBoxOffsetY = 212f;
+    private const float FirstBoxOffsetY = 121f;
 
     /// <summary>第 2/3 名宝箱（twoBox / threeBox）上方的纵向偏移</summary>
-    private const float OtherBoxOffsetY = 195f;
+    private const float OtherBoxOffsetY = 105f;
 
     /// <summary>3 项奖励时的底图宽度（= 美术原图 314）</summary>
     private const float TipWidthThree = 314f;
 
     /// <summary>2 项 / 1 项奖励时的底图宽度（策划给 212）</summary>
     private const float TipWidthTwo = 212f;
+
+    /// <summary>
+    /// 第 2 格横向位置（距底图**左边缘**的距离，策划值）：
+    /// 2 项时 105，3 项时 78.5（跟第 3 格并排，与底图 314 的四等分对齐）。
+    /// ★ 用"距左边缘"而不是 anchoredPosition 原始值：三格锚点不统一（有贴左、有居中），
+    ///   换算一次后无论是哪种锚点，格子中心都落在同一处。
+    /// </summary>
+    private const float SecondSlotXTwo = 105f;
+    private const float SecondSlotXThree = 78.5f;
 
 
     /// <summary>prefab 里的奖励格子（GiftItem），按版面顺序 = 第 1~3 项</summary>
@@ -56,7 +65,26 @@ public class BoxAwardTip : MonoBehaviour
     private RectTransform _rect;
     private int _rank;
 
-    public bool IsShown { get { return gameObject.activeSelf; } }
+    /// <summary>显示动画时长（缩放 0→1）</summary>
+    private const float ShowDuration = 0.2f;
+
+    /// <summary>展开后自动收起的等待时间（策划口径 5 秒）</summary>
+    private const float AutoHideDelay = 5f;
+
+    /// <summary>隐藏动画时长（缩放 1→0）</summary>
+    private const float HideDuration = 0.2f;
+
+    /// <summary>
+    /// 逻辑可见态。不能用 gameObject.activeSelf 判断：收起动画要演 0.2s，
+    /// 这期间节点还是 active 的，用 activeSelf 会把「正在收起」当成「已展开」，
+    /// 导致同一宝箱连点两次时第二次点不响应（被判成收起）。
+    /// </summary>
+    private bool _isVisible;
+
+    /// <summary>5 秒自动收起的计时句柄（每次 Show 重排，手动收起时杀掉）</summary>
+    private Tween _autoHideTween;
+
+    public bool IsShown { get { return _isVisible; } }
 
     /// <summary>当前展示的名次（1/2/3）</summary>
     public int ShownRank { get { return _rank; } }
@@ -73,9 +101,6 @@ public class BoxAwardTip : MonoBehaviour
         if (_rect != null)
         {
             // 以宝箱中心为基准：x 居中，y 第 1 名 313 / 其余 212
-            _rect.anchorMin = new Vector2(0.5f, 0.5f);
-            _rect.anchorMax = new Vector2(0.5f, 0.5f);
-            _rect.pivot = new Vector2(0.5f, 0.5f);
             _rect.localScale = Vector3.one;
             _rect.anchoredPosition = new Vector2(0f, rank == 1 ? FirstBoxOffsetY : OtherBoxOffsetY);
         }
@@ -92,6 +117,12 @@ public class BoxAwardTip : MonoBehaviour
         // 也不能按名字（GiftHengItem (2) 这种是 Unity 复制时生成的，美术会改名）。
         _slots.Sort((a, b) => CompareByPosition(_rect, a, b));
 
+        _isVisible = false;
+        if (_autoHideTween != null)
+        {
+            _autoHideTween.Kill();
+            _autoHideTween = null;
+        }
         gameObject.SetActive(false);
     }
 
@@ -127,16 +158,53 @@ public class BoxAwardTip : MonoBehaviour
         // 同 Canvas 下提到最后：保证压在宝箱贴图之上（宝箱自身还有子节点时也不会被盖住）
         transform.SetAsLastSibling();
 
-        // 轻微弹出，避免硬切；缩放与位置互不影响，DOKill 只作用在本节点
+        // ★ 显示动画：缩放 0 → 1，0.2s（策划口径）。
+        //   先 DOKill 再置 0：重复点同一个宝箱时，上一次的缩放补间不能残留，
+        //   否则会出现「从上次停住的 0.6 继续放大」而看不到从 0 起的过程。
         transform.DOKill();
-        transform.localScale = Vector3.one * 0.9f;
-        transform.DOScale(Vector3.one, 0.12f).SetEase(Ease.OutQuad);
+        transform.localScale = Vector3.zero;
+        transform.DOScale(Vector3.one, ShowDuration).SetEase(Ease.OutQuad).SetLink(gameObject);
+
+        _isVisible = true;
+
+        // ★ 展开后 5 秒自动收起（走同一套 1→0 收起动画）：每次 Show 重新计时，
+        //   先杀旧计时，避免连点宝箱时上一次的 5 秒到点把刚展开的条收掉。
+        if (_autoHideTween != null) _autoHideTween.Kill();
+        _autoHideTween = DOVirtual.DelayedCall(AutoHideDelay, Hide).SetLink(gameObject);
     }
 
+    /// <summary>
+    /// 收起：先播 1→0 缩放 0.2s，再真正隐藏节点。
+    /// 停用后把 scale 复位到 1 —— 下次 Show 从 0 开始起，节点本身不占布局，复位不会露出来。
+    /// </summary>
     public void Hide()
     {
+        if (_autoHideTween != null)
+        {
+            _autoHideTween.Kill();
+            _autoHideTween = null;
+        }
+
+        // 已收起 / 从未展开（例如父级整体隐藏时把三条都 Hide 一遍）：不做动画，直接落位
+        if (!_isVisible || !gameObject.activeSelf)
+        {
+            _isVisible = false;
+            transform.DOKill();
+            transform.localScale = Vector3.one;
+            gameObject.SetActive(false);
+            return;
+        }
+
+        _isVisible = false;
         transform.DOKill();
-        gameObject.SetActive(false);
+        transform.DOScale(Vector3.zero, HideDuration)
+            .SetEase(Ease.InQuad)
+            .SetLink(gameObject)
+            .OnComplete(() =>
+            {
+                transform.localScale = Vector3.one;
+                gameObject.SetActive(false);
+            });
     }
 
     /// <summary>
@@ -213,8 +281,10 @@ public class BoxAwardTip : MonoBehaviour
     }
 
     /// <summary>
-    /// 按奖励项数调底图宽度（3 项 314 / 2 项以内 212）。
-    /// ★ 奖励格子的尺寸与位置全部由 prefab（美术）摆好，代码不设、不缩放、不改锚点。
+    /// 按奖励项数调底图宽度（3 项 314 / 2 项以内 212），并把第 2 格横向位置按项数摆好
+    /// （2 项 105 / 3 项 78.5，见 <see cref="SecondSlotXTwo"/>）。
+    /// ★ 格子的尺寸、锚点不动；只有第 2 格的 x 随项数变化 —— 因为同一份 prefab 要放两种版面，
+    ///   靠美术摆位做不到，由代码按项数切一下。
     /// </summary>
     private void ApplyLayout(int count)
     {
@@ -225,6 +295,32 @@ public class BoxAwardTip : MonoBehaviour
 
         // 高度沿用 prefab（美术给的值），只改宽
         _rect.sizeDelta = new Vector2(width, _rect.sizeDelta.y);
+
+        // 第 2 格：3 项时跟第 3 格并排（78.5），2 项时单独居中偏右（105）。
+        if (count >= 2 && _slots.Count > 1)
+        {
+            RectTransform second = _slots[1].transform as RectTransform;
+            if (second != null)
+            {
+                float leftOffset = count >= 3 ? SecondSlotXThree : SecondSlotXTwo;
+                second.anchoredPosition = new Vector2(
+                    SlotAnchoredXFromLeftEdge(second, width, leftOffset),
+                    second.anchoredPosition.y);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 把「格子中心距底图左边缘的距离」换算成该格自己的 anchoredPosition.x。
+    /// 换算公式与锚点 / pivot / 格子宽度无关地成立：
+    ///   中心 = 父左边 + anchorMin.x × W + anchoredPosition.x + (0.5 - pivot.x) × 格宽。
+    /// </summary>
+    private static float SlotAnchoredXFromLeftEdge(RectTransform slot, float parentWidth, float leftOffset)
+    {
+        float anchorX = slot.anchorMin.x;
+        float pivotX = slot.pivot.x;
+        float slotWidth = slot.rect.width;
+        return leftOffset - anchorX * parentWidth - (0.5f - pivotX) * slotWidth;
     }
 
 }

@@ -33,6 +33,14 @@ public partial class ChessStageController
 
     public bool IsJump { get; set; }
 
+    /// <summary>
+    /// 竞速答词速度采样专用：本关是否为「全新棋盘开局」（非带进度续玩）。
+    /// 只有全新开局且未跳关的完整通关才计入 V'；带进度续玩 / 视频跳关的一局时长不完整，不计入。
+    /// ★ 必须在进关读取进度快照时定格：ResetStageState 会把 CurrStageData.IsFirstEnter 改成 false，
+    ///   若结算时才读会永远拿到 false。2026-12-15 补充需求。
+    /// </summary>
+    public bool IsFreshBoardForFishSpeed { get; private set; } = true;
+
 
     #region 运行时数据
 
@@ -160,6 +168,9 @@ public partial class ChessStageController
         }
 
         bool isFreshBoard = CurrStageData.IsFirstEnter;
+        // ★ 竞速速度采样（2026-12-15）：在进关瞬间定格「是否全新棋盘开局」，
+        //   结算时据此拦截「带进度续玩通关 / 视频跳关」的不完整时长，不计入 V'。
+        IsFreshBoardForFishSpeed = isFreshBoard;
         Debug.Log($"终生首次进入: {IsFirstEnterStage} | 是否为全新棋盘开局: {isFreshBoard}");
 
         // ★ 本关运行时统计（答错/道具，存于 ChessPlayArea）随关卡会话重置：

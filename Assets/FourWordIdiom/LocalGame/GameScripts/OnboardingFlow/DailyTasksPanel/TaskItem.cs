@@ -79,7 +79,7 @@ public class TaskItem : MonoBehaviour
             {                
                 //播放翻转动画
                 animator.SetBool("isUpdate", true);                
-                AudioManager.Instance.PlaySoundEffect("StageFinish");    
+                //AudioManager.Instance.PlaySoundEffect("StageFinish");    
             });
             
             yield return new WaitForSeconds(0.9f);

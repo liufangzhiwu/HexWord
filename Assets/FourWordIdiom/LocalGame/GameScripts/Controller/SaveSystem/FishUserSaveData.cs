@@ -37,6 +37,14 @@ public class FishAISaveData
     /// </summary>
     public int finishOrder;
 
+    // ============ 绝对时间线（2026-12-15 补充需求）============
+    /// <summary>机器人到终点总时间 T = a × 时间系数 × 10（秒）</summary>
+    public float targetFinishSeconds;
+    /// <summary>把总时间随机分成的 10 段时间点（累计秒，相对 roundstarttime），每段≥40s；长度=10</summary>
+    public List<float> segmentDeadlines = new List<float>();
+    /// <summary>已完成的时间线段数（0~10），决定当前进度 = segmentIndex × 目标词量/10</summary>
+    public int segmentIndex;
+
     /// <summary>
     /// 更新竞赛活动进度
     /// </summary>
@@ -91,6 +99,14 @@ public class FishUserSaveData
     /// </summary>
     public int rank;
     /// <summary>
+    /// 玩家到达终点的先后序号（1=第一个到，0=未到达）。
+    /// ★ AI 的到达顺序记在 FishAISaveData.finishOrder；玩家原先没有这个字段，
+    ///   导致名次只能按"已跑词量 + 并列时玩家优先"硬排 —— 玩家只要打满就恒为第 1。
+    /// ★ 名次 ≠ 晋级：没跑完目标词量的 AI 仍可能排在 2/3 名，
+    ///   晋级标识由 FishRankInfo.Reached + IsQualified 共同判定，不看名次就发。
+    /// </summary>
+    public int playerFinishOrder;
+    /// <summary>
     /// 当前轮次
     /// </summary>
     public int curround;
@@ -111,8 +127,18 @@ public class FishUserSaveData
 
     /// <summary>上次进度刷新时间点 t_i；为空表示本轮还没刷新过（首次用 roundstarttime 当 t0）</summary>
     public string lastRefreshTime;
-    /// <summary>最近 9 关的答词速度采样（词/秒），中位数即 V'</summary>
+    /// <summary>最近 9 关的答词速度采样（秒/词 = 通关时长÷词量，数值越小越快），中位数即 V'</summary>
     public List<float> speedSamples = new List<float>();
+    /// <summary>
+    /// 最近 9 关的通关时长采样（秒），中位数即「平均通关值 a」（2026-12-15 补充需求）。
+    /// 与 speedSamples 同步采集，但口径不同：这里只记完整通关耗时，用于机器人到终点时间 T=a×时间系数×10。
+    /// </summary>
+    public List<float> clearTimeSamples = new List<float>();
+    /// <summary>
+    /// 速度采样单位版本：0=旧口径「词/秒」（历史存档），1=新口径「秒/词」。
+    /// 读档时若为 0，会把 speedSamples 逐项取倒数转为秒/词并存档一次，避免语义反转导致 AI 冲线。
+    /// </summary>
+    public int speedSampleUnit;
     /// <summary>宽容系数 Z，初始 1；刷新为通关节点时，玩家每用一个道具扣一次</summary>
     public float toleranceZ = 1f;
     /// <summary>已消耗但尚未结算进 Z 的道具扣减（下一次通关节点刷新时统一扣除）</summary>
@@ -159,16 +185,85 @@ public class FishUserSaveData
         return (sorted[mid - 1] + sorted[mid]) * 0.5f;
     }
 
-    /// <summary>追加一次答词速度采样，只保留最近 9 条</summary>
-    public void AddSpeedSample(float wordsPerSecond)
+    /// <summary>最近 9 关通关时长采样的中位数（秒），数据不足返回 0，由调用方兜底默认 180s</summary>
+    public float GetMedianClearTime()
     {
-        if (wordsPerSecond <= 0f || float.IsNaN(wordsPerSecond) || float.IsInfinity(wordsPerSecond)) return;
+        if (clearTimeSamples == null || clearTimeSamples.Count == 0) return 0f;
+        var sorted = new List<float>(clearTimeSamples);
+        sorted.Sort();
+        int mid = sorted.Count / 2;
+        if (sorted.Count % 2 == 1) return sorted[mid];
+        return (sorted[mid - 1] + sorted[mid]) * 0.5f;
+    }
+
+    /// <summary>追加一次答词速度采样（秒/词），只保留最近 9 条</summary>
+    public void AddSpeedSample(float secondsPerWord)
+    {
+        if (secondsPerWord <= 0f || float.IsNaN(secondsPerWord) || float.IsInfinity(secondsPerWord)) return;
         if (speedSamples == null) speedSamples = new List<float>();
-        speedSamples.Add(wordsPerSecond);
+        speedSamples.Add(secondsPerWord);
         while (speedSamples.Count > 9)
         {
             speedSamples.RemoveAt(0);
         }
+        speedSampleUnit = 1; // 新写入一律按新口径
+    }
+
+    /// <summary>追加一次通关时长采样（秒），只保留最近 9 条（用于求平均通关值 a）</summary>
+    public void AddClearTimeSample(float seconds)
+    {
+        if (seconds <= 0f || float.IsNaN(seconds) || float.IsInfinity(seconds)) return;
+        if (clearTimeSamples == null) clearTimeSamples = new List<float>();
+        clearTimeSamples.Add(seconds);
+        while (clearTimeSamples.Count > 9)
+        {
+            clearTimeSamples.RemoveAt(0);
+        }
+    }
+
+    /// <summary>
+    /// GM：把最近 9 关速度采样全部写成同一个值（秒/词），使中位数 V' 恒等于该值。
+    /// 用于调试竞速：固定玩家速度后，AI 推进用到的 V 参数完全可控；
+    /// 采样数是 9（奇数），所以中位数就是这一个值，不受排序影响。
+    /// </summary>
+    public void SetAllSpeedSamples(float secondsPerWord)
+    {
+        if (secondsPerWord <= 0f || float.IsNaN(secondsPerWord) || float.IsInfinity(secondsPerWord)) return;
+        if (speedSamples == null) speedSamples = new List<float>();
+        speedSamples.Clear();
+        for (int i = 0; i < 9; i++) speedSamples.Add(secondsPerWord);
+        speedSampleUnit = 1;
+    }
+
+    /// <summary>
+    /// GM：把最近 9 关通关时长采样全部写成同一个值（秒），使中位数「平均通关值 a」恒等于该值。
+    /// 采样数是 9（奇数），中位数就是这一个值；机器人时间线 T = a × 时间系数 × 10 随之固定。
+    /// </summary>
+    public void SetAllClearTimeSamples(float seconds)
+    {
+        if (seconds <= 0f || float.IsNaN(seconds) || float.IsInfinity(seconds)) return;
+        if (clearTimeSamples == null) clearTimeSamples = new List<float>();
+        clearTimeSamples.Clear();
+        for (int i = 0; i < 9; i++) clearTimeSamples.Add(seconds);
+    }
+
+    /// <summary>
+    /// 读档口径迁移：旧存档 speedSamples 为「词/秒」（unit=0），逐项取倒数转成「秒/词」。
+    /// 9 条为奇数，逐项倒数后的中位数 = 旧中位数的倒数，数值行为完全等价。
+    /// 迁移后置 unit=1，由调用方存档，避免下次读档重复取倒数。
+    /// </summary>
+    public void MigrateSpeedUnitIfNeeded()
+    {
+        if (speedSampleUnit == 1) return;
+        if (speedSamples != null)
+        {
+            for (int i = 0; i < speedSamples.Count; i++)
+            {
+                float old = speedSamples[i];
+                speedSamples[i] = old > 0f ? 1f / old : 3.03f; // 缺省 3.03 秒/词
+            }
+        }
+        speedSampleUnit = 1;
     }
     
     public string Getfilepath
@@ -191,11 +286,14 @@ public class FishUserSaveData
         iscliam = false;
         isRoundOver = false;
         rank = 0;
+        playerFinishOrder = 0;
         curround = 1;
         matchCount = 0;
         aiSaveDatas = new List<FishAISaveData>();
         lastRefreshTime = "";
         speedSamples = new List<float>();
+        clearTimeSamples = new List<float>();
+        speedSampleUnit = 1; // 全新数据按新口径「秒/词」
         toleranceZ = 1f;
         pendingToolPenalty = 0f;
         pendingPassWords = 0;
@@ -217,6 +315,7 @@ public class FishUserSaveData
         iscliam = fishUserSaveData.iscliam;
         isRoundOver = fishUserSaveData.isRoundOver;
         rank = fishUserSaveData.rank;
+        playerFinishOrder = fishUserSaveData.playerFinishOrder;
         curround = fishUserSaveData.curround;
         matchCount = fishUserSaveData.matchCount;
         // ★ 判空必须判断来源数据（老版本 JSON 可能显式 "aiSaveDatas": null），否则 new List<>(null) 抛异常导致整档被重置
@@ -226,9 +325,16 @@ public class FishUserSaveData
 
         // 新字段兼容：老存档没有这些字段，反序列化后可能为 null / 0
         lastRefreshTime = fishUserSaveData.lastRefreshTime ?? "";
+        // ★ 速度采样口径迁移：先拷贝 unit 与样本，再把旧「词/秒」逐项取倒数转成「秒/词」，
+        //   防止老测试存档语义反转导致 AI 瞬间冲线。迁移结果由调用方存档持久化。
+        speedSampleUnit = fishUserSaveData.speedSampleUnit;
         speedSamples = fishUserSaveData.speedSamples != null
             ? new List<float>(fishUserSaveData.speedSamples)
             : new List<float>();
+        clearTimeSamples = fishUserSaveData.clearTimeSamples != null
+            ? new List<float>(fishUserSaveData.clearTimeSamples)
+            : new List<float>();
+        MigrateSpeedUnitIfNeeded();
         toleranceZ = fishUserSaveData.toleranceZ > 0f ? fishUserSaveData.toleranceZ : 1f;
         pendingToolPenalty = fishUserSaveData.pendingToolPenalty;
         pendingPassWords = fishUserSaveData.pendingPassWords;
@@ -246,6 +352,7 @@ public class FishUserSaveData
         
         Puzzleprogress=0;
         rank = 0;
+        playerFinishOrder = 0;
         matchCount++;
         iscliam = false;
         isRoundOver = false;
@@ -275,6 +382,7 @@ public class FishUserSaveData
         iscliam = false;
         if (aiSaveDatas != null) aiSaveDatas.Clear();
         rank = 0;
+        playerFinishOrder = 0;
         updatePuzzleusetime = 0;
         lastRefreshTime = "";
         toleranceZ = 1f;
@@ -331,7 +439,14 @@ public class FishUserSaveData
                 return;
             }
 
+            bool speedUnitMigrated = fishUser.speedSampleUnit != 1; // 旧口径词/秒 → 已在 InitData 内转为秒/词
             InitData(fishUser);
+            if (speedUnitMigrated)
+            {
+                // 固化迁移结果，避免下次读档重复转换；迁移本身幂等，即使不落盘也不会累积误差
+                SaveData();
+                Debug.Log("[Fish] 速度采样口径已迁移：词/秒 → 秒/词（逐项取倒数），并已存档");
+            }
             Debug.Log("竞速数据已加载: curround=" + fishUser.curround + " progress=" + fishUser.Puzzleprogress);
         }
         catch (Exception e)

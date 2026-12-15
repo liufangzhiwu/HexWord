@@ -345,6 +345,12 @@ public class CustomFlyInManager : MonoBehaviour
     private Vector3 _pendingZenStart;
     private bool _hasPendingZenStart;
 
+    /// <summary>
+    /// 竞速失败 → 主页补播「莲花分飞入莲心榜」的音效（策划口径 BtnUnlock）。
+    /// 只作用于这条跨面板补播链路；结算页 ChessFinishView 的莲花飞入仍用 LotusPop。
+    /// </summary>
+    private const string ZenFlyInSfxName = "BtnUnlock";
+
     /// <summary>是否有待播的莲花分飞入</summary>
     public bool HasPendingZen => _pendingZenAmount > 0;
 
@@ -457,12 +463,15 @@ public class CustomFlyInManager : MonoBehaviour
 
         Sequence seq = DOTween.Sequence();
         seq.SetLink(lotus);
-        seq.AppendCallback(() => AudioManager.Instance.PlaySoundEffect("LotusPop", 0, 1));
         seq.Append(lotus.transform.DOScale(1.15f, FinishFlowTiming.LotusPopScale).SetEase(Ease.OutBack));
         // 悬停展示「+N」：结算页只有 0.06s（后面还有分数滚动铺垫），这里前面没有别的信息，
         // 稍微多留一点让玩家看清加了多少
         seq.AppendInterval(FinishFlowTiming.LotusFlyHold + 0.18f);
         seq.Append(lotus.transform.DOPath(path, FinishFlowTiming.LotusFlyDuration, PathType.CatmullRom).SetEase(Ease.InCubic));
+        // ★ 竞速失败 → 主页补播这一套，音效按策划要求改为 BtnUnlock，且**落到按钮那一刻才响**
+        //   （原来挂在起飞瞬间，音效本身很短，飞的过程里就播完了）。
+        //   结算页 ChessFinishView 自己的莲花飞入仍用 LotusPop，不受影响。
+        seq.AppendCallback(() => AudioManager.Instance.PlaySoundEffect(ZenFlyInSfxName, 0, 1));
         seq.OnComplete(() =>
         {
             if (lotus != null) Destroy(lotus);

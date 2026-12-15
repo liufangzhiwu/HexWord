@@ -51,6 +51,15 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
     /// <summary>支付按钮里的金币数字（原逻辑用 GetComponentInChildren&lt;Text&gt; 取）</summary>
     private Text _goldCostText;
     private Color _goldCostNormalColor = Color.white;
+
+    /// <summary>price 节点（ClaimGoldBtn/price）的 RectTransform：折扣角标显隐时要切换它的 Y 坐标。</summary>
+    private RectTransform _priceRect;
+    /// <summary>
+    /// price 节点的 Y 坐标（相对锚点，预制体原值 7）：
+    ///   无折扣 / 角标隐藏 → 7；折扣态（角标亮、显示折后价）→ -15。
+    /// </summary>
+    private const float PriceYNormal = 7f;
+    private const float PriceYDiscount = -15f;
     private bool _reduceBuyBound;
     private bool _addBuyBound;
 
@@ -72,6 +81,8 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
     private bool _buyCountDirty;
     /// <summary>金币快照：弹窗开着时去动态商店买金币回来，要重算价格颜色 / 显示形态</summary>
     private int _lastGoldSnapshot = -1;
+    /// <summary>上一次角标显示态：null=尚未判定（每次打开弹窗重置），用于只在状态变化时打 [折扣] 日志</summary>
+    private bool? _lastDiscountMarkShown;
 
     public static LimitRewordType limitRewordType;
 
@@ -540,6 +551,7 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
         Transform price = ClaimGoldBtn.transform.Find("price");
         if (price != null)
         {
+            _priceRect = price as RectTransform;
             Text t = price.GetComponent<Text>();
             if (t != null) return t;
         }
@@ -604,7 +616,7 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
     ///   未生效  → 两者都隐藏（预制体默认是显示的，不隐藏会一直露着）。
     /// 折扣在弹窗打开期间被消费（例如走广告白拿）时，这里也会自动熄灭。
     /// </summary>
-    private void RefreshDiscountMark(int count = 1)
+    private void RefreshDiscountMark(int count = 1, bool logDecision = true)
     {
         ResolveDiscountRefs();
 
@@ -614,6 +626,33 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
         float rate = shop != null ? shop.ToolDiscountRate : 1f;
         // 系数 >= 1 等于没打折，不亮角标（避免出现「10折」）
         if (show && rate >= 0.999f) show = false;
+
+        // —— [折扣] 日志：只在角标显隐状态变化时输出一次，说明出现 / 不出现的原因 ——
+        if (logDecision && (!_lastDiscountMarkShown.HasValue || _lastDiscountMarkShown.Value != show))
+        {
+            _lastDiscountMarkShown = show;
+            string propName = limitRewordType == LimitRewordType.Tipstool ? "灯泡" : "火箭";
+            if (show)
+            {
+                int origin = _unitPrice > 0 ? _unitPrice : GetCurrentToolCost();
+                Debug.Log($"[折扣]{propName}折扣角标出现（道具弹窗）：{BuildDiscountLabel(rate)}，原价={origin}，首件折后价={_firstUnitPrice}，数量={Mathf.Max(1, count)}");
+            }
+            else
+            {
+                string reason;
+                if (!_discountActive)
+                    reason = shop != null
+                        ? "打开弹窗时无折扣生效：" + shop.GetToolDiscountInactiveReason(limitRewordType)
+                        : "打开弹窗时无折扣生效：ShopManager 为空";
+                else if (rate >= 0.999f)
+                    reason = $"折扣系数={rate:0.##} ≥ 1，没有折扣力度";
+                else if (shop == null)
+                    reason = "ShopManager 为空";
+                else
+                    reason = "弹窗打开期间折扣失效：" + shop.GetToolDiscountInactiveReason(limitRewordType);
+                Debug.Log($"[折扣]{propName}折扣角标未出现（道具弹窗）：{reason}");
+            }
+        }
 
         if (discountObj != null) discountObj.SetActive(show);
 
@@ -629,6 +668,30 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
 
         if (show && discountText != null)
             discountText.text = BuildDiscountLabel(rate);
+
+        // ★ 价格位置跟随折扣态切换（视觉稿）：角标亮 / 折后价 → price.y = -15；角标灭 / 原价 → price.y = 7
+        //   只改 Y，保留 X（预制体原值 x=114.81701），锚点居中、scale=1，直接用 anchoredPosition
+        RectTransform priceRect = ResolvePriceRect();
+        if (priceRect != null)
+        {
+            float targetY = show ? PriceYDiscount : PriceYNormal;
+            Vector2 pos = priceRect.anchoredPosition;
+            if (!Mathf.Approximately(pos.y, targetY))
+            {
+                pos.y = targetY;
+                priceRect.anchoredPosition = pos;
+            }
+        }
+    }
+
+    /// <summary>解析 price 节点的 RectTransform（未在 ResolveGoldCostText 里解析到时兜底按名查找）。</summary>
+    private RectTransform ResolvePriceRect()
+    {
+        if (_priceRect != null) return _priceRect;
+        if (ClaimGoldBtn == null) return null;
+        Transform price = ClaimGoldBtn.transform.Find("price");
+        if (price != null) _priceRect = price as RectTransform;
+        return _priceRect;
     }
 
     /// <summary>折扣系数 → 「X折」文案（0.5 → 5折，0.85 → 8.5折）。</summary>
@@ -651,8 +714,10 @@ public class GetItemScreen : UIWindow, IBackGestureClosePanel
     {
         _showBuyCount = false;
         _discountActive = false;
+        _lastDiscountMarkShown = null;   // 每次打开弹窗重新判定，保证首次 [折扣] 日志一定输出
         // 先按「无折扣」刷一次：预制体上角标 / 原价默认是显示的，任何分支提前 return 都不能漏掉这一步
-        RefreshDiscountMark();
+        // 这次只是按默认态复位（此时 _discountActive 还没算出来），不打 [折扣] 日志，避免误报「未出现」
+        RefreshDiscountMark(1, false);
         _buyCount = UserData.ToolBuyCountDefault;
         _initBuyCount = UserData.ToolBuyCountDefault;
 
