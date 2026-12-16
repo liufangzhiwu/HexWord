@@ -231,7 +231,7 @@ public partial class ChessPlayArea
         ChessBowlGrid.IsTutorialBlocking = false;
         EventDispatcher.instance.TriggerCheckShowChessTutorial();
         yield return new WaitUntil(() => !SystemManager.Instance.PanelIsShowing(PanelType.ChessLearningGuide));
-        AdRuleManager.Instance.TryShowBanner();
+        // 横幅仅允许在暂停弹窗 / 拼字结算页展示（见 AdRuleManager.SetBannerSceneVisible），玩法进行中不再拉起
         yield return new WaitForSeconds(0.1f);
         // 飞蝴蝶道具（bug76：每关开局最多用 1 只，数量为 0 就不飞）
         if (ChessStageController.Instance.IsFirstEnterStage && useButterflyCount > 0)
@@ -824,6 +824,9 @@ public partial class ChessPlayArea
             //    发蝉蛹时读的是同一个数；这里补的是「视觉」：局内分数没到门槛、靠时间奖励补齐时，
             //    从禅意分位置发一颗蝉蛹进度粒子飞入圆环。
             RefreshPupaProgressByTimeBonus();
+            // ★ 结算横幅出现前，先等飞向蝉蛹的进度粒子落地并同步圆环，
+            //   避免「横幅已经出来了，蝉蛹进度还没满」。
+            yield return StartCoroutine(WaitForPupaFlyFinishedBeforeBanner());
             bool isBannerFinished = false;
             // 4选1动态加载横幅预制体；驻留与收场节奏见 ChessPlayArea.Effects.cs 的 ZenBanner* 常量
             StartCoroutine(PlayZenToCenterBannerFlow(() => isBannerFinished = true));

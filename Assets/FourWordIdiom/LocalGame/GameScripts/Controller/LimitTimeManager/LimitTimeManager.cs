@@ -455,10 +455,54 @@ public class LimitTimeManager : Singleton<LimitTimeManager>
         OnLimitTimeBtnUI?.Invoke();
     }
 
+    /// <summary>
+    /// 最近一次 UpdateLimitProgress 之前，当前段已完成的进度（0~1）。
+    /// 供 LimitTimeScreen 进度条从「更新前的值」起播、再推进到「现在的进度」，避免进度条回退。
+    /// -1 表示没有待消费的更新前进度。
+    /// </summary>
+    private float _progressBeforeLastUpdate = -1f;
+    /// <summary>记录「更新前进度」时所在的阶段 id，防止跨段误用</summary>
+    private int _progressBeforeUpdateStage = -1;
+
     public void UpdateLimitProgress(int value)
     {
         if (!IsOpen()) return;
+
+        // ★ 先记下更新前的本段进度：结算页加词后活动页打开时，进度条要「旧值 → 新值」正向推进，
+        //   不能从上次残留的高进度回退到现在的低进度。
+        int stageId = GameDataManager.Instance.UserData.timerePuzzleid;
+        int wordBefore = GetCurWordCount();   // 同时同步 CurlimitData
+        LimitDataItem dataBefore = CurlimitData ?? EnsureCurLimitData();
+        if (value > 0 && dataBefore != null && dataBefore.num > 0)
+        {
+            _progressBeforeLastUpdate = Mathf.Clamp01((float)wordBefore / dataBefore.num);
+            _progressBeforeUpdateStage = stageId;
+        }
+        else
+        {
+            _progressBeforeLastUpdate = -1f;
+            _progressBeforeUpdateStage = -1;
+        }
+
         GameDataManager.Instance.UserData.timePuzzlecount += value;
+    }
+
+    /// <summary>
+    /// 取出「更新前的进度」供进度条作初始值（只消费一次）。
+    /// 无记录 / 阶段不匹配 / 旧值反而大于当前进度时，返回 currentProgress（直接停在当前进度，不回退）。
+    /// </summary>
+    public float ConsumeProgressBeforeLastUpdate(int currentStageId, float currentProgress)
+    {
+        float result = currentProgress;
+        if (_progressBeforeLastUpdate >= 0f
+            && _progressBeforeUpdateStage == currentStageId
+            && _progressBeforeLastUpdate <= currentProgress)
+        {
+            result = _progressBeforeLastUpdate;
+        }
+        _progressBeforeLastUpdate = -1f;
+        _progressBeforeUpdateStage = -1;
+        return Mathf.Clamp(result, 0f, Mathf.Clamp01(currentProgress));
     }
     
     /// <summary>

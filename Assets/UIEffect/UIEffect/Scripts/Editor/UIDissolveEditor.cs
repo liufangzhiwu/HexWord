@@ -23,6 +23,11 @@ namespace Coffee.UIEffects.Editors
         SerializedProperty _spEffectArea;
         SerializedProperty _spKeepAspectRatio;
         SerializedProperty _spReverse;
+        SerializedProperty _spVoronoiCellScale;
+        SerializedProperty _spVoronoiOrder;
+        SerializedProperty _spVoronoiEdgeStrength;
+        SerializedProperty _spVoronoiJitterSpeed;
+        SerializedProperty _spVoronoiDirNoise;
         SerializedProperty _spPlay;
         SerializedProperty _spLoop;
         SerializedProperty _spLoopDelay;
@@ -48,6 +53,11 @@ namespace Coffee.UIEffects.Editors
             _spTransitionTexture = serializedObject.FindProperty("m_TransitionTexture");
             _spKeepAspectRatio = serializedObject.FindProperty("m_KeepAspectRatio");
             _spReverse = serializedObject.FindProperty("m_Reverse");
+            _spVoronoiCellScale = serializedObject.FindProperty("m_VoronoiCellScale");
+            _spVoronoiOrder = serializedObject.FindProperty("m_VoronoiOrder");
+            _spVoronoiEdgeStrength = serializedObject.FindProperty("m_VoronoiEdgeStrength");
+            _spVoronoiJitterSpeed = serializedObject.FindProperty("m_VoronoiJitterSpeed");
+            _spVoronoiDirNoise = serializedObject.FindProperty("m_VoronoiDirNoise");
             var player = serializedObject.FindProperty("m_Player");
             _spPlay = player.FindPropertyRelative("play");
             _spDuration = player.FindPropertyRelative("duration");
@@ -71,6 +81,14 @@ namespace Coffee.UIEffects.Editors
             EditorGUILayout.PropertyField(_spWidth);
             EditorGUILayout.PropertyField(_spSoftness);
             EditorGUILayout.PropertyField(_spColor);
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Voronoi Dissolve (Cellular Dots)", EditorStyles.boldLabel);
+            EditorGUILayout.PropertyField(_spVoronoiCellScale);
+            EditorGUILayout.PropertyField(_spVoronoiOrder);
+            EditorGUILayout.PropertyField(_spVoronoiEdgeStrength);
+            EditorGUILayout.PropertyField(_spVoronoiJitterSpeed);
+            EditorGUILayout.PropertyField(_spVoronoiDirNoise);
 
             using (new MaterialDirtyScope(targets))
             {

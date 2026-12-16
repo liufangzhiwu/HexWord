@@ -25,7 +25,6 @@ public class LimitTimeScreen : UIWindow, IBackGestureClosePanel
     //当前限时奖励物品数据
     LimitDataItem limitData;
     public List<LightItem> LightItems;
-    private bool firstenter =true;    
   
     protected override void OnEnable()
     {
@@ -48,8 +47,16 @@ public class LimitTimeScreen : UIWindow, IBackGestureClosePanel
         //     fantitleImage.gameObject.SetActive(false);
         //     titleImage.gameObject.SetActive(true);
         // }      
-        
-        EventDispatcher.instance.TriggerUpdateLayerCoin(true,false,true);
+
+        bool isfinishPanel = SystemManager.Instance.PanelIsShowing(PanelType.ChessFinishView);
+        if (isfinishPanel)
+        {
+            EventDispatcher.instance.TriggerUpdateLayerCoin(true,true, false,true);
+        }
+        else
+        {
+            EventDispatcher.instance.TriggerUpdateLayerCoin(true,false,true);
+        }
     }
 
     IEnumerator InitUI()
@@ -59,13 +66,21 @@ public class LimitTimeScreen : UIWindow, IBackGestureClosePanel
 
         if (limitData == null) yield break;        
 
-        //进入游戏后首次开启界面
-        if (firstenter||wordcount <= 0)
-        {
-            txtprogress.text = "0/" + limitData.num;
-            slider.value = 0;
-            txttips.text = string.Format(MultilingualManager.Instance.GetString("limitedRewardsDes06"), limitData.num - wordcount);
-        }
+        float targetProgress = limitData.num > 0
+            ? Mathf.Clamp01((float)wordcount / limitData.num)
+            : 0f;
+
+        // ★ 进度条初始值 = 本次进度更新前的值（无更新记录时直接取当前进度），再推进到现在的进度。
+        //   两者都夹到 [0, targetProgress]，保证起点不会高于终点 —— 进度条只前进不回退，
+        //   也不会沿用上次打开面板时残留的高进度（例如上次停在满格、这次新段只到一半）。
+        int stageId = GameDataManager.Instance.UserData.timerePuzzleid;
+        float startProgress = LimitTimeManager.Instance.ConsumeProgressBeforeLastUpdate(stageId, targetProgress);
+        startProgress = Mathf.Clamp(startProgress, 0f, targetProgress);
+
+        slider.DOKill();
+        slider.value = startProgress;
+        txtprogress.text = wordcount + "/" + limitData.num;
+        txttips.text = string.Format(MultilingualManager.Instance.GetString("limitedRewardsDes06"), limitData.num - wordcount);
         
         // if (GameDataManager.MainInstance.UserData.isNeedShowHelp)
         //     closeBtn.enabled = false;
@@ -148,11 +163,13 @@ public class LimitTimeScreen : UIWindow, IBackGestureClosePanel
         if(isreset) slider.value = 0;
         txttips.text = string.Format(MultilingualManager.Instance.GetString("limitedRewardsDes06"), limitData.num- wordcount);
         
-        float progress = (float)wordcount/limitData.num;
+        float progress = limitData.num > 0 ? Mathf.Clamp01((float)wordcount/limitData.num) : 0f;
 
         // ★ 先杀掉 slider 上的旧 tween：面板重复打开 / 递归刷新时会叠多条 DOValue，
         //   每条都会走 OnComplete ⇒ 同一次达标被结算多次（一次点亮好几个灯笼）。
         slider.DOKill();
+        // ★ 防回退兜底：当前显示值已经高于目标时，直接从目标值开始，绝不做「往小走」的动画。
+        if (slider.value > progress) slider.value = progress;
         slider.DOValue(progress,durtime).OnComplete(OnProgressAnimEnd);
 
         UpdateMinTimeDisplay();
@@ -281,7 +298,6 @@ public class LimitTimeScreen : UIWindow, IBackGestureClosePanel
         AudioManager.Instance.TriggerVibration(40, 50);
         QuickComplete();
         base.Close(); // 隐藏面板
-        firstenter=false;
     }
     
     public override void OnHideAnimationEnd()
@@ -292,6 +308,7 @@ public class LimitTimeScreen : UIWindow, IBackGestureClosePanel
     protected override void OnDisable()
     {
         base.OnDisable();
+        if (slider != null) slider.DOKill();
         LimitTimeManager.Instance.UpdateLimitTimeBtnUI();
         EventDispatcher.instance.TriggerUpdateLayerCoin(false,true,false);
 

@@ -58,6 +58,33 @@ namespace Coffee.UIEffects
         [Tooltip("Reverse the dissolve effect.")] [FormerlySerializedAs("m_ReverseAnimation")] [SerializeField]
         bool m_Reverse = false;
 
+        [Header("Voronoi Dissolve (cellular dots)")]
+        [Tooltip("Number of Voronoi cells along the shorter side of the rect.")]
+        [SerializeField] [Range(1f, 40f)]
+        float m_VoronoiCellScale = 5f;
+
+        [Tooltip("Minkowski distance order. 2 = round dots, 1 = diamond, >2 = squarish.")]
+        [SerializeField] [Range(0.2f, 8f)]
+        float m_VoronoiOrder = 2f;
+
+        [Tooltip("Brightness of the glowing rim around dissolving holes.")]
+        [SerializeField] [Range(0f, 3f)]
+        float m_VoronoiEdgeStrength = 1.2f;
+
+        [Tooltip("Speed of the random seed drift (radians per second).")]
+        [SerializeField] [Range(0f, 3f)]
+        float m_VoronoiJitterSpeed = 0.35f;
+
+        [Tooltip("Directional dissolve edge noise strength (left to right sweep).")]
+        [SerializeField] [Range(0f, 4f)]
+        float m_VoronoiDirNoise = 1.5f;
+
+        private static readonly int k_VoronoiCellScaleId = Shader.PropertyToID("_VoronoiCellScale");
+        private static readonly int k_VoronoiOrderId = Shader.PropertyToID("_VoronoiOrder");
+        private static readonly int k_VoronoiEdgeStrengthId = Shader.PropertyToID("_VoronoiEdgeStrength");
+        private static readonly int k_VoronoiJitterSpeedId = Shader.PropertyToID("_VoronoiJitterSpeed");
+        private static readonly int k_VoronoiDirNoiseId = Shader.PropertyToID("_VoronoiDirNoise");
+
         /// <summary>
         /// Effect factor between 0(start) and 1(end).
         /// </summary>
@@ -223,6 +250,12 @@ namespace Coffee.UIEffects
             SetShaderVariants(newMaterial, m_ColorMode);
 
             newMaterial.SetTexture(k_TransitionTexId, transitionTexture);
+            // Voronoi dissolve params (fallback to sane defaults when serialized as 0).
+            newMaterial.SetFloat(k_VoronoiCellScaleId, m_VoronoiCellScale > 0f ? m_VoronoiCellScale : 5f);
+            newMaterial.SetFloat(k_VoronoiOrderId, m_VoronoiOrder > 0f ? m_VoronoiOrder : 2f);
+            newMaterial.SetFloat(k_VoronoiEdgeStrengthId, m_VoronoiEdgeStrength);
+            newMaterial.SetFloat(k_VoronoiJitterSpeedId, m_VoronoiJitterSpeed);
+            newMaterial.SetFloat(k_VoronoiDirNoiseId, m_VoronoiDirNoise > 0f ? m_VoronoiDirNoise : 1.5f);
             paramTex.RegisterMaterial(newMaterial);
         }
 
@@ -269,6 +302,16 @@ namespace Coffee.UIEffects
             paramTex.SetData(this, 4, m_Color.r); // param2.x : red
             paramTex.SetData(this, 5, m_Color.g); // param2.y : green
             paramTex.SetData(this, 6, m_Color.b); // param2.z : blue
+            // param1.w : rect aspect ratio / 4 (used by Voronoi dissolve to keep cells round)
+            var rect = rectTransform != null ? rectTransform.rect : new Rect(0f, 0f, 1f, 1f);
+            float aspect = rect.height > 0.0001f ? rect.width / rect.height : 1f;
+            paramTex.SetData(this, 3, Mathf.Clamp(aspect * 0.25f, 0f, 1f));
+        }
+
+        protected override void OnRectTransformDimensionsChange()
+        {
+            base.OnRectTransformDimensionsChange();
+            if (isActiveAndEnabled) SetEffectParamsDirty();
         }
 
         protected override void SetVerticesDirty()

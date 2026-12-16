@@ -44,6 +44,8 @@ public partial class ChessPlayArea : UIWindow
     [SerializeField] private Button pauseBtn;
     [SerializeField] private Image gameTimeBg;   // 时间的背景图组件
     [SerializeField] private Text _timerText;    // 倒计时文本显示
+    [Tooltip("复活时钟抖动后飞入 pauseBtn 的 ShadowMissile 粒子预制体")]
+    [SerializeField] private GameObject _reviveMissilePrefab;
     [SerializeField] private GameObject emojiTip; // emoji关卡提示气泡
     [Header("道具按钮")]
     [SerializeField] public Button HitsBtn;      // 提示按钮
@@ -520,6 +522,9 @@ public partial class ChessPlayArea : UIWindow
         // CanvasScaler scaler = FindObjectOfType<Canvas>().GetComponent<CanvasScaler>();
         // scaler.screenMatchMode     = CanvasScaler.ScreenMatchMode.Expand;
         _isTimerRunning = false; // 隐藏界面时停止计时
+        // ★ 收掉复活转场残留：停协程、销毁飞入中的时钟、复位倒计时溶解补间
+        StopReviveTimerTransition(true);
+        ResetTimerDissolveVisual();
 
         // ★ 时间到演出（红屏 + 「时间到！」横幅）是运行期拼出来的子节点，
         //   面板失活会把协程掐断、演出后半段（淡出 + Destroy）永远不执行，
@@ -548,6 +553,8 @@ public partial class ChessPlayArea : UIWindow
         {
             if (kvp.Value != null) kvp.Value.SetActive(false);
         }
+        // ★ 面板失活会掐断协程/补间：清空飞行计数，避免下一关结算前等待到残留计数
+        _pupaFlyInFlightCount = 0;
         CurrentIQTargetPos = null;
         base.OnDisable();
     }

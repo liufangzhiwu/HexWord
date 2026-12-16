@@ -96,6 +96,8 @@ public class PauseGameScreen : UIWindow
     protected override void OnEnable()
     {
         base.OnEnable();
+        // 横幅仅允许在暂停弹窗 / 拼字结算页展示（受插屏开关与去广告控制）
+        AdRuleManager.Instance?.SetBannerSceneVisible(PanelType.PauseGameScreen, true);
         pausePanel.SetActive(true);
         continuePanel.SetActive(false);
         AnalyticMgr.VideoAdShow("跳关广告");
@@ -415,8 +417,17 @@ public class PauseGameScreen : UIWindow
         
         confirmPupaIcon.SetActive(shouldShowWarning);
     }
+    public override void Close()
+    {
+        // 关闭动作一开始就收起横幅（不等关闭动画结束触发 OnDisable）
+        AdRuleManager.Instance?.SetBannerSceneVisible(PanelType.PauseGameScreen, false);
+        base.Close();
+    }
+
     protected override void OnDisable()
     {
+        // 兜底：对象被直接 SetActive(false) 等路径也要隐藏横幅
+        AdRuleManager.Instance?.SetBannerSceneVisible(PanelType.PauseGameScreen, false);
         // 停掉冷却倒计时，避免面板关闭后协程还在跑；下次 OnEnable 会按时间戳重新起算
         if (_jumpCooldownCoroutine != null)
         {

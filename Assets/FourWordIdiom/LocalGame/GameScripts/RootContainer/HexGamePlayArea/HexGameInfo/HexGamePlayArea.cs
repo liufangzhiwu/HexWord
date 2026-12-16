@@ -260,27 +260,8 @@ public class HexGamePlayArea : UIWindow
             rectTransform.offsetMin = new Vector2(0, -40); // Left 和 Bottom
 #endif
         }
-        //在第7关且词语少于9个的时候可以显示横幅广告
-        //int rows=StageHexController.Instance.CurStageInfo.CurBoardData.rows-StageHexController.Instance.CurStageInfo.CurBoardData.minRow;
-        if (CurStageInfo.StageNumber >= 1)
-        {
-#if UNITY_OPENHARMONY
-            // ★ 与拼字玩法（ChessPlayArea）同口径：Banner 统一走广告规则层，
-            //   不再直接 Game.self.Ads.ShowBanner()——直连会绕过「去广告生效 / 分层开关关闭」的拦截，
-            //   导致买了去广告（永久或限时）后六边形玩法里横幅照样出现。
-            if (AdRuleManager.Instance != null && AdRuleManager.Instance.CanShowBanner())
-            {
-                AdRuleManager.Instance.TryShowBanner();
-                rectTransform.offsetMin = new Vector2(0, 150); // Left 和 Bottom
-                Debug.LogError("底部位置" + rectTransform.offsetMin);
-            }
-            else
-            {
-                // Banner 不展示时不给底部额外留白，避免棋盘下方空一条
-                Debug.Log("[HexGamePlayArea] Banner 被拦截（去广告生效 / 分层开关关闭），底部不额外留白");
-            }
-#endif
-        }
+        // 横幅广告仅允许在拼字暂停弹窗（PauseGameScreen）与拼字结算页（ChessFinishView）展示，
+        // 六边形玩法不再拉起横幅，也不再为横幅预留底部 150 空白。
 
         yield return new WaitForSeconds(0.4f);
         

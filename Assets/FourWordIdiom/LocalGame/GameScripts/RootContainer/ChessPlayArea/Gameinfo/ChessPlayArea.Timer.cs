@@ -1,6 +1,7 @@
 ﻿using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using Coffee.UIEffects;
 using DG.Tweening;
 using Middleware;
 using UnityEngine;
@@ -68,6 +69,60 @@ public partial class ChessPlayArea
     public bool IsUnlimitedTime => _isUnlimitedTime;
     /// <summary>不限时状态下的展示文案（复活弹窗、暂停界面共用）</summary>
     public const string UnlimitedTimeText = "不限时";
+
+    // ======================= 复活时钟飞入 + 倒计时溶解 =======================
+    /// <summary>时钟抖动时长</summary>
+    private const float ReviveClockShakeDuration = 0.45f;
+    /// <summary>时钟飞入 timerBg（pauseBtn 区域）时长</summary>
+    private const float ReviveClockFlyDuration = 0.9f;
+    /// <summary>ShadowMissile 抵达 timerBg 位置后停住时长</summary>
+    private const float ReviveMissileHoldDuration = 1.2f;
+    /// <summary>timerBg / gameTimeText 溶解时长（放慢，让溶解过程看清）</summary>
+    private const float ReviveTimerDissolveDuration = 1.2f;
+    /// <summary>等待失败弹窗关闭动画的最长时间（超时兜底直接开播）</summary>
+    private const float ReviveClockWaitPanelTimeout = 0.8f;
+    /// <summary>溶解消散：沿溶解线总共发射的粒子数（随进度从左到右均匀分布）</summary>
+    private const int ReviveDissolveParticleCount = 110;
+    /// <summary>溶解消散：粒子起始尺寸（相对 timerBg 高度）</summary>
+    private const float ReviveDissolveParticleSizeMin = 0.16f;
+    private const float ReviveDissolveParticleSizeMax = 0.38f;
+    /// <summary>溶解消散：粒子寿命范围（秒）</summary>
+    private const float ReviveDissolveParticleLifeMin = 1.0f;
+    private const float ReviveDissolveParticleLifeMax = 1.5f;
+    /// <summary>溶解消散：粒子向上飘散速度（相对 timerBg 高度/秒）</summary>
+    private const float ReviveDissolveParticleRiseMin = 0.34f;
+    private const float ReviveDissolveParticleRiseMax = 0.72f;
+    /// <summary>溶解消散：粒子横向扩散速度（相对 timerBg 高度/秒）</summary>
+    private const float ReviveDissolveParticleDrift = 0.16f;
+    /// <summary>溶解消散：粒子的边缘横向抖动范围（占 timerBg 宽度比例）</summary>
+    private const float ReviveDissolveParticleEdgeJitter = 0.035f;
+    /// <summary>溶解消散：粒子自然消散后再销毁实例的延迟（秒，取最长寿命 + 余量）</summary>
+    private const float ReviveDissolveParticleDestroyDelay = 1.8f;
+    /// <summary>timerBg 上的 UIDissolve（底板溶解）</summary>
+    private UIDissolve _timerBgDissolve;
+    /// <summary>gameTimeText 上的 UIDissolve（倒计时文字溶解）</summary>
+    private UIDissolve _timerTextDissolve;
+    /// <summary>复活转场协程句柄</summary>
+    private Coroutine _reviveTimerTransitionCoroutine;
+    /// <summary>复活转场时钟实例（复活成功 → 抖动后销毁）</summary>
+    private GameObject _reviveClockInstance;
+    /// <summary>复活转场里飞向 pauseBtn 的 ShadowMissile 粒子实例</summary>
+    private GameObject _reviveMissileInstance;
+    /// <summary>倒计时溶解补间句柄（需可中断，避免下一关残留）</summary>
+    private Tween _reviveTimerDissolveTween;
+    /// <summary>timerBg / gameTimeText 溶解时沿溶解边缘飘散粒子的材质（光点）</summary>
+    [Tooltip("timerBg / gameTimeText 溶解时沿溶解边缘飘散粒子的材质（光点）")]
+    [SerializeField] private Material _reviveDissolveParticleMaterial;
+    /// <summary>溶解边缘消散粒子系统（运行时按当前溶解进度手动发射）</summary>
+    private ParticleSystem _reviveDissolveParticles;
+    /// <summary>溶解边缘消散粒子所在节点</summary>
+    private GameObject _reviveDissolveParticleObject;
+    /// <summary>沿溶解线均匀发射粒子的累计余数</summary>
+    private float _reviveDissolveEmitAccum;
+    /// <summary>上一帧的溶解进度（用于计算本次应补发的粒子数）</summary>
+    private float _reviveDissolveLastProgress;
+    /// <summary>当前溶解进度（供 OnUpdate 读取）</summary>
+    private float _reviveTimerDissolveProgress;
 
     // ======================= 调试：DebugMenu 设置剩余时间 =======================
     //
@@ -877,7 +932,11 @@ public partial class ChessPlayArea
     /// 本次复活是否赠送了蝴蝶（FailGameScreen.GrantFreeButterToolIfNeeded 的结果）。
     /// 为 true 且场上空位 &gt; 5 时，立刻把这只蝴蝶飞出去提示（bug47）。
     /// </param>
-    public void ReviveGame(float fallbackSeconds = 60f, bool autoUseGrantedButterfly = false)
+    /// <param name="reviveClock">
+    /// FailGameScreen 复活时实例化的时钟对象（已挂 Eff_Menu_Text 材质）。
+    /// 由本方法接管：抖动 → 飞入 pauseBtn → 播倒计时 UIDissolve → 隐藏 timerBg；传 null 则跳过时钟段。
+    /// </param>
+    public void ReviveGame(float fallbackSeconds = 60f, bool autoUseGrantedButterfly = false, GameObject reviveClock = null)
     {
         // ★ 不限时：内部仍留一份有限的剩余时间，保证存档 / 暂停 / 防逃逸判定还走原来的逻辑
         //   （退出关卡依旧扣体力 + 清档；暂停时存档也不会被写成 0 而误判成"失败界面强退"）
@@ -900,11 +959,15 @@ public partial class ChessPlayArea
         // ★ 时间到那一刻打开的棋盘输入锁要在这里放开，否则复活后能看见棋盘却怎么点都没反应。
         if (chessboardGrid != null) chessboardGrid.IsBlockInput = false;
 
-        // ★ 进入不限时：关掉倒计时显示，后续 Update 不再扣时间
+        // ★ 进入不限时：后续 Update 不再扣时间；倒计时 UI 不立刻隐藏，
+        //   而是交给下面的转场动效（时钟抖动飞入 pauseBtn → timerBg/gameTimeText UIDissolve → 隐藏 timerBg）
         SetUnlimitedTime(true);
 
         _isTimerRunning = true; // 计时标记保持"运行中"，其它依赖该状态的逻辑（连击/破冰）不受影响
         EventDispatcher.instance.TriggerChangeTopRaycast(true); // 解除屏幕屏蔽
+
+        // ★ 复活转场：clock 抖动飞入 pauseBtn，随后倒计时组件播放 UIDissolve 再隐藏 timerBg
+        PlayReviveTimerTransition(reviveClock);
 
         // ★ bug47：复活后如果背包里有蝴蝶、且场上空位 > 5，立刻飞出去提示一次
         //   （复活赠送的蝴蝶就是在这条链路上发的；这里不区分复活方式，避免漏掉广告/免费复活）
@@ -918,19 +981,31 @@ public partial class ChessPlayArea
     private void SetUnlimitedTime(bool unlimited)
     {
         _isUnlimitedTime = unlimited;
-        SetTimerUIVisible(!unlimited);
 
         if (unlimited)
         {
-            // 不限时就不该再出现「时间到」的红屏/横幅残留
+            // 不限时就不该再出现「时间到」的红屏/横幅残留。
+            // 注意：这里不立即隐藏 timerBg —— 复活后的隐藏由转场动效在 UIDissolve 播完后收尾。
             ResetTimeUpRedScreen();
             DestroyTimeUpBanner();
+        }
+        else
+        {
+            // 新开局 / 调试重置：恢复倒计时显示，同时复位溶解效果与残留转场
+            SetTimerUIVisible(true);
         }
     }
 
     /// <summary>整体显隐倒计时组件（timerBg：时间底板 + 倒计时文字）</summary>
     private void SetTimerUIVisible(bool visible)
     {
+        if (visible)
+        {
+            // 复位上一局复活转场的残留：停掉协程/补间、销毁时钟、把 UIDissolve 拉回 0
+            StopReviveTimerTransition(true);
+            ResetTimerDissolveVisual();
+        }
+
         Transform timerRoot = _timerText != null ? _timerText.transform.parent : null;
         if (timerRoot != null)
         {
@@ -941,6 +1016,446 @@ public partial class ChessPlayArea
 
         if (_timerText != null && _timerText.gameObject.activeSelf != visible)
             _timerText.gameObject.SetActive(visible);
+    }
+
+    /// <summary>timerBg 节点（gameTimeText 的父节点）</summary>
+    private Transform TimerBgRoot => _timerText != null ? _timerText.transform.parent : null;
+
+    private void EnsureTimerDissolveRefs()
+    {
+        Transform timerRoot = TimerBgRoot;
+        if (timerRoot != null && (_timerBgDissolve == null || _timerBgDissolve.gameObject != timerRoot.gameObject))
+            _timerBgDissolve = timerRoot.GetComponent<UIDissolve>();
+        if (_timerText != null && (_timerTextDissolve == null || _timerTextDissolve.gameObject != _timerText.gameObject))
+            _timerTextDissolve = _timerText.GetComponent<UIDissolve>();
+    }
+
+    private void ApplyTimerDissolveFactor(float factor)
+    {
+        _reviveTimerDissolveProgress = factor;
+        if (_timerBgDissolve != null)
+        {
+            if (!_timerBgDissolve.enabled) _timerBgDissolve.enabled = true;
+            _timerBgDissolve.effectFactor = factor;
+        }
+        if (_timerTextDissolve != null)
+        {
+            if (!_timerTextDissolve.enabled) _timerTextDissolve.enabled = true;
+            _timerTextDissolve.effectFactor = factor;
+        }
+    }
+
+    /// <summary>把 timerBg / gameTimeText 的 UIDissolve 恢复为「未溶解」状态</summary>
+    private void ResetTimerDissolveVisual()
+    {
+        if (_reviveTimerDissolveTween != null)
+        {
+            _reviveTimerDissolveTween.Kill();
+            _reviveTimerDissolveTween = null;
+        }
+        EnsureTimerDissolveRefs();
+        if (_timerBgDissolve != null)
+        {
+            _timerBgDissolve.Stop(false);
+            _timerBgDissolve.enabled = true;
+        }
+        if (_timerTextDissolve != null)
+        {
+            _timerTextDissolve.Stop(false);
+            _timerTextDissolve.enabled = true;
+        }
+        ApplyTimerDissolveFactor(0f);
+        DestroyReviveDissolveParticles();
+    }
+
+    /// <summary>停止复活转场（协程 / 溶解补间 / 时钟实例）</summary>
+    private void StopReviveTimerTransition(bool destroyClock)
+    {
+        if (_reviveTimerTransitionCoroutine != null)
+        {
+            StopCoroutine(_reviveTimerTransitionCoroutine);
+            _reviveTimerTransitionCoroutine = null;
+        }
+        if (_reviveTimerDissolveTween != null)
+        {
+            _reviveTimerDissolveTween.Kill();
+            _reviveTimerDissolveTween = null;
+        }
+        if (_reviveClockInstance != null)
+        {
+            _reviveClockInstance.transform.DOKill();
+            if (destroyClock) Destroy(_reviveClockInstance);
+            _reviveClockInstance = null;
+        }
+        if (_reviveMissileInstance != null)
+        {
+            _reviveMissileInstance.transform.DOKill();
+            if (destroyClock) Destroy(_reviveMissileInstance);
+            _reviveMissileInstance = null;
+        }
+        DestroyReviveDissolveParticles();
+    }
+
+    /// <summary>
+    /// 复活转场入口：等待失败弹窗关闭 → 时钟抖动 → ShadowMissile 粒子飞入 pauseBtn
+    /// → timerBg/gameTimeText UIDissolve → 隐藏 timerBg。
+    /// </summary>
+    private void PlayReviveTimerTransition(GameObject reviveClock)
+    {
+        StopReviveTimerTransition(true);
+        EnsureTimerDissolveRefs();
+        ResetTimerDissolveVisual();
+
+        // 确保 timerBg 处于激活态，UIDissolve 才能正常渲染
+        Transform timerRoot = TimerBgRoot;
+        if (timerRoot != null && !timerRoot.gameObject.activeSelf)
+            timerRoot.gameObject.SetActive(true);
+
+        _reviveClockInstance = reviveClock;
+        if (_reviveClockInstance != null)
+        {
+            _reviveClockInstance.SetActive(true);
+            _reviveClockInstance.transform.SetAsLastSibling();
+            // 居中显示：挂在 ChessPlayArea 正中（保持锚点/轴心居中且无偏移），不贴在倒计时原位置
+            RectTransform clockRt = _reviveClockInstance.transform as RectTransform;
+            if (clockRt != null)
+            {
+                clockRt.anchorMin = new Vector2(0.5f, 0.5f);
+                clockRt.anchorMax = new Vector2(0.5f, 0.5f);
+                clockRt.pivot = new Vector2(0.5f, 0.5f);
+                clockRt.anchoredPosition = Vector2.zero;
+            }
+        }
+
+        if (!isActiveAndEnabled)
+        {
+            // 面板不在激活态（极端时序）：直接收掉，避免倒计时一直挂着
+            FinishReviveTimerHide();
+            return;
+        }
+
+        _reviveTimerTransitionCoroutine = StartCoroutine(CoReviveTimerTransition());
+    }
+
+    private IEnumerator CoReviveTimerTransition()
+    {
+        // 1. 等失败弹窗关闭动画结束，避免时钟被还在淡出的弹窗盖住
+        float waited = 0f;
+        while (waited < ReviveClockWaitPanelTimeout
+               && SystemManager.Instance != null
+               && SystemManager.Instance.PanelIsShowing(PanelType.FailGameScreen))
+        {
+            waited += Time.unscaledDeltaTime;
+            yield return null;
+        }
+
+        // 2. 时钟在屏幕居中位置抖动；ShadowMissile 从时钟位置飞向 pauseBtn
+        Vector3 startWorld = _reviveClockInstance != null
+            ? _reviveClockInstance.transform.position
+            : transform.position;
+        Vector3 targetWorld = pauseBtn != null ? pauseBtn.transform.position : startWorld;
+
+        if (_reviveClockInstance != null)
+        {
+            Transform clockTf = _reviveClockInstance.transform;
+            clockTf.position = startWorld;
+
+            Sequence shakeSeq = DOTween.Sequence();
+            shakeSeq.Append(clockTf.DOPunchPosition(new Vector3(14f, 0f, 0f), ReviveClockShakeDuration, 8, 0.8f));
+            shakeSeq.Join(clockTf.DOPunchRotation(new Vector3(0f, 0f, 14f), ReviveClockShakeDuration, 10, 0.8f));
+            yield return shakeSeq.WaitForCompletion();
+        }
+        else
+        {
+            // 没拿到时钟（异常兜底）：留一帧确保复活状态已生效
+            yield return null;
+        }
+
+        // 时钟抖动结束即收起本体，由 ShadowMissile 粒子接替飞向 pauseBtn
+        if (_reviveClockInstance != null)
+        {
+            Destroy(_reviveClockInstance);
+            _reviveClockInstance = null;
+        }
+
+        // 3. 调用 ShadowMissile 粒子飞入 timerBg 位置（pauseBtn 区域）
+        Vector3 missileTarget = TimerBgRoot != null ? TimerBgRoot.position : targetWorld;
+        yield return FlyReviveMissileToPauseBtn(startWorld, missileTarget);
+
+        // 4. 粒子在 timerBg 位置停住的同一时刻，开始 timerBg + gameTimeText 的 UIDissolve
+        StartReviveTimerDissolve();
+
+        // 5. 停住满 ReviveMissileHoldDuration（1.2s）后收起粒子（溶解补间继续自行播完并隐藏 timerBg）
+        if (ReviveMissileHoldDuration > 0f)
+            yield return new WaitForSeconds(ReviveMissileHoldDuration);
+
+        _reviveTimerTransitionCoroutine = null;
+        if (_reviveMissileInstance != null)
+        {
+            Destroy(_reviveMissileInstance);
+            _reviveMissileInstance = null;
+        }
+    }
+
+    /// <summary>开始播放 timerBg + gameTimeText 的 UIDissolve，播完隐藏 timerBg</summary>
+    private void StartReviveTimerDissolve()
+    {
+        EnsureTimerDissolveRefs();
+        if (_reviveTimerDissolveTween != null)
+        {
+            _reviveTimerDissolveTween.Kill();
+            _reviveTimerDissolveTween = null;
+        }
+
+        // 创建溶解边缘消散粒子：跟随从左到右的溶解进度一路发射光点
+        _reviveDissolveEmitAccum = 0f;
+        _reviveDissolveLastProgress = 0f;
+        _reviveTimerDissolveProgress = 0f;
+        CreateReviveDissolveParticles();
+
+        _reviveTimerDissolveTween = DOTween.To(
+                () => 0f,
+                ApplyTimerDissolveFactor,
+                1f,
+                ReviveTimerDissolveDuration)
+            .SetEase(Ease.InOutSine)
+            .SetUpdate(true)
+            .OnUpdate(() => EmitReviveDissolveParticles(_reviveTimerDissolveProgress))
+            .OnComplete(() =>
+            {
+                _reviveTimerDissolveTween = null;
+                FinishReviveTimerHide();
+            });
+    }
+
+    /// <summary>
+    /// 创建溶解边缘粒子发射器（运行时节点，挂在 ChessPlayArea 下）。
+    /// 粒子尺寸/速度都按 timerBg 世界高度换算，自动适配 Canvas 缩放。
+    /// </summary>
+    private void CreateReviveDissolveParticles()
+    {
+        DestroyReviveDissolveParticles();
+        if (_reviveDissolveParticleMaterial == null)
+        {
+            Debug.LogWarning("[复活转场] 未绑定溶解粒子材质 _reviveDissolveParticleMaterial，跳过溶解边缘粒子");
+            return;
+        }
+
+        Transform timerRoot = TimerBgRoot;
+        RectTransform timerRt = timerRoot as RectTransform;
+        if (timerRt == null)
+        {
+            Debug.LogWarning("[复活转场] 找不到 timerBg RectTransform，跳过溶解边缘粒子");
+            return;
+        }
+
+        float worldH = timerRt.TransformVector(0f, Mathf.Max(timerRt.rect.height, 1f), 0f).magnitude;
+        if (worldH <= 0.0001f) worldH = 1f;
+
+        GameObject go = new GameObject("ReviveDissolveParticles");
+        go.layer = gameObject.layer;
+        go.transform.SetParent(transform, false);
+        go.transform.localPosition = Vector3.zero;
+        go.transform.localRotation = Quaternion.identity;
+        go.transform.localScale = Vector3.one;
+
+        ParticleSystem ps = go.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
+        ParticleSystem.MainModule main = ps.main;
+        main.loop = false;
+        main.playOnAwake = false;
+        main.duration = 5f;
+        main.useUnscaledTime = true;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.scalingMode = ParticleSystemScalingMode.Local;
+        main.maxParticles = 256;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(ReviveDissolveParticleLifeMin, ReviveDissolveParticleLifeMax);
+        main.startSpeed = new ParticleSystem.MinMaxCurve(0f);
+        main.startSize = new ParticleSystem.MinMaxCurve(worldH * ReviveDissolveParticleSizeMin, worldH * ReviveDissolveParticleSizeMax);
+        main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+        main.gravityModifier = -0.05f;
+
+        ParticleSystem.EmissionModule emission = ps.emission;
+        emission.enabled = false; // 手动 Emit：沿溶解线位置精确发射
+
+        ParticleSystem.ShapeModule shape = ps.shape;
+        shape.enabled = false;
+
+        ParticleSystem.ColorOverLifetimeModule colorOverLifetime = ps.colorOverLifetime;
+        colorOverLifetime.enabled = true;
+        Gradient fade = new Gradient();
+        fade.SetKeys(
+            new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+            new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.9f, 0.55f), new GradientAlphaKey(0f, 1f) });
+        colorOverLifetime.color = new ParticleSystem.MinMaxGradient(fade);
+
+        ParticleSystem.SizeOverLifetimeModule sizeOverLifetime = ps.sizeOverLifetime;
+        sizeOverLifetime.enabled = true;
+        sizeOverLifetime.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
+            new Keyframe(0f, 1f, 0f, 0f),
+            new Keyframe(1f, 0f, 0f, 0f)));
+
+        ParticleSystem.RotationOverLifetimeModule rotationOverLifetime = ps.rotationOverLifetime;
+        rotationOverLifetime.enabled = true;
+        rotationOverLifetime.z = new ParticleSystem.MinMaxCurve(-1.8f, 1.8f);
+
+        ParticleSystemRenderer renderer = go.GetComponent<ParticleSystemRenderer>();
+        renderer.renderMode = ParticleSystemRenderMode.Billboard;
+        renderer.sharedMaterial = _reviveDissolveParticleMaterial;
+
+        // 与 ShadowMissile 粒子同一排序层（盖在倒计时 UI 之上）
+        int sortingLayerId = SortingLayer.NameToID("UpPopPanel");
+        int sortingOrder = 2;
+        if (_reviveMissileInstance != null)
+        {
+            ParticleSystemRenderer missileRenderer = _reviveMissileInstance.GetComponentInChildren<ParticleSystemRenderer>(true);
+            if (missileRenderer != null)
+            {
+                sortingLayerId = missileRenderer.sortingLayerID;
+                sortingOrder = missileRenderer.sortingOrder + 1;
+            }
+        }
+        renderer.sortingLayerID = sortingLayerId;
+        renderer.sortingOrder = sortingOrder;
+
+        ps.Play(true);
+        _reviveDissolveParticleObject = go;
+        _reviveDissolveParticles = ps;
+    }
+
+    /// <summary>
+    /// 按当前溶解进度（0→1，对应从左到右的溶解线位置）沿 timerBg 边缘发射消散光点：
+    /// 越靠左越早发射；粒子向上飘散、旋转并淡出缩小。
+    /// </summary>
+    private void EmitReviveDissolveParticles(float progress)
+    {
+        if (_reviveDissolveParticles == null) return;
+
+        Transform timerRoot = TimerBgRoot;
+        RectTransform timerRt = timerRoot as RectTransform;
+        if (timerRt == null) return;
+
+        float clamped = Mathf.Clamp01(progress);
+        float delta = clamped - _reviveDissolveLastProgress;
+        _reviveDissolveLastProgress = clamped;
+        if (delta <= 0f) return;
+
+        _reviveDissolveEmitAccum += delta * ReviveDissolveParticleCount;
+        int emitCount = Mathf.FloorToInt(_reviveDissolveEmitAccum);
+        _reviveDissolveEmitAccum -= emitCount;
+        if (emitCount <= 0) return;
+        if (emitCount > 16) emitCount = 16;
+
+        Rect rect = timerRt.rect;
+        if (rect.width <= 0.0001f || rect.height <= 0.0001f) return;
+
+        float worldH = timerRt.TransformVector(0f, rect.height, 0f).magnitude;
+        if (worldH <= 0.0001f) worldH = 1f;
+        Vector3 worldRight = timerRt.right;
+        Vector3 worldUp = timerRt.up;
+
+        // 溶解线位置：progress 0 在左侧外、1 在右侧外
+        float edgeU = Mathf.Lerp(-0.04f, 1.04f, clamped);
+
+        for (int i = 0; i < emitCount; i++)
+        {
+            float u = Mathf.Clamp01(edgeU + Random.Range(-ReviveDissolveParticleEdgeJitter, ReviveDissolveParticleEdgeJitter));
+            float v = Random.Range(0f, 1f);
+            Vector3 localPos = new Vector3(
+                Mathf.Lerp(rect.xMin, rect.xMax, u),
+                Mathf.Lerp(rect.yMin, rect.yMax, v),
+                0f);
+            Vector3 worldPos = timerRt.TransformPoint(localPos);
+
+            ParticleSystem.EmitParams ep = new ParticleSystem.EmitParams();
+            ep.position = worldPos;
+            ep.velocity = worldRight * (Random.Range(-ReviveDissolveParticleDrift, ReviveDissolveParticleDrift) * worldH)
+                          + worldUp * (Random.Range(ReviveDissolveParticleRiseMin, ReviveDissolveParticleRiseMax) * worldH);
+            ep.startSize = Random.Range(ReviveDissolveParticleSizeMin, ReviveDissolveParticleSizeMax) * worldH;
+            ep.startLifetime = Random.Range(ReviveDissolveParticleLifeMin, ReviveDissolveParticleLifeMax);
+            ep.startColor = new Color(1f, 0.84f, 0.42f, Random.Range(0.9f, 1f));
+            ep.rotation = Random.Range(0f, 360f);
+            ep.angularVelocity = Random.Range(-80f, 80f);
+            _reviveDissolveParticles.Emit(ep, 1);
+        }
+    }
+
+    /// <summary>让残留粒子自然淡出后再销毁发射器（销毁延迟 = 最长寿命 + 余量）</summary>
+    private void ReleaseReviveDissolveParticles()
+    {
+        if (_reviveDissolveParticles != null)
+            _reviveDissolveParticles.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+
+        GameObject go = _reviveDissolveParticleObject;
+        _reviveDissolveParticleObject = null;
+        _reviveDissolveParticles = null;
+        _reviveDissolveEmitAccum = 0f;
+        _reviveDissolveLastProgress = 0f;
+        if (go != null)
+            Destroy(go, ReviveDissolveParticleDestroyDelay);
+    }
+
+    /// <summary>立即销毁溶解粒子发射器（复位 / 退关 / 异常中断时使用）</summary>
+    private void DestroyReviveDissolveParticles()
+    {
+        GameObject go = _reviveDissolveParticleObject;
+        _reviveDissolveParticleObject = null;
+        _reviveDissolveParticles = null;
+        _reviveDissolveEmitAccum = 0f;
+        _reviveDissolveLastProgress = 0f;
+        if (go != null)
+            Destroy(go);
+    }
+
+    /// <summary>
+    /// 实例化 ShadowMissile 粒子并沿直线飞入 timerBg 位置；
+    /// 抵达后粒子保持激活并继续原位播放，由 CoReviveTimerTransition 控停 0.5s 后销毁。
+    /// 预制体优先用 ChessPlayArea 上绑定的引用，未绑定时回退从 useritems 包加载。
+    /// </summary>
+    private IEnumerator FlyReviveMissileToPauseBtn(Vector3 startWorld, Vector3 targetWorld)
+    {
+        GameObject prefab = _reviveMissilePrefab;
+        if (prefab == null)
+            prefab = AdvancedBundleLoader.SharedInstance.LoadGameObject("useritems", "ShadowMissile");
+        if (prefab == null)
+        {
+            Debug.LogWarning("[复活转场] 未找到 ShadowMissile 粒子预制体，跳过飞入 pauseBtn 动效");
+            yield break;
+        }
+
+        _reviveMissileInstance = Instantiate(prefab, transform);
+        _reviveMissileInstance.name = "ReviveShadowMissile";
+        _reviveMissileInstance.transform.SetAsLastSibling();
+        _reviveMissileInstance.transform.position = startWorld;
+        _reviveMissileInstance.SetActive(true);
+        // 在正确位置清掉预热粒子后从头播放
+        RestartParticles(_reviveMissileInstance);
+
+        if (ReviveClockFlyDuration <= 0f)
+        {
+            Destroy(_reviveMissileInstance);
+            _reviveMissileInstance = null;
+            yield break;
+        }
+
+        Tween flyTween = _reviveMissileInstance.transform
+            .DOMove(targetWorld, ReviveClockFlyDuration)
+            .SetEase(Ease.InOutSine);
+        yield return flyTween.WaitForCompletion();
+        // 抵达后不停播、不销毁：保持原位持续播放，等待停住计时与溶解衔接
+    }
+
+    /// <summary>溶解播完：把两处 UIDissolve 固定到 1 并隐藏 timerBg（底板 + 文字）</summary>
+    private void FinishReviveTimerHide()
+    {
+        EnsureTimerDissolveRefs();
+        ApplyTimerDissolveFactor(1f);
+        // 边缘光点不再新增，等残余粒子淡出后销毁
+        ReleaseReviveDissolveParticles();
+        Transform timerRoot = TimerBgRoot;
+        if (timerRoot != null && timerRoot.gameObject.activeSelf)
+            timerRoot.gameObject.SetActive(false);
     }
     
     /// <summary>
@@ -1020,8 +1535,8 @@ public partial class ChessPlayArea
             Color targetColor = (targetFill >= 1f || currentVisualCount > 0) ? Color.white : new Color(0.5f, 0.5f, 0.5f, 1f);
             _pupaIcon.color = targetColor;
             
-            // 3. 游戏进行中加分，花 0.3 秒平滑过渡过去
-            pupaProgressBar.DOFillAmount(targetFill, 0.3f).SetEase(Ease.OutQuad).OnComplete(() => 
+            // 3. 游戏进行中加分，花 0.15 秒平滑过渡过去（压短以便在结算横幅出现前补满）
+            pupaProgressBar.DOFillAmount(targetFill, PupaProgressFillDuration).SetEase(Ease.OutQuad).OnComplete(() => 
             {
                 if (isJustCompleted)
                 {

@@ -1167,6 +1167,19 @@ public partial class ChessPlayArea
         _comboScreenFX.SetActive(isCombo);
     }
    
+    // ======================= 飞向蝉蛹粒子节奏 =======================
+    /// <summary>飞向蝉蛹的粒子飞行时长系数：时长 = 距离 × 系数（原 0.5，1.4~2.2s 太慢，会晚于结算横幅）</summary>
+    private const float PupaFlyDistanceFactor = 0.22f;
+    private const float PupaFlyMinDuration = 0.4f;
+    private const float PupaFlyMaxDuration = 0.75f;
+    /// <summary>蝉蛹进度环平滑补满时长（原 0.3s，压短以便在结算横幅前同步完成）</summary>
+    private const float PupaProgressFillDuration = 0.15f;
+    /// <summary>结算前等待飞向蝉蛹粒子的安全上限（防止异常情况下卡住横幅）</summary>
+    private const float PupaFlyWaitTimeout = 1.2f;
+
+    /// <summary>当前仍在飞行中的蝉蛹进度粒子数量（0 表示全部已落地）</summary>
+    private int _pupaFlyInFlightCount;
+
     /// <summary>
     /// 飞向顶部 Header 的蝶蛹 UI
     /// </summary>
@@ -1181,6 +1194,7 @@ public partial class ChessPlayArea
             return;
         }
         particle.SetActive(false);
+        particle.transform.DOKill();
         particle.transform.position = startPos;
         TrailRenderer[] trails = particle.GetComponentsInChildren<TrailRenderer>(true);
         foreach (var t in trails) t.Clear();
@@ -1192,21 +1206,46 @@ public partial class ChessPlayArea
         Vector3 endPos = pupaProgressBar.transform.position;
         // ==========================================
         // 🌟 核心动态时间计算：距离 ÷ 速度 = 时间
+        // ★ 加快出现与到达：缩短钳制区间，并改用 OutQuad（一起飞就快速前冲，不再 InQuad 慢起动）
         // ==========================================
         float distance = Vector3.Distance(startPos, endPos);
-        float duration = Mathf.Clamp(distance*0.5f, 1.4f, 2.2f);
+        float duration = Mathf.Clamp(distance * PupaFlyDistanceFactor, PupaFlyMinDuration, PupaFlyMaxDuration);
         
         Vector3 midPos = (startPos + endPos) / 2f;
         midPos.x -= distance * 0.3f; // 向右侧弯曲弧线，和禅意分岔开
 
         Vector3[] path = new Vector3[] { startPos, midPos, endPos };
 
-        particle.transform.DOPath(path, duration, PathType.CatmullRom).SetEase(Ease.InQuad).OnComplete(() => 
+        _pupaFlyInFlightCount++;
+        particle.transform.DOPath(path, duration, PathType.CatmullRom).SetEase(Ease.OutQuad).OnComplete(() => 
         {
             _pupaTrailPool.ReturnObjectToPool(particle.GetComponent<PoolObject>());
             // 🌟 命中！通知头部 UI 更新蝶蛹进度！
             UpdatePupaProgress(targetScore, false);
+            _pupaFlyInFlightCount = Mathf.Max(0, _pupaFlyInFlightCount - 1);
         });
+    }
+
+    /// <summary>
+    /// 结算横幅出现前：等待仍在飞行的蝉蛹进度粒子全部落地，保证进度环先同步再出横幅。
+    /// 超时则直接按最终分数瞬间补齐（兜底），不让横幅被异常情况卡住。
+    /// </summary>
+    private IEnumerator WaitForPupaFlyFinishedBeforeBanner()
+    {
+        if (_pupaFlyInFlightCount <= 0) yield break;
+
+        float deadline = Time.realtimeSinceStartup + PupaFlyWaitTimeout;
+        while (_pupaFlyInFlightCount > 0 && Time.realtimeSinceStartup < deadline)
+        {
+            yield return null;
+        }
+
+        if (_pupaFlyInFlightCount > 0)
+        {
+            _pupaFlyInFlightCount = 0;
+            int finalScore = ChessStageController.Instance.CurrentTotalScore;
+            UpdatePupaProgress(finalScore, true);
+        }
     }
     
     /// <summary>

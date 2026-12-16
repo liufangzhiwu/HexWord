@@ -587,7 +587,7 @@ public class FishInfoController : MonoBehaviour
 
     /// <summary>
     /// 记录一次通关的答词速度采样。按需求口径 V = 通关时长 / 本关词量（秒/词）。
-    /// 概率式 A×T/(V×S) 与移动式 A×T/V 均以「秒/词」V 代入（见 SimulateRobots）。
+    /// 概率式 A×T/(V×S)、移动式 A×T×V 均以「秒/词」V 代入（见 SimulateRobots）。
     /// V' 取最近 9 条采样（≈ 解锁前 9 关 + 后续滚动窗口）的中位数。
     /// </summary>
     public void RecordLevelSpeed(int wordCount, int seconds)
@@ -806,7 +806,8 @@ public class FishInfoController : MonoBehaviour
 
     /// <summary>
     /// 记录玩家在关卡内消耗的道具，用于宽容系数 Z：
-    /// 灯泡 -1、蝴蝶 -0.5、火箭 -3，在下一次"通关节点"刷新时统一扣除。
+    /// 灯泡 -0.1、蝴蝶 -0.05、火箭 -0.3，在下一次"通关节点"刷新时统一扣除（2026-12-16 需求调整）。
+    /// Z 初始 1、每道具扣 a、最小 0。
     /// </summary>
     public void NoteToolUsed(LimitRewordType type)
     {
@@ -815,14 +816,14 @@ public class FishInfoController : MonoBehaviour
 
         switch (type)
         {
-            case LimitRewordType.Tipstool:
-                save.pendingToolPenalty += 1f;
+            case LimitRewordType.Tipstool:      // 灯泡 a=0.1
+                save.pendingToolPenalty += 0.1f;
                 break;
-            case LimitRewordType.Butterfly:
-                save.pendingToolPenalty += 0.5f;
+            case LimitRewordType.Butterfly:     // 蝴蝶 a=0.05
+                save.pendingToolPenalty += 0.05f;
                 break;
-            case LimitRewordType.AutoComplete:
-                save.pendingToolPenalty += 3f;
+            case LimitRewordType.AutoComplete:  // 火箭 a=0.3
+                save.pendingToolPenalty += 0.3f;
                 break;
         }
     }
@@ -906,10 +907,10 @@ public class FishInfoController : MonoBehaviour
     /// 逐个机器人判定：
     ///   通关概率 P = 能力系数A × 时间系数(T/(V×S)) + 懈怠系数L；
     ///   本次刷新不通关的机器人数量受配置上限约束，满了则后面的机器人必通关；
-    ///   通关 → 移动距离 = A×T÷V×宽容系数Z×(L+1) + 随机数{-2..2}，取整后最小 9，L 清零；
+    ///   通关 → 移动距离 = A×T×V×宽容系数Z×(L+1) + 随机数{-2..2}，取整后最小 9，L 清零；
     ///   不通关 → 移动 0，L += 0.5。
     /// 说明：V 为"秒/词"（通关时长÷词量，数值越小越快），S 为本次刷新的通关词量，T 为本次刷新间隔（秒）。
-    ///   公式里 V 作除数，与旧口径"词/秒"作乘数数值等价（1/V），机器人行为不变。
+    ///   2026-12-16 需求：移动距离按需求字面直接乘 V（秒/词口径）；概率式 timeFactor 仍为 T/(V×S)。
     /// </summary>
     private void SimulateRobots(float t, float v, int s, int target)
     {
@@ -985,8 +986,8 @@ public class FishInfoController : MonoBehaviour
 
             float laxityBeforePass = ai.laxity;
             float luck = UnityEngine.Random.Range(-2, 3);
-            // V 为"秒/词"，1/V 与旧"词/秒"数值等价：A×T÷V×Z×(L+1)
-            float move = ability * t / v * z * (ai.laxity + 1f) + luck;
+            // 2026-12-16 需求：V 用「秒/词」口径，移动距离按需求字面直接乘 V：A×T×V×Z×(L+1)
+            float move = ability * t * v * z * (ai.laxity + 1f) + luck;
             // ★ 需求：移动距离取整后，每次移动最小为 9（避免 A/T 较小时机器人几乎不动）
             int delta = Mathf.Max(9, Mathf.RoundToInt(move));
             int oldProgress = ai.Puzzleprogress;
@@ -1001,9 +1002,9 @@ public class FishInfoController : MonoBehaviour
                 ai.finishOrder = NextFinishOrder(save);
             }
 
-            // ★ [Fish] 行动距离规则逐项展开：A×T÷V×Z×(L+1) + 随机{-2..2} → 取整、最小 9
+            // ★ [Fish] 行动距离规则逐项展开：A×T×V×Z×(L+1) + 随机{-2..2} → 取整、最小 9
             Debug.Log($"[Fish] 机器人行动[{ai.ainame}] {(forcedPass ? "强制通关" : "通关")}: " +
-                      $"A={ability:F3}×T={t:F2}÷V={v:F3}×Z={z:F3}×(L+1)={laxityBeforePass + 1f:F2} + 随机={luck}, " +
+                      $"A={ability:F3}×T={t:F2}×V={v:F3}×Z={z:F3}×(L+1)={laxityBeforePass + 1f:F2} + 随机={luck}, " +
                       $"P={p:F4}{(forcedPass ? "(强制)" : $"/随机{roll:F4}")}, 距离={move:F2}→取整/最小9={delta}, " +
                       $"进度 {oldProgress}→{ai.Puzzleprogress}/{target}（时间线上限{cap}, 段{reachedSegments}/{TimelineSegmentCount}）, " +
                       $"L={laxityBeforePass:F2}→0, 等级={ai.ailevel}, 到达序={(ai.finishOrder > 0 ? ai.finishOrder.ToString() : "未到达")}");

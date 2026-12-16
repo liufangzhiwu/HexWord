@@ -1610,7 +1610,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
   m_AnchoredPosition: {x: 302, y: -89}
-  m_SizeDelta: {x: 90, y: 160}
+  m_SizeDelta: {x: 135, y: 160}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &6957942754452756699
 CanvasRenderer:
@@ -1653,7 +1653,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: 60
+  m_Text: 100
 --- !u!114 &7730611988019537486
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -2464,7 +2464,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: 60
+  m_Text: 100
 --- !u!114 &6874899725570900181
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -12159,6 +12159,8 @@ MonoBehaviour:
   goldReviveCountText: {fileID: 0}
   goldReviveIcon2: {fileID: 0}
   goldReviveCountText2: {fileID: 0}
+  reviveClockTemplate: {fileID: 8296371530581054645}
+  reviveClockMaterial: {fileID: 2100000, guid: dc107f6cf04b2e44caf5134e7c9bac45, type: 2}
   snapDuration: 0.2
   snapSmoothness: 0.6
   stopVelocityThreshold: 50

@@ -602,6 +602,9 @@ public class AdRuleManager : MonoBehaviour
                 //   放到下一帧之后再判定，避免与同一时刻补弹的结算礼包（AdsDiscountScreen）叠成两个弹窗。
                 StartCoroutine(CoShowInterstitialGiftAfterClosed(chessGiftClearedStage));
             }
+
+            // 全屏广告内部收起了横幅，结束后按当前白名单界面状态恢复/保持隐藏
+            ScheduleBannerRefreshAfterAd();
         });
     }
 
@@ -616,21 +619,90 @@ public class AdRuleManager : MonoBehaviour
         TryShowInterstitialGift(chessGiftClearedStage);
     }
 
-    /// <summary>展示 Banner</summary>
+    // ======================= Banner 场景白名单 =======================
+    // 需求（2026-12-16）：横幅只允许在「拼字玩法暂停弹窗（PauseGameScreen）」
+    // 与「拼字结算页（ChessFinishView）」两个场景展示，且受插屏开关 InterAdsSwitch 与去广告状态控制；
+    // 这两个界面关闭时隐藏横幅。
+    // 这里用独立标志记录场景可见性：面板关闭动画期间 GameObject 仍是 active、
+    // 全屏广告结束回调也可能晚于面板关闭，若只靠直接 Show/Hide 容易被时序误关或误开。
+    private bool _bannerScenePauseVisible;
+    private bool _bannerSceneFinishVisible;
+
+    /// <summary>
+    /// 由 PauseGameScreen / ChessFinishView 在打开、开始关闭时上报自身可见性。
+    /// 仅这两个白名单场景会触发横幅显隐；其余场景调用无效。
+    /// </summary>
+    public void SetBannerSceneVisible(string panelName, bool visible)
+    {
+        bool changed = false;
+        if (panelName == PanelType.PauseGameScreen)
+        {
+            if (_bannerScenePauseVisible != visible) { _bannerScenePauseVisible = visible; changed = true; }
+        }
+        else if (panelName == PanelType.ChessFinishView)
+        {
+            if (_bannerSceneFinishVisible != visible) { _bannerSceneFinishVisible = visible; changed = true; }
+        }
+        else
+        {
+            return;
+        }
+
+        if (changed) RefreshBannerVisibility();
+    }
+
+    /// <summary>当前是否有允许展示横幅的白名单界面处于打开状态</summary>
+    private bool IsBannerAllowedSceneVisible => _bannerScenePauseVisible || _bannerSceneFinishVisible;
+
+    /// <summary>展示 Banner（受场景白名单 + 插屏开关 + 去广告控制）</summary>
     public void TryShowBanner()
     {
-        // if (!CanShowBanner())
-        // {
-        //     Debug.Log("[AdRule] Banner 拦截掉了");
-        //     return;
-        // }
-        // Game.self.Ads.ShowBanner();
+        if (!IsBannerAllowedSceneVisible)
+        {
+            Debug.Log("[AdRule] Banner 未展示：当前不在允许展示的界面（仅拼字暂停弹窗 / 拼字结算页）");
+            return;
+        }
+
+        if (!CanShowBanner())
+        {
+            Debug.Log("[AdRule] Banner 拦截掉了");
+            return;
+        }
+
+        if (Game.self == null || Game.self.Ads == null) return;
+        Game.self.Ads.ShowBanner();
     }
 
     /// <summary>关闭 Banner</summary>
     public void HideBannerAd()
     {
-        //Game.self.Ads.HideBanner();
+        if (Game.self == null || Game.self.Ads == null) return;
+        Game.self.Ads.HideBanner();
+    }
+
+    /// <summary>按当前白名单界面与广告规则统一决定横幅显隐</summary>
+    private void RefreshBannerVisibility()
+    {
+        if (IsBannerAllowedSceneVisible && CanShowBanner())
+            TryShowBanner();
+        else
+            HideBannerAd();
+    }
+
+    /// <summary>
+    /// 全屏广告结束后延迟一帧按场景状态重算横幅显隐：
+    /// Ads_harmony 在播全屏广告前会收起横幅且不自动恢复（RestoreBannerAfterFullScreenAd 已关闭）。
+    /// </summary>
+    private void ScheduleBannerRefreshAfterAd()
+    {
+        if (!isActiveAndEnabled) return;
+        StartCoroutine(CoRefreshBannerAfterAd());
+    }
+
+    private IEnumerator CoRefreshBannerAfterAd()
+    {
+        yield return null;
+        RefreshBannerVisibility();
     }
 
     /// <summary>展示激励视频</summary>
@@ -644,6 +716,7 @@ public class AdRuleManager : MonoBehaviour
             }
 
             onComplete?.Invoke(success);
+            ScheduleBannerRefreshAfterAd();
         });
     }
 
@@ -658,6 +731,7 @@ public class AdRuleManager : MonoBehaviour
             }
 
             onComplete?.Invoke(success);
+            ScheduleBannerRefreshAfterAd();
         });
     }
 

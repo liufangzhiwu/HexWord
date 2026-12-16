@@ -15744,7 +15744,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &8255219253184258763
 RectTransform:
   m_ObjectHideFlags: 0
@@ -45433,6 +45433,7 @@ MonoBehaviour:
   pauseBtn: {fileID: 463543105801065211}
   gameTimeBg: {fileID: 2152979412422800276}
   _timerText: {fileID: 6748452025212466680}
+  _reviveMissilePrefab: {fileID: 150356, guid: 229d19090d1c71447994719decde0124, type: 3}
   emojiTip: {fileID: 1562117135691763244}
   HitsBtn: {fileID: 7054304002054029160}
   CompleteBtn: {fileID: 7504299721436695669}
@@ -45467,6 +45468,8 @@ MonoBehaviour:
   lightParticlePrefab: {fileID: 0}
   bulbDiscountMark: {fileID: 0}
   rocketDiscountMark: {fileID: 0}
+  _reviveDissolveParticleMaterial: {fileID: 2100000, guid: f5fccfaec41d82d40b16394db577306b,
+    type: 2}
 --- !u!1 &2784565535925853347
 GameObject:
   m_ObjectHideFlags: 0
@@ -60267,6 +60270,7 @@ GameObject:
   - component: {fileID: 7544233034734025338}
   - component: {fileID: 7288666695752855488}
   - component: {fileID: 6748452025212466680}
+  - component: {fileID: 6708233278708045716}
   m_Layer: 5
   m_Name: gameTimeText
   m_TagString: Untagged
@@ -60335,6 +60339,39 @@ MonoBehaviour:
     m_VerticalOverflow: 0
     m_LineSpacing: 1
   m_Text: 04:59
+--- !u!114 &6708233278708045716
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3054194485456333830}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce76b7a490bd74f34a2f2752641aea24, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_EffectFactor: 0
+  m_Width: 1
+  m_Softness: 0.172
+  m_Color: {r: 1, g: 1, b: 1, a: 1}
+  m_ColorMode: 1
+  m_TransitionTexture: {fileID: 2800000, guid: 3e04c247fb2604af186173fce0bc62de, type: 3}
+  m_EffectArea: 0
+  m_KeepAspectRatio: 1
+  m_Player:
+    play: 0
+    initialPlayDelay: 2.47
+    duration: 1
+    loop: 0
+    loopDelay: 0
+    updateMode: 1
+  m_Reverse: 0
+  m_VoronoiCellScale: 5
+  m_VoronoiOrder: 2
+  m_VoronoiEdgeStrength: 1.2
+  m_VoronoiJitterSpeed: 0.35
+  m_VoronoiDirNoise: 1.5
 --- !u!1 &3063022662640752969
 GameObject:
   m_ObjectHideFlags: 0
@@ -96140,6 +96177,7 @@ GameObject:
   - component: {fileID: 252346670398902044}
   - component: {fileID: 1442716946114827397}
   - component: {fileID: 3099855093154190939}
+  - component: {fileID: 6891492828709563244}
   m_Layer: 5
   m_Name: timerBg
   m_TagString: Untagged
@@ -96206,6 +96244,39 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 1
   m_PixelsPerUnitMultiplier: 1
+--- !u!114 &6891492828709563244
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5259561754293557382}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ce76b7a490bd74f34a2f2752641aea24, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_EffectFactor: 0
+  m_Width: 0.5
+  m_Softness: 0.5
+  m_Color: {r: 1, g: 1, b: 1, a: 1}
+  m_ColorMode: 2
+  m_TransitionTexture: {fileID: 2800000, guid: 3e04c247fb2604af186173fce0bc62de, type: 3}
+  m_EffectArea: 0
+  m_KeepAspectRatio: 0
+  m_Player:
+    play: 0
+    initialPlayDelay: 0
+    duration: 1
+    loop: 0
+    loopDelay: 0
+    updateMode: 0
+  m_Reverse: 0
+  m_VoronoiCellScale: 5
+  m_VoronoiOrder: 2
+  m_VoronoiEdgeStrength: 1.2
+  m_VoronoiJitterSpeed: 0.35
+  m_VoronoiDirNoise: 1.5
 --- !u!1 &5309323068197927218
 GameObject:
   m_ObjectHideFlags: 0

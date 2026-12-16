@@ -163,6 +163,8 @@ public class ChessFinishView : UIWindow
     protected override void OnEnable()
     {
         base.OnEnable();
+        // 横幅仅允许在暂停弹窗 / 拼字结算页展示（受插屏开关与去广告控制）
+        AdRuleManager.Instance?.SetBannerSceneVisible(PanelType.ChessFinishView, true);
         GameCoreManager.Instance.PanelState = PanelState.FinishPingPanel;
         SystemManager.Instance.ShowPanel(PanelType.HeaderSection);
         // 强制先刷新按钮状态
@@ -2242,12 +2244,16 @@ public class ChessFinishView : UIWindow
 
     public override void Close()
     {
+        // 关闭动作一开始就收起横幅（不等关闭动画结束触发 OnDisable）
+        AdRuleManager.Instance?.SetBannerSceneVisible(PanelType.ChessFinishView, false);
         base.Close();
         AchievementManager.Instance.DisableFinishAchieveTable();
     }
 
     protected override void OnDisable()
     {
+        // 兜底：对象被直接 SetActive(false) 等路径也要隐藏横幅
+        AdRuleManager.Instance?.SetBannerSceneVisible(PanelType.ChessFinishView, false);
         LimitTimeManager.Instance.OnDailyTimeUpdated -= UpdateTimeDisplay;
         DailyTaskManager.Instance.OnDailyButterflyTaskUI -= UpdateButterflyTime;
         LimitTimeManager.Instance.OnLimitTimeBtnUI -= UpdateSliderProgress;

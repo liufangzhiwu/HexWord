@@ -66,8 +66,16 @@ public class FailGameScreen : UIWindow, IPointerDownHandler, IPointerUpHandler
     [Tooltip("二次确认页金币按钮的数量文本（留空则运行时自动取 GoldAddTimeBtn2 下的 Text）")]
     [SerializeField] private Text goldReviveCountText2;
 
+    [Header("复活时钟飞入动效（复活后飞入暂停按钮）")]
+    [Tooltip("复活后实例化的时钟模板（FailGameScreen/UIBase/Content/clock）")]
+    [SerializeField] private GameObject reviveClockTemplate;
+    [Tooltip("时钟实例化后挂的材质（Eff_Menu_Text）")]
+    [SerializeField] private Material reviveClockMaterial;
+
     /// <summary>复活道具在 UserData.toolInfo 里的 id（见 UserData.GetToolIdByType）</summary>
     private const int ReviveToolId = 105;
+    /// <summary>金币复活的价格（金币）</summary>
+    private const int ReviveGoldCost = 100;
     /// <summary>蝴蝶道具在 UserData.toolInfo 里的 id（见 UserData.GetToolIdByType）</summary>
     private const int ButterflyToolId = 103;
 
@@ -935,15 +943,14 @@ public class FailGameScreen : UIWindow, IPointerDownHandler, IPointerUpHandler
         bool exhausted = ShopManager.shopManager.IsToolVideoExhausted(LimitRewordType.ReStartTool);
         
         bool isFree = !GameDataManager.Instance.UserData.hasUsedFreeRevive;
-        
-        adsCanUseTable.gameObject.SetActive(!isFree);
-        adsCanUseTable2.gameObject.SetActive(!isFree);
 
-        // X=0 → 次数文本一并隐藏（不再显示 0/a）
-        if (canUseTable != null&&!isFree)
+        // 每个面板只刷新自己的「剩余次数」表，避免两个面板互相把对方重新激活；
+        // 首次免费复活不消耗视频点，或视频点已用满（X=0）时隐藏 AdsCanUseTable。
+        bool showCountTable = !isFree && total >= 0 && !exhausted;
+        if (canUseTable != null)
         {
-            canUseTable.SetActive(total >= 0 && !exhausted);
-            if (total >= 0 && useCountText != null)
+            canUseTable.SetActive(showCountTable);
+            if (showCountTable && useCountText != null)
                 useCountText.text = $"{remain}/{total}";
         }
 
@@ -1212,13 +1219,13 @@ public class FailGameScreen : UIWindow, IPointerDownHandler, IPointerUpHandler
             return;
         }
 
-        bool isGold = GameDataManager.Instance.UserData.Gold >= 60;
+        bool isGold = GameDataManager.Instance.UserData.Gold >= ReviveGoldCost;
 
         if (isGold)
         {
             Debug.Log("使用金币复活！");
             // ★ 金币复活属于金币购买道具复活
-            GameDataManager.Instance.UserData.UpdateGold(-60, true, true, string.Empty,
+            GameDataManager.Instance.UserData.UpdateGold(-ReviveGoldCost, true, true, string.Empty,
                 ResReason.InLevel, ResReason.IdxBuyRevive);
 
             // ★ bug71：金币购买复活要和其它道具（灯泡/火箭）保持同一套上报逻辑 ——
@@ -1296,12 +1303,40 @@ public class FailGameScreen : UIWindow, IPointerDownHandler, IPointerUpHandler
     /// </param>
     private void ExecuteRevive(bool autoUseGrantedButterfly = false)
     {
+        // 复活转场：实例化时钟节点（挂 Eff_Menu_Text 材质），挂到拼字玩法界面下
+        // 由 ChessPlayArea 播「抖动 → 飞入 pauseBtn → 倒计时 UIDissolve → 隐藏 timerBg」
+        GameObject reviveClock = SpawnReviveClock();
         SystemManager.Instance.HidePanel(PanelType.FailGameScreen);
         ChessStageController.Instance.CurrStageData.IsPausedOrFailed = false;
         GameDataManager.Instance.CommitGameData();
-        ChessPlayArea.Instance.ReviveGame(60f, autoUseGrantedButterfly); // 60f 只作为内部兜底秒数，界面已改为不限时
+        ChessPlayArea.Instance.ReviveGame(60f, autoUseGrantedButterfly, reviveClock); // 60f 只作为内部兜底秒数，界面已改为不限时
         
         EventDispatcher.instance.TriggerUpdateLayerCoin(false, false,false,true);
+    }
+
+    /// <summary>
+    /// 复活时实例化时钟对象：克隆模板节点到 ChessPlayArea 下，并挂上 Eff_Menu_Text 材质。
+    /// 模板或玩法界面缺失时返回 null，玩法侧会退化为只播倒计时溶解。
+    /// </summary>
+    private GameObject SpawnReviveClock()
+    {
+        if (reviveClockTemplate == null || ChessPlayArea.Instance == null) return null;
+
+        GameObject clock = Instantiate(reviveClockTemplate, ChessPlayArea.Instance.transform);
+        clock.name = "ReviveClock";
+        clock.SetActive(true);
+
+        RectTransform rt = clock.transform as RectTransform;
+        if (rt != null) rt.localScale = Vector3.one;
+
+        Image img = clock.GetComponent<Image>();
+        if (img != null)
+        {
+            if (reviveClockMaterial != null) img.material = reviveClockMaterial;
+            img.raycastTarget = false;
+        }
+        clock.transform.SetAsLastSibling();
+        return clock;
     }
 
     /// <summary>
