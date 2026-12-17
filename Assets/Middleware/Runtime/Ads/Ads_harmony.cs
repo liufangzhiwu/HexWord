@@ -6,10 +6,27 @@ using OpenHarmonyKits.Param;
 using OpenHarmonyKits.Signal;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
+using Newtonsoft.Json.Linq;
 
 namespace Middleware
 {
-    public class Ads_harmony : IAds
+    /// <summary>发给 ArkTS SDKManager.AdsLoad 的请求 JSON；reqTag 由桥接原样带回，用于匹配回包。</summary>
+    [Serializable]
+    internal class HarmonyRewardAdRequest
+    {
+        public string adId = "";
+        public int adType = AdTuning.HarmonyRewardAdType;
+        public int adCount = 1;
+        public int adWidth = AdTuning.RewardAdWidth;
+        public int adHeight = AdTuning.RewardAdHeight;
+        public string adSearchKeyword = "";
+        public bool isPreload = true;
+        public bool enableDirectReturnVideoAd = false;
+        public string oaid = "";
+        public string reqTag = "";
+    }
+
+    public class Ads_harmony : IAds, IRewardAdHost
     {
         // ================== 配置常量 ==================
         private const int MAX_POOL_SIZE = 2;
@@ -21,8 +38,6 @@ namespace Middleware
         //保持广告串行加载值为false
         private const bool STRICT_SERIAL_PER_ADTYPE = false;
 
-        private const string REWARD_AD_ID = "s1emwq0ad9";
-        private const string TIP_TOOL_REWARD_AD_ID = "e5dojfoi6c";
         private const string INTERSTITIAL_AD_ID = "i0tgl4g0bw";
 
         /// <summary>
@@ -60,6 +75,11 @@ namespace Middleware
 
         SignalHandler SignalHandlerObj;
         AdsStatusSignalHandle SignalReceiveObj;
+
+        // ================== 激励视频调度引擎（v4.2） ==================
+        private RewardAdEngine _rewardEngine;
+        /// <summary>激励视频专用桥接回调（必须持有引用，防止被 GC 回收）</summary>
+        private OpenHarmonyJSCallback _rewardLoadCallback;
 
         // ================== 预加载槽位 ==================
         private class CachedAd
@@ -149,6 +169,7 @@ namespace Middleware
         public void Init(float delay)
         {
             CreateAdsObj();
+            EnsureRewardEngine();
 
             UnityTimer.Delay(delay, () =>
             {
@@ -157,10 +178,16 @@ namespace Middleware
                 SignalHandler.Instance.RegisterSignalDelegate<AdsStatusSignal>(OnAdsStatusTrigger);
                 _uniqueId = Game.self.GetOAID();
 
-                // 直接登记预加载：广告请求需要等广告追踪授权（未授权只会少 OAID 出价，
-                // 不影响请求与播放；等授权会变成"没弹过追踪框的用户整局无激励"）。
                 Debug.Log("[AD] SDK 初始化完成");
             });
+        }
+
+        private void EnsureRewardEngine()
+        {
+            if (_rewardEngine != null) return;
+            _rewardEngine = new RewardAdEngine(this);
+            if (Application.isPlaying && !UIUtilities.isEditMode)
+                AdEngineTicker.Ensure(_rewardEngine);
         }
 
         public bool IsReady(Define.AdKey key) => true;
@@ -208,17 +235,17 @@ namespace Middleware
         public void OnEnterHomeScene()
         {
             _isInGameScene = true;
-            Debug.Log("[AD] 进入游戏，检查补池");
-            TryPreload(REWARD_AD_ID, AdType.Reward);
-            TryPreload(TIP_TOOL_REWARD_AD_ID, AdType.Reward);
+            EnsureRewardEngine();
+            _rewardEngine.EnterGameScene();
+            Debug.Log("[AD] 进入游戏（激励视频由 RewardAdEngine 接管补缓存）");
         }
 
         public void OnEnterGameScene()
         {
             _isInGameScene = true;
-            Debug.Log("[AD] 进入游戏场景，检查补池");
-            TryPreload(REWARD_AD_ID, AdType.Reward);
-            TryPreload(TIP_TOOL_REWARD_AD_ID, AdType.Reward);
+            EnsureRewardEngine();
+            _rewardEngine.EnterGameScene();
+            Debug.Log("[AD] 进入游戏场景（激励视频由 RewardAdEngine 接管补缓存）");
 
             // 注意：不要在这里调 LoadBannerAD()。
             // 鸿蒙侧 LoadBanner 现在会直接拉起横幅弹窗（加载即展示），
@@ -237,10 +264,6 @@ namespace Middleware
             }
 
             int maxpool = MAX_POOL_SIZE;
-            if (info.adId == REWARD_AD_ID)
-            {
-                maxpool = 1;
-            }
 
             if (GetPoolCount(info) >= maxpool)
             {
@@ -283,10 +306,6 @@ namespace Middleware
             {
                 var info = kv.Value;
                 int maxpool = MAX_POOL_SIZE;
-                if (info.adId == REWARD_AD_ID)
-                {
-                    maxpool = 1;
-                }
 
                 if (info.wantPreload
                     && !info.isLoading
@@ -355,10 +374,6 @@ namespace Middleware
             _submitQueue.Enqueue(info);
 
             int maxpool = MAX_POOL_SIZE;
-            if (info.adId == REWARD_AD_ID)
-            {
-                maxpool = 1;
-            }
 
             int adWidth = 720;
             int adHeight = 1280;
@@ -393,10 +408,6 @@ namespace Middleware
             info.isLoading = false;
 
             int maxpool = MAX_POOL_SIZE;
-            if (info.adId == REWARD_AD_ID)
-            {
-                maxpool = 1;
-            }
 
             if (ad != null)
             {
@@ -560,73 +571,25 @@ namespace Middleware
                 callback?.Invoke(true);
                 return;
             }
-         
-            ShowRewardInternal(key, TIP_TOOL_REWARD_AD_ID, callback);
+
+            CreateAdsObj();
+            EnsureRewardEngine();
+            Debug.Log($"[AD] 点击提示灯激励视频 key={key}");
+            _rewardEngine.ShowReward(RewardSlotId.TipTool, key, callback);
         }
 
         public void ShowReward(Define.AdKey key, Action<bool> callback)
         {
-            ShowRewardInternal(key, REWARD_AD_ID, callback);
-        }
-
-        private void ShowRewardInternal(Define.AdKey key, string adId, Action<bool> callback)
-        {
-            CreateAdsObj();
-
-            // 注：不再判断广告追踪授权 —— 未授权只会让 AdsKit 拿不到 OAID（非个性化、eCPM 低），
-            //     不会导致请求失败，这里若挡住就会变成"没弹过追踪框的用户整局看不到激励"。
-            Debug.Log($"[AD] 点击视频点：{adId}");
-
-            _currentAdKey = key;
-            _completeCallback = callback;
-            _adType = AdType.Reward;
-            _isGetRewarded = false;
-            _lastShowRewardAdsTime = DateTime.Now;
-
-            var info = GetOrCreateInfo(adId, AdType.Reward);
-            _currentSlot = info;
-
-            if (info.readyAds.Count > 0)
+            if (UIUtilities.isEditMode)
             {
-                var cached = info.readyAds[0];
-                // 检查是否过期
-                if ((DateTime.Now - cached.loadTime).TotalMinutes > AD_CACHE_EXPIRE_MINUTES)
-                {
-                    Debug.LogWarning($"[AD] 预加载广告已过期，丢弃并重新加载：{adId}");
-                    info.readyAds.RemoveAt(0);
-                    info.wantPreload = true;
-                    // 走点播等待流程
-                    CancelRetry(info);
-                    info.pendingShow = true;
-                    info.pendingKey = key;
-                    info.pendingCallback = callback;
-                    info.wantPreload = true;
-                    MessageSystem.Instance.ShowLoadingAnimation();
-                    PumpPreload();
-                    return;
-                }
-
-                info.readyAds.RemoveAt(0);
-
-                IsPlaying = true;
-                _isNeedShow_Field = true;
-                Debug.Log($"[AD] 使用预加载广告（命中池）：{adId}，剩余池={info.readyAds.Count}");
-
-                DisplayAd(cached.ad);
+                callback?.Invoke(true);
                 return;
             }
 
-            CancelRetry(info);
-
-            info.pendingShow = true;
-            info.pendingKey = key;
-            info.pendingCallback = callback;
-            info.wantPreload = true;
-
-            MessageSystem.Instance.ShowLoadingAnimation();
-
-            Debug.Log($"[AD] 点播等待：{adId}，本槽在途={info.isLoading}");
-            PumpPreload();
+            CreateAdsObj();
+            EnsureRewardEngine();
+            Debug.Log($"[AD] 点击激励视频(B1) key={key}");
+            _rewardEngine.ShowReward(RewardSlotId.B1, key, callback);
         }
 
         public void ShowInterstitial(Action<bool> callback)
@@ -911,18 +874,8 @@ namespace Middleware
 
             if (endedType == AdType.Reward)
             {
-                UnityTimer.Delay(0.5f, () =>
-                {
-                    foreach (var kv in _preloadInfos)
-                    {
-                        var info = kv.Value;
-                        if (info.adType == AdType.Reward && !info.isLoading)
-                        {
-                            info.wantPreload = true;
-                        }
-                    }
-                    PumpPreload();
-                });
+                // 激励视频：缓存/补缓存/探测/换新全部由 RewardAdEngine 负责，这里只通知播放结束
+                if (_rewardEngine != null) _rewardEngine.OnPlaybackEnded();
             }
         }
 
@@ -1178,6 +1131,156 @@ namespace Middleware
                 CallbackAd(false);
             }
         }
+
+        #region 激励视频引擎宿主（IRewardAdHost + 回包解析）
+
+        bool IRewardAdHost.IsPlaying { get { return IsPlaying; } }
+
+        bool IRewardAdHost.IsSdkReady
+        {
+            get
+            {
+                try { return OHSDKKitManager.OHKitAdsManagerObj != null; }
+                catch { return false; }
+            }
+        }
+
+        string IRewardAdHost.GetOaid()
+        {
+            return GetOaidForRequest();
+        }
+
+        void IRewardAdHost.ShowLoading()
+        {
+            if (MessageSystem.Instance != null) MessageSystem.Instance.ShowLoadingAnimation();
+        }
+
+        void IRewardAdHost.HideLoading()
+        {
+            if (MessageSystem.Instance != null) MessageSystem.Instance.HideLoadingAnimation();
+        }
+
+        /// <summary>
+        /// 发一条激励视频请求：直接调 ArkTS 的 OHKitAdsManager.LoadAdsOnUI（不走 OHSDKKitManager.LoadAds），
+        /// 请求 JSON 里多带 reqTag，回包由 SDKManager.ets 的补丁原样带回，便于三层广告位并行时按 reqTag 精确匹配。
+        /// </summary>
+        bool IRewardAdHost.SendRewardLoad(int reqTag, string adId)
+        {
+            try
+            {
+                var adsObj = EnsureAdsManagerObj();
+                if (adsObj == null)
+                {
+                    Debug.LogWarning("[AD][Engine] OHKitAdsManager 未就绪，跳过激励请求");
+                    return false;
+                }
+
+                if (_rewardLoadCallback == null)
+                    _rewardLoadCallback = new OpenHarmonyJSCallback(OnRewardLoadCallback);
+
+                var req = new HarmonyRewardAdRequest
+                {
+                    adId = adId,
+                    oaid = GetOaidForRequest(),
+                    reqTag = reqTag.ToString(),
+                };
+                string adParamJson = JsonUtility.ToJson(req);
+                string adOptionsJson = JsonUtility.ToJson(new AdOptions());
+
+                Debug.Log($"[AD][Engine] 发送激励请求 reqTag={reqTag} adId={adId} oaid={(string.IsNullOrEmpty(req.oaid) ? "<空>" : "已就绪")}");
+                adsObj.Call("LoadAdsOnUI", adParamJson, adOptionsJson, _rewardLoadCallback);
+                return true;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[AD][Engine] 发送激励请求异常：" + e.Message);
+                return false;
+            }
+        }
+
+        void IRewardAdHost.PlayRewardAd(Advertisement ad, RewardSlotId slot, Define.AdKey key, Action<bool> callback)
+        {
+            if (ad == null)
+            {
+                callback?.Invoke(false);
+                return;
+            }
+
+            _currentSlot = null;
+            _currentAdKey = key;
+            _completeCallback = callback;
+            _adType = AdType.Reward;
+            _isGetRewarded = false;
+            IsPlaying = true;
+            _isNeedShow_Field = true;
+
+            if (MessageSystem.Instance != null) MessageSystem.Instance.HideLoadingAnimation();
+            Debug.Log($"[AD][Engine] 播放激励视频 slot={slot} key={key} adUid={ad.uniqueId}");
+            DisplayAd(ad);
+        }
+
+        private OpenHarmonyJSObject EnsureAdsManagerObj()
+        {
+            OpenHarmonyJSObject adsObj = OHSDKKitManager.OHKitAdsManagerObj;
+            if (adsObj == null)
+            {
+                var _ = OHSDKKitManager.Instance;
+                adsObj = OHSDKKitManager.OHKitAdsManagerObj;
+            }
+            return adsObj;
+        }
+
+        /// <summary>ArkTS 回包入口：args[0]=type("AdsLoad")，args[1]=data(JSON，含 reqTag)。</summary>
+        private object OnRewardLoadCallback(params OpenHarmonyJSObject[] args)
+        {
+            try
+            {
+                string type = (args != null && args.Length > 0 && args[0] != null) ? args[0].As<string>() : "";
+                string data = (args != null && args.Length > 1 && args[1] != null) ? args[1].As<string>() : "";
+                Debug.Log($"[AD][Engine] 收到激励回包 type={type} data={Truncate(data, 240)}");
+
+                int reqTag = -1;
+                var result = new RewardLoadResult();
+                if (!string.IsNullOrEmpty(data))
+                {
+                    var jo = JObject.Parse(data);
+                    var tagTok = jo["reqTag"];
+                    if (tagTok != null) int.TryParse(tagTok.ToString(), out reqTag);
+
+                    result.Code = jo["code"] != null ? jo["code"].ToString() : "";
+                    result.Message = jo["message"] != null ? jo["message"].ToString() : "";
+                    var adsTok = jo["ads"] as JArray;
+                    if (adsTok != null && adsTok.Count > 0)
+                        result.Ad = adsTok[0].ToObject<Advertisement>();
+
+                    result.Success = string.IsNullOrEmpty(result.Code) && result.Ad != null;
+                }
+
+                if (reqTag <= 0)
+                {
+                    Debug.LogWarning($"[AD][Engine] 激励回包缺少 reqTag（SDKManager.ets 补丁未生效？回包被丢弃）data={Truncate(data, 200)}");
+                    return true;
+                }
+
+                if (_rewardEngine != null)
+                    _rewardEngine.OnLoadResponse(reqTag, result, Time.unscaledTimeAsDouble);
+                else
+                    Debug.LogWarning("[AD][Engine] 引擎未初始化，丢弃激励回包");
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[AD][Engine] 解析激励回包异常：" + e.Message);
+            }
+            return true;
+        }
+
+        private static string Truncate(string s, int max)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s.Length <= max ? s : s.Substring(0, max) + "...";
+        }
+
+        #endregion
 
         #endregion
     }

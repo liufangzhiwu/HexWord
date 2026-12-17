@@ -110,6 +110,21 @@ public class CompetitionStart : UIWindow
             FishInfoController.FormatStartMatchNumber(targetWordCount),
             FishInfoController.FormatStartMatchNumber(upNumber));
         SplitStartDescription(full, out string wordLine, out string upLine);
+
+        // ★ 当 KoiTurn.UpNumber = 1 时，下方红字（nexttips）改读 CarpMatchStartDes1（不再显示拆出的晋级行）。
+        //   与 CarpMatchStartDes 同样支持 {0}/{1} 占位（依次填目标词量、晋级人数）；表里缺该 key 时回落原晋级行。
+        if (upNumber == 1)
+        {
+            string des1Template = fish.GetMatchText("CarpMatchStartDes1");
+            if (!string.IsNullOrEmpty(des1Template) && des1Template != "CarpMatchStartDes1")
+            {
+                upLine = FishInfoController.FormatMatchText(
+                    des1Template,
+                    FishInfoController.FormatStartMatchNumber(targetWordCount),
+                    FishInfoController.FormatStartMatchNumber(upNumber));
+            }
+        }
+
         SetAutoFitText(targettips, wordLine);
         SetAutoFitText(nexttips, upLine);
 

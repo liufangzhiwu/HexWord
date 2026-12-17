@@ -1039,7 +1039,7 @@ public partial class AnalyticMgr
     /// 当计时异常（duration 约等于 0）时，用本局词耗时之和兜底并打标，避免把 0 当正常值上报。
     /// </summary>
     public static void LevelCompleted(float duration, float energy, float zenScore = 0f, int maxCombo = 0,
-        int packVariant = 0)
+        int packVariant = 0, int propsUsed = 0, int retryUsed = 0)
     {
         bool durationFallback = false;
         // 兜底判据必须是"相对"的：词耗时之和来自 Time.deltaTime（单调、暂停不计），
@@ -1069,9 +1069,14 @@ public partial class AnalyticMgr
             { "zen_score", zenScore },
             { "max_combo", maxCombo},
             // 关卡包版本：0=标准 7=高手 9=大师（前期难度分层分群用）
-            { "pack_variant", packVariant }
+            { "pack_variant", packVariant },
+            // 本关主动使用的道具数量：灯泡 + 火箭 + 复活（复活前后合并计），蝴蝶不算
+            { "props_used", Mathf.Max(0, propsUsed) },
+            // 本关复活次数：复活改为不限时后只可能为 0 或 1
+            { "Retry_used", Mathf.Max(0, retryUsed) }
         };
         Game.self.Analytics.LogEvent("level_completed", thinkProps, Define.DataTarget.Think);
+        Debug.Log($"[埋点] level_completed: props_used={Mathf.Max(0, propsUsed)}, Retry_used={Mathf.Max(0, retryUsed)}");
     }
 
     /// <summary>

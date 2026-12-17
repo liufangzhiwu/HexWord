@@ -389,7 +389,7 @@ public class BowlView : MonoBehaviour, IPointerDownHandler, IPointerUpHandler
         isPlaceholder = true;
         _bg.gameObject.SetActive(false);
         _textDisplay.gameObject.SetActive(false);
-        _emojiDisplay.gameObject.SetActive(false);
+        if (_emojiDisplay != null) _emojiDisplay.gameObject.SetActive(false);
         _badgeGroup.SetActive(false);
         _mesk.SetActive(false);
     

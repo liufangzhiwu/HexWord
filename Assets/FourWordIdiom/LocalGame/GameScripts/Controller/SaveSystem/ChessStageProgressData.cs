@@ -61,6 +61,8 @@ public class ChessStageProgressData
     public bool IsGoldLevel = false;      // 本关是否出金币
     public bool IsGrandSlamGold = false;  // 本关是否为大满贯
     public bool HasTriggeredIceBreakTip = false; // 本关是否已经触发过破冰提示
+    public bool ReorganizeBroomShown = false;   // 本关"重新整理"道具是否已出现且尚未使用（出现后不自动消失，随关卡进度保存，重玩/进下一关重置）
+    public int ReorganizeBroomSlot = -1;        // 整理道具所在字盘槽位（目标行*每行列数+列），用于续局还原位置
     #endregion
 
     public string SaveFileName;
@@ -98,6 +100,8 @@ public class ChessStageProgressData
         this.IsGoldLevel = false;
         this.IsGrandSlamGold = false;
         this.HasTriggeredIceBreakTip = false; 
+        this.ReorganizeBroomShown = false;
+        this.ReorganizeBroomSlot = -1;
     }
 
     public void InitializeFromExisting(ChessStageProgressData sourceData)
@@ -223,6 +227,8 @@ public class ChessStageProgressData
         this.IsGoldLevel = sourceData.IsGoldLevel;
         this.IsGrandSlamGold = sourceData.IsGrandSlamGold;
         this.HasTriggeredIceBreakTip = sourceData.HasTriggeredIceBreakTip;
+        this.ReorganizeBroomShown = sourceData.ReorganizeBroomShown;
+        this.ReorganizeBroomSlot = sourceData.ReorganizeBroomSlot;
     }
     #endregion
 

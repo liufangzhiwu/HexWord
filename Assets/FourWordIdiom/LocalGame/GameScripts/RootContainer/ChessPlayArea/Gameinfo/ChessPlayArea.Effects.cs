@@ -1029,10 +1029,10 @@ public partial class ChessPlayArea
         }
         // 1. 发射禅意分粒子 (对/错)
         FlyToZenScore(startPos, newScore, scoreDiff, isDeduction, scoreEventSeq);
-        // 2. 如果是加分，发射蝶蛹粒子
+        // 2. 如果是加分，发射蝶蛹粒子（连词得分：原速原效果，不提速）
         if (!isDeduction)
         {
-            FlyToPupa(startPos, newScore);
+            FlyToPupa(startPos, newScore, false);
         }
     }
     
@@ -1168,7 +1168,7 @@ public partial class ChessPlayArea
     }
    
     // ======================= 飞向蝉蛹粒子节奏 =======================
-    /// <summary>飞向蝉蛹的粒子飞行时长系数：时长 = 距离 × 系数（原 0.5，1.4~2.2s 太慢，会晚于结算横幅）</summary>
+    /// <summary>结算补满场景的飞向蝉蛹粒子时长系数：时长 = 距离 × 系数（连词得分场景仍用原 0.5 系数、1.4~2.2s）</summary>
     private const float PupaFlyDistanceFactor = 0.22f;
     private const float PupaFlyMinDuration = 0.4f;
     private const float PupaFlyMaxDuration = 0.75f;
@@ -1182,8 +1182,11 @@ public partial class ChessPlayArea
 
     /// <summary>
     /// 飞向顶部 Header 的蝶蛹 UI
+    /// ★ 2026-12-17：quickFlight 区分两个场景——
+    ///   false（连词得分飞入，OnChessScoreChanged）：恢复昨天之前的时长/缓动，效果和速度不调整；
+    ///   true （结算靠时间奖励补满飞入，RefreshPupaProgressByTimeBonus）：保留 12-16 的提速 + 横幅前同步。
     /// </summary>
-    private void FlyToPupa(Vector3 startPos, int targetScore)
+    private void FlyToPupa(Vector3 startPos, int targetScore, bool quickFlight = false)
     {
         if (pupaObj == null || !pupaObj.activeSelf) return; // 蝶蛹没开启就不飞
 
@@ -1206,10 +1209,14 @@ public partial class ChessPlayArea
         Vector3 endPos = pupaProgressBar.transform.position;
         // ==========================================
         // 🌟 核心动态时间计算：距离 ÷ 速度 = 时间
-        // ★ 加快出现与到达：缩短钳制区间，并改用 OutQuad（一起飞就快速前冲，不再 InQuad 慢起动）
+        // ★ 连词得分（quickFlight=false）：恢复原速 0.5 系数 / 钳制 1.4~2.2s / InQuad 慢起动（效果和速度不调整）
+        // ★ 结算补满（quickFlight=true）：保留 12-16 提速 0.22 系数 / 钳制 0.4~0.75s / OutQuad 快速前冲
         // ==========================================
         float distance = Vector3.Distance(startPos, endPos);
-        float duration = Mathf.Clamp(distance * PupaFlyDistanceFactor, PupaFlyMinDuration, PupaFlyMaxDuration);
+        float duration = quickFlight
+            ? Mathf.Clamp(distance * PupaFlyDistanceFactor, PupaFlyMinDuration, PupaFlyMaxDuration)
+            : Mathf.Clamp(distance * 0.5f, 1.4f, 2.2f);
+        Ease flyEase = quickFlight ? Ease.OutQuad : Ease.InQuad;
         
         Vector3 midPos = (startPos + endPos) / 2f;
         midPos.x -= distance * 0.3f; // 向右侧弯曲弧线，和禅意分岔开
@@ -1217,7 +1224,7 @@ public partial class ChessPlayArea
         Vector3[] path = new Vector3[] { startPos, midPos, endPos };
 
         _pupaFlyInFlightCount++;
-        particle.transform.DOPath(path, duration, PathType.CatmullRom).SetEase(Ease.OutQuad).OnComplete(() => 
+        particle.transform.DOPath(path, duration, PathType.CatmullRom).SetEase(flyEase).OnComplete(() => 
         {
             _pupaTrailPool.ReturnObjectToPool(particle.GetComponent<PoolObject>());
             // 🌟 命中！通知头部 UI 更新蝶蛹进度！

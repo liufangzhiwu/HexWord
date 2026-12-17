@@ -51,7 +51,7 @@ public class LimitTimeScreen : UIWindow, IBackGestureClosePanel
         bool isfinishPanel = SystemManager.Instance.PanelIsShowing(PanelType.ChessFinishView);
         if (isfinishPanel)
         {
-            EventDispatcher.instance.TriggerUpdateLayerCoin(true,true, false,true);
+            EventDispatcher.instance.TriggerUpdateLayerCoin(true,true, true,true);
         }
         else
         {

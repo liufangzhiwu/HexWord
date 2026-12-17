@@ -791,6 +791,7 @@ public class HexGamePlayArea : UIWindow
         if (!string.IsNullOrEmpty(Str))
         {
             GameDataManager.Instance.UserData.UpdateTool(LimitRewordType.Tipstool, -1, "关卡内使用");
+            StageHexController.Instance.RecordLevelPropUsed(); // 埋点 props_used：灯泡
             InitToolUI();
             
             DailyTaskManager.Instance.UpdateTaskProgress(TaskEvent.NeedUseTipWordTool,1);
@@ -933,6 +934,7 @@ public class HexGamePlayArea : UIWindow
             // else
             // {
                 GameDataManager.Instance.UserData.UpdateTool(LimitRewordType.AutoComplete,-1,"关卡内使用");
+                StageHexController.Instance.RecordLevelPropUsed(); // 埋点 props_used：火箭
                 InitToolUI();
                 AudioManager.Instance.PlaySoundEffect("tishidaoju");
                 DailyTaskManager.Instance.UpdateTaskProgress(TaskEvent.NeedUseAutoTool,1);

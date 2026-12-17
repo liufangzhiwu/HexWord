@@ -134,7 +134,7 @@ public class MatchFishTable : MonoBehaviour
     }
 
     /// <summary>
-    /// 记录本次通关的答词速度采样（秒/词 = 通关时长÷词量）。关卡号到「解锁前 9 关」后才开始攒样本，
+    /// 记录本次通关的答词速度采样（词/秒 = 通关词量÷通关时长）。关卡号到「解锁前 9 关」后才开始攒样本，
     /// 与活动是否解锁无关——提前攒好，解锁时 V' 直接可用。
     /// ★ 2026-12-15 补充：仅「全新开局 + 未跳关」的完整通关计入；视频跳关、带进度续玩
     ///   这关的速度无效，不写入采样（否则时长被压短/只覆盖后半段，V 虚高带崩 AI）。
@@ -143,10 +143,38 @@ public class MatchFishTable : MonoBehaviour
     {
         if (FishInfoController.Instance == null) return;
 
+        float vBefore = FishInfoController.Instance.GetPlayerSpeed();
+        float freshSampleV = 0f;   // 本关真实写入的 V 采样（词/秒），0 = 未写入
+
+        // 每关通关统一打印一次当前生效 V：V 变了不带括号，没变则在括号中写明原因。
+        // 放在统一入口，才能覆盖所有门槛（跳关/续玩/去重/时长/窗口/词量）。
+        void LogCurrentV(string noChangeReason)
+        {
+            float vAfter = FishInfoController.Instance.GetPlayerSpeed();
+            var samples = GameDataManager.Instance.FishUserSave.speedSamples;
+            string samplesText = samples != null && samples.Count > 0
+                ? string.Join(", ", samples.ConvertAll(x => x.ToString("F3")))
+                : "无";
+            Debug.Log($"[Fish][竞速采样] 最近9条样本({(samples?.Count ?? 0)}条): [{samplesText}]");
+            if (Mathf.Abs(vAfter - vBefore) > 0.0001f)
+            {
+                Debug.Log($"[Fish][竞速采样] 通关后当前V={vAfter:F3} 词/秒 V已更新");
+                return;
+            }
+            if (string.IsNullOrEmpty(noChangeReason))
+            {
+                noChangeReason = freshSampleV > 0f
+                    ? $"中位数惯性：本关新采样 {freshSampleV:F3} 词/秒未挤入中位数（9条中需 ≥5 条高于现值才会上升、低于现值才会下降）"
+                    : "V采样未写入";
+            }
+            Debug.Log($"[Fish][竞速采样] 通关后当前V={vAfter:F3} 词/秒（{noChangeReason}）");
+        }
+
         // ★ 本关速度无效（跳关 / 带进度续玩）→ 不采样（速度与通关时长都不记）
         if (!FishInfoController.Instance.CanRecordSpeedForJustFinishedLevel())
         {
-            Debug.Log("[竞速采样] 本关非完整通关（跳关或带进度续玩），速度不计入");
+            Debug.Log("[Fish][竞速采样] 本关非完整通关（跳关或带进度续玩），速度不计入");
+            LogCurrentV("本关非完整通关（跳关或带进度续玩），未采样");
             return;
         }
 
@@ -154,23 +182,42 @@ public class MatchFishTable : MonoBehaviour
         int stageId = GetSettleStageId();
         int mode = GameDataManager.Instance?.UserData != null ? GameDataManager.Instance.UserData.levelMode : 0;
         int sampleKey = stageId * 10 + mode;
-        if (stageId > 0 && sampleKey == _lastSpeedSampleKey) return;
+        if (stageId > 0 && sampleKey == _lastSpeedSampleKey)
+        {
+            LogCurrentV("同一关重复结算（已去重），未采样");
+            return;
+        }
 
-        // 本次完整通关耗时（本关定格时长）；速度与通关时长共用同一个秒数，保证 V 与 a 口径同源
+        // 本次完整通关耗时（本关定格时长），用于计算答词速度 V = 时长/词量
         int seconds = FishInfoController.Instance.GetJustFinishedLevelSeconds();
-        if (seconds <= 0) return;
-
-        // ★ 需求1：记录最近 9 关通关时长（取中位数得 a）——不受速度采样窗口限制，完整通关即记录
-        FishInfoController.Instance.RecordClearTime(seconds);
+        if (seconds <= 0)
+        {
+            LogCurrentV("取不到本关通关时长（秒数≤0），未采样");
+            return;
+        }
 
         // 答词速度 V 采样仍需在「解锁前 9 关」窗口内才攒
+        string vReason = null;
         if (FishInfoController.Instance.InSpeedSampleWindow())
         {
             int passedWords = GetPassedWords();
             if (passedWords > 0)
+            {
+                freshSampleV = seconds / (float)passedWords;
                 FishInfoController.Instance.RecordLevelSpeed(passedWords, seconds);
+            }
+            else
+            {
+                vReason = "本关通关词量为0，V采样未写入";
+            }
+        }
+        else
+        {
+            vReason = $"进度未进入速度采样窗口（需通关 > 第{FishInfoController.Instance.SpeedSampleStartLevel}关），V采样未写入";
         }
         _lastSpeedSampleKey = sampleKey;
+
+        LogCurrentV(vReason);
     }
 
     /// <summary>

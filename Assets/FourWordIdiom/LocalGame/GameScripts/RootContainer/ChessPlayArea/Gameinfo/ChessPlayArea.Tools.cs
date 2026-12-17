@@ -325,6 +325,7 @@ public partial class ChessPlayArea
                 return;
             }
             usetoolCount++; // 计入真实道具使用
+            ChessStageController.Instance.RecordLevelPropUsed(false); // 埋点 props_used：火箭
             GameDataManager.Instance.UserData.UpdateTool(LimitRewordType.AutoComplete, -1, "关卡内使用", GetCurrentSelectedPhrase());
             InitToolUI();
         }
@@ -456,6 +457,7 @@ public partial class ChessPlayArea
                 return;
             }
             usetoolCount++;
+            ChessStageController.Instance.RecordLevelPropUsed(false); // 埋点 props_used：灯泡
             ChessStageController.Instance.UseTipToolCount++;
             GameDataManager.Instance.UserData.UpdateTool(LimitRewordType.Tipstool, -1, "关卡内使用",GetCurrentSelectedPhrase());
             InitToolUI();

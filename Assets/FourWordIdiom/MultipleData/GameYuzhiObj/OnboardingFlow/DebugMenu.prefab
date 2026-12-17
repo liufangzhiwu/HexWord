@@ -15713,7 +15713,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: "秒"
+  m_Text: "\u79D2/\u8BCD"
 --- !u!1 &7480000000000000011
 GameObject:
   m_ObjectHideFlags: 0
@@ -15940,7 +15940,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: "\u8BBE\u7F6E\u7ADE\u901F\u79D2\u6570"
+  m_Text: "\u8BBE\u7F6E\u7ADE\u901FV\u503C"
 --- !u!114 &7480000000000000020
 MonoBehaviour:
   m_ObjectHideFlags: 0

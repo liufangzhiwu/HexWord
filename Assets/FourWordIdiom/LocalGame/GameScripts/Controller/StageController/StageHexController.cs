@@ -63,6 +63,24 @@ public class StageHexController
 
     // 本局是否已经上报过 level_completed，防止重复触发发出两条通关事件
     private bool _stageCompletedReported;
+
+    /// <summary>
+    /// 本关主动使用的道具数量（埋点 level_completed.props_used）：灯泡 + 火箭，蝴蝶不算。新开一局时清零。
+    /// </summary>
+    public int LevelPropsUsed { get; private set; } = 0;
+    /// <summary>本关复活次数（六边形玩法无复活入口，恒为 0；保留字段与拼字口径一致）。</summary>
+    public int LevelRetryUsed { get; private set; } = 0;
+
+    /// <summary>记录本关一次主动道具使用（埋点 props_used 用），调用点：六边形 UseTips / UseAutoTips。</summary>
+    public void RecordLevelPropUsed(bool isRevive = false)
+    {
+        if (isRevive)
+        {
+            if (LevelRetryUsed >= 1) return;
+            LevelRetryUsed = 1;
+        }
+        LevelPropsUsed++;
+    }
     #endregion
 
     #region 运行时数据
@@ -196,6 +214,10 @@ public class StageHexController
         //   curIsEnter=false=全新开局、true=带进度续局；结算时据此拦截不完整时长。
         IsFreshBoardForFishSpeed = !GameDataManager.Instance.UserData.curIsEnter;
 
+        // ★ 换新关重置竞速宽容系数 Z（2026-12-17 需求）：curIsEnter=false=全新开局才重置，
+        //   同关续玩（带进度续局）保留当前 Z 与待扣道具，不被洗掉。
+        FishInfoController.Instance?.ResetToleranceOnNewLevel(IsFreshBoardForFishSpeed);
+
         // 首次进入关卡的特殊处理
         if (!GameDataManager.Instance.UserData.curIsEnter)
         {
@@ -272,6 +294,8 @@ public class StageHexController
     {
         EventDispatcher.instance.TriggerUpdateRewardPuzzle(false);
         _limitPuzzleCount = 0;
+        LevelPropsUsed = 0;
+        LevelRetryUsed = 0;
     }
     #endregion
 
@@ -319,7 +343,7 @@ public class StageHexController
         _stageCompletedReported = true;
 
         float energy = GameDataManager.Instance.ChessDynamicHardSave.EnergyValue;
-        AnalyticMgr.LevelCompleted(FinishedStageSeconds, energy, 0, 0);
+        AnalyticMgr.LevelCompleted(FinishedStageSeconds, energy, 0, 0, 0, LevelPropsUsed, LevelRetryUsed);
     }
 
     /// <summary>

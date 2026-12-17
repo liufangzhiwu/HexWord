@@ -47,6 +47,19 @@ public partial class ChessPlayArea
         RectTransform btnParent = HitsBtn.transform.parent.GetComponentInParent<RectTransform>();
         RectTransform bowlRectTransform = puzzleTileTable.GetComponent<RectTransform>();
 
+        // ==========================================
+        // 宽屏（R<1.65）统一内容列宽：
+        // 待填字按 8/9/10 列并使用标准 6/7/8 列格子尺寸时，标准 1318 面板放不下，
+        // 因此宽屏下把棋盘 / 按钮行 / 待填字三块统一撑到同一列宽 W（居中，内部各自居中布局），
+        // 上限为根画布宽度（Expand 缩放下宽屏画布更宽），不足时按可用宽度等比收缩格子。
+        // 非宽屏不进入此逻辑，保持原标准效果。
+        // ==========================================
+        GridLayoutGroup bowlGrid = puzzleTileTable.GetComponent<GridLayoutGroup>();
+        int puzzleCount = ChessStageController.Instance.CurrStageData.Puzzles.Count;
+        BowlGridLayoutPlan bowlPlan = ComputeBowlGridLayoutPlan(puzzleCount, UIUtilities.REFERENCE_WIDTH + 2f);
+        bool isWideScreen = bowlPlan.isWideScreen;
+        float wideContentWidth = bowlPlan.contentWidth; // 宽屏统一内容列宽（非宽屏为 0，不启用）
+
         if (UIUtilities.IsiPad())
         {
             VerticalLayoutGroup vlg = chessboardGrid.transform.parent.GetComponent<VerticalLayoutGroup>();
@@ -57,9 +70,18 @@ public partial class ChessPlayArea
                 vlg.childAlignment = TextAnchor.UpperCenter; // 保证iPad上的1242容器整体居中
             }
 
-            chessRectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, UIUtilities.REFERENCE_WIDTH);
-            btnParent.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, UIUtilities.REFERENCE_WIDTH);
-            bowlRectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, UIUtilities.REFERENCE_WIDTH + 2);
+            if (isWideScreen && wideContentWidth > 0f)
+            {
+                chessRectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, wideContentWidth);
+                btnParent.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, wideContentWidth);
+                bowlRectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, wideContentWidth);
+            }
+            else
+            {
+                chessRectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, UIUtilities.REFERENCE_WIDTH);
+                btnParent.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, UIUtilities.REFERENCE_WIDTH);
+                bowlRectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, UIUtilities.REFERENCE_WIDTH + 2);
+            }
             chessRectTransform.localScale = Vector3.one;
             bowlRectTransform.localScale = Vector3.one;
             btnParent.localScale = Vector3.one;
@@ -83,11 +105,20 @@ public partial class ChessPlayArea
                     vlg.childAlignment = TextAnchor.UpperCenter; // 保证胖手机上的1242容器整体居中
                 }
 
-                chessRectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,
-                    UIUtilities.REFERENCE_WIDTH);
-                btnParent.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, UIUtilities.REFERENCE_WIDTH);
-                bowlRectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,
-                    UIUtilities.REFERENCE_WIDTH + 2);
+                if (isWideScreen && wideContentWidth > 0f)
+                {
+                    chessRectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, wideContentWidth);
+                    btnParent.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, wideContentWidth);
+                    bowlRectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, wideContentWidth);
+                }
+                else
+                {
+                    chessRectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,
+                        UIUtilities.REFERENCE_WIDTH);
+                    btnParent.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, UIUtilities.REFERENCE_WIDTH);
+                    bowlRectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,
+                        UIUtilities.REFERENCE_WIDTH + 2);
+                }
             }
         }
 
@@ -124,23 +155,19 @@ public partial class ChessPlayArea
         startLocation = (leftMargin, bottomMargin);
 
         //// 设置待填字
-        GridLayoutGroup grid = puzzleTileTable.GetComponent<GridLayoutGroup>();
-        int puzzleCount = ChessStageController.Instance.CurrStageData.Puzzles.Count;
+        GridLayoutGroup grid = bowlGrid;
         RectTransform gridRect = grid.GetComponent<RectTransform>();
         UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(gridRect.parent.GetComponent<RectTransform>());
         float availableWidth = gridRect.rect.width;
-        int desiredCols = Mathf.CeilToInt(puzzleCount / 4f);
-        int colCount2 = Mathf.Clamp(desiredCols, 6, 8);
-        // int colCount2 = Mathf.Max(6, Mathf.CeilToInt(puzzleCount / 4f));
-        float spacingX = grid.spacing.x;
-        float paddingLeft = grid.padding.left;
-        float paddingRight = grid.padding.right;
-        float totalCellWidth = availableWidth - paddingLeft - paddingRight - (colCount2 - 1) * spacingX;
-        float cellWidth = totalCellWidth / colCount2;
-        cellWidth = Mathf.Min(cellWidth, 200f);
+        // 进入关卡与整理道具后共用同一套判定（见 ComputeBowlGridLayoutPlan）
+        bowlPlan = ComputeBowlGridLayoutPlan(puzzleCount, availableWidth);
+        float cellWidth = bowlPlan.cellWidth;
+        int layoutCols = bowlPlan.layoutCols;
+        if (bowlPlan.isWideScreen)
+            gridRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, bowlPlan.contentWidth);
         float cellHeight = cellWidth - 2f;
         grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-        grid.constraintCount = colCount2;
+        grid.constraintCount = layoutCols;
         grid.cellSize = new Vector2(cellWidth, cellHeight);
         grid.transform.localScale = Vector3.one;
         
@@ -927,4 +954,154 @@ public partial class ChessPlayArea
             // PlayPraiseUI(winner.BannerStyle, finalPhraseKey, targetTile.transform.position);
         // }
     }
+
+    #region 待填字网格排布（进场与整理道具共用）
+
+    /// <summary>待填字网格排布方案</summary>
+    private struct BowlGridLayoutPlan
+    {
+        public bool isWideScreen;   // 是否宽屏设备（R<1.65）
+        public int layoutCols;      // 每行列数
+        public float cellWidth;     // 格子宽度
+        public float contentWidth;  // 宽屏统一内容列宽（非宽屏为 0）
+    }
+
+    /// <summary>
+    /// 计算待填字网格排布方案。新关卡进场 / 整理道具后都走这里，保证判定一致：
+    /// 标准：n≤24 → 6 列；25≤n≤28 → 7 列；29≤n≤32 → 8 列（即 clamp(ceil(n/4),6,8)）。
+    /// 宽屏（R<1.65）：n≤24 → 8 列（格子取标准 6 列尺寸）；24&lt;n≤27 → 9 列（标准 7 列尺寸）；n&gt;27 → 10 列（标准 8 列尺寸），
+    /// 并按新列数算统一内容列宽（上限为根画布宽-24，不足时等比收缩格子）。
+    /// </summary>
+    /// <param name="puzzleCount">待填字数量（整理道具时为整理时的剩余待填格子数 n'）</param>
+    /// <param name="availableWidthWhenNotWide">非宽屏时的面板可用宽度（宽屏内部不用该值）</param>
+    private BowlGridLayoutPlan ComputeBowlGridLayoutPlan(int puzzleCount, float availableWidthWhenNotWide)
+    {
+        const float WideContentSideMargin = 12f; // 宽屏内容列左右各留的安全边距
+        GridLayoutGroup bowlGrid = puzzleTileTable.GetComponent<GridLayoutGroup>();
+        float spacingX = bowlGrid.spacing.x;
+        float paddingLeft = bowlGrid.padding.left;
+        float paddingRight = bowlGrid.padding.right;
+
+        BowlGridLayoutPlan plan = new BowlGridLayoutPlan();
+        int count = Mathf.Max(0, puzzleCount);
+
+        if (!UIUtilities.IsWideScreenDevice)
+        {
+            plan.isWideScreen = false;
+            plan.layoutCols = Mathf.Clamp(Mathf.CeilToInt(count / 4f), 6, 8);
+            float totalCellWidth = availableWidthWhenNotWide - paddingLeft - paddingRight - (plan.layoutCols - 1) * spacingX;
+            plan.cellWidth = Mathf.Min(totalCellWidth / plan.layoutCols, 200f);
+            plan.contentWidth = 0f;
+            return plan;
+        }
+
+        plan.isWideScreen = true;
+        int referenceCols;
+        if (count <= 24)
+        {
+            plan.layoutCols = 8;
+            referenceCols = 6; // 使用标准每行 6 格的格子尺寸
+        }
+        else if (count <= 27)
+        {
+            plan.layoutCols = 9;
+            referenceCols = 7; // 使用标准每行 7 格的格子尺寸
+        }
+        else
+        {
+            plan.layoutCols = 10;
+            referenceCols = 8; // 使用标准每行 8 格的格子尺寸
+        }
+        // 标准 1318 面板下、按参照列数算出的标准格子宽
+        float standardBowlWidth = UIUtilities.REFERENCE_WIDTH + 2f;
+        float refCellWidth = (standardBowlWidth - paddingLeft - paddingRight - (referenceCols - 1) * spacingX) / referenceCols;
+        refCellWidth = Mathf.Min(refCellWidth, 200f);
+        // 按新列数铺标准尺寸所需的面板宽
+        float neededWidth = paddingLeft + paddingRight + plan.layoutCols * refCellWidth + (plan.layoutCols - 1) * spacingX;
+        float maxWidth = standardBowlWidth;
+        Canvas rootCanvas = chessboardGrid.GetComponentInParent<Canvas>();
+        if (rootCanvas != null)
+        {
+            RectTransform canvasRect = rootCanvas.rootCanvas.transform as RectTransform;
+            if (canvasRect != null && canvasRect.rect.width > 1f)
+                maxWidth = Mathf.Max(standardBowlWidth, canvasRect.rect.width - WideContentSideMargin * 2f);
+        }
+        plan.contentWidth = Mathf.Min(neededWidth, maxWidth);
+        // 画布宽不足时按可用宽度等比收缩格子，保证不溢出屏幕
+        plan.cellWidth = (plan.contentWidth - paddingLeft - paddingRight - (plan.layoutCols - 1) * spacingX) / plan.layoutCols;
+        return plan;
+    }
+
+    /// <summary>
+    /// 整理道具使用后，按整理时的待填格子数 n' 重新判定并应用待填字排布，
+    /// 与新关卡进场的判定规则完全一致：
+    /// 标准：n'≤24 → 6 列；25≤n'≤28 → 7 列；29≤n'≤32 → 8 列；
+    /// 宽屏（R<1.65）：n'≤24 → 8 列（标准 6 列格子尺寸）；24&lt;n'≤27 → 9 列（标准 7 列尺寸）；n'&gt;27 → 10 列（标准 8 列尺寸）。
+    /// 面板宽度不在这里改动（棋盘/按钮行/待填字进场时已统一），格子按当前面板宽与标准尺寸取小值铺满。
+    /// </summary>
+    /// <param name="remainingCount">整理后的待填格子数 n'（即剩余未消除字块数量）</param>
+    public void RelayoutBowlGridByCount(int remainingCount)
+    {
+        float StandardBowlWidth = UIUtilities.REFERENCE_WIDTH + 2f; // 标准 1318 面板宽
+        GridLayoutGroup grid = puzzleTileTable.GetComponent<GridLayoutGroup>();
+        RectTransform gridRect = grid.GetComponent<RectTransform>();
+        UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(gridRect.parent.GetComponent<RectTransform>());
+        float availableWidth = gridRect.rect.width;
+        float spacingX = grid.spacing.x;
+        float paddingLeft = grid.padding.left;
+        float paddingRight = grid.padding.right;
+        int count = Mathf.Max(0, remainingCount);
+
+        int layoutCols;
+        float standardCap;
+        if (UIUtilities.IsWideScreenDevice)
+        {
+            int referenceCols;
+            if (count <= 24)
+            {
+                layoutCols = 8;
+                referenceCols = 6;
+            }
+            else if (count <= 27)
+            {
+                layoutCols = 9;
+                referenceCols = 7;
+            }
+            else
+            {
+                layoutCols = 10;
+                referenceCols = 8;
+            }
+            // 参照标准 1318 面板与参照列数算出的标准格子宽（上限 200）
+            standardCap = Mathf.Min((StandardBowlWidth - paddingLeft - paddingRight - (referenceCols - 1) * spacingX) / referenceCols, 200f);
+        }
+        else
+        {
+            layoutCols = Mathf.Clamp(Mathf.CeilToInt(count / 4f), 6, 8);
+            standardCap = 200f;
+        }
+        // 按当前面板宽铺满；若面板宽放不下标准格子尺寸则等比微缩（宽屏边界面板略窄时最多缩 ~2%）
+        float fitWidth = (availableWidth - paddingLeft - paddingRight - (layoutCols - 1) * spacingX) / layoutCols;
+        float cellWidth = Mathf.Min(fitWidth, standardCap);
+
+        grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+        grid.constraintCount = layoutCols;
+        grid.cellSize = new Vector2(cellWidth, cellWidth - 2f);
+        grid.transform.localScale = Vector3.one;
+
+        Canvas.ForceUpdateCanvases();
+        LayoutRebuilder.ForceRebuildLayoutImmediate(gridRect);
+
+        // 格子尺寸变化后刷新字块字号与角标字号
+        bool isLargeTextOn = GameDataManager.Instance.UserData.IsLargeTextOn;
+        foreach (BowlView view in puzzleTileTable.GridList)
+        {
+            if (view == null) continue;
+            view.ApplyFontSize(isLargeTextOn);
+            view.UpdateBadge();
+        }
+        Debug.Log($"[整理道具] 按剩余待填字数 n'={count} 重排待填字：每行 {layoutCols} 格，格子宽 {cellWidth:F1}，面板宽 {availableWidth:F1}");
+    }
+
+    #endregion
 }

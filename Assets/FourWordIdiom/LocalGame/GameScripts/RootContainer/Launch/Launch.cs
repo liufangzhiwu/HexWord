@@ -18,6 +18,8 @@ public class Launch : MonoBehaviour
     public bool isTiming = false;
     private void OnEnable()
     {
+        // 启动时记录设备长宽比 R=长/宽，供宽屏适配（如宽屏待填字每行列数）使用
+        UIUtilities.InitDeviceAspectRatio();
         MultilingualManager.Instance.LoadLocalization();
         GameDataManager.Instance.LoadPlayerProfile();
 

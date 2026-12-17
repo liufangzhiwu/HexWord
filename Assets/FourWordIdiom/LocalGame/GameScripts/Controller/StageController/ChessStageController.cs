@@ -69,6 +69,30 @@ public partial class ChessStageController
     public int UseTipToolCount { get; set; } = 0; // 使用提示工具次数
     public int UseCompleteCount { get; set; } = 0; // 使用完成工具的字数
 
+    /// <summary>
+    /// 本关主动使用的道具数量（埋点 level_completed.props_used）：
+    /// 灯泡 + 火箭 + 复活，每次真实使用 +1；复活前后累计在一起，蝴蝶不算。新开一局时清零。
+    /// </summary>
+    public int LevelPropsUsed { get; private set; } = 0;
+    /// <summary>
+    /// 本关复活次数（埋点 level_completed.Retry_used）：复活改为不限时后只可能为 0 或 1，异常重入不重复计。
+    /// </summary>
+    public int LevelRetryUsed { get; private set; } = 0;
+
+    /// <summary>
+    /// 记录本关一次主动道具使用（埋点 props_used / Retry_used 用）。
+    /// 调用点：灯泡 UseTips、火箭 UseComplete、复活 ReviveGame。
+    /// </summary>
+    public void RecordLevelPropUsed(bool isRevive)
+    {
+        if (isRevive)
+        {
+            if (LevelRetryUsed >= 1) return; // 本关只可能复活 1 次；异常重复调用不重复计数
+            LevelRetryUsed = 1;
+        }
+        LevelPropsUsed++;
+    }
+
     public float ActiveTileSize { get; set; } // 字块显示尺寸
 
     /// <summary> 皮肤金箔字 </summary>
@@ -172,6 +196,10 @@ public partial class ChessStageController
         //   结算时据此拦截「带进度续玩通关 / 视频跳关」的不完整时长，不计入 V'。
         IsFreshBoardForFishSpeed = isFreshBoard;
         Debug.Log($"终生首次进入: {IsFirstEnterStage} | 是否为全新棋盘开局: {isFreshBoard}");
+
+        // ★ 换新关重置竞速宽容系数 Z（2026-12-17 需求）：isFreshBoard=true=新关/全新开局才重置，
+        //   同关续玩（带进度续局）保留当前 Z 与待扣道具，不被洗掉。
+        FishInfoController.Instance?.ResetToleranceOnNewLevel(isFreshBoard);
 
         // ★ 本关运行时统计（答错/道具，存于 ChessPlayArea）随关卡会话重置：
         //   换关必清；同关续局保留已累计；新开一局强制清零。
@@ -303,6 +331,8 @@ public partial class ChessStageController
         ComboErrorCount = 0;
         UseCompleteCount = 0;
         UseTipToolCount = 0;
+        LevelPropsUsed = 0;
+        LevelRetryUsed = 0;
         CurrentTotalScore = 0; //  首次进入，总分清零
         CurrStageData.CurrentTotalScore = 0; //  同步进存档
         EarnedPupaThisLevel = 0;
@@ -640,8 +670,8 @@ public partial class ChessStageController
             // 👉 禅意分，在这里真正加进内存！
             GameDataManager.Instance.UserData.zenCount += CurrentTotalScore;
             GameDataManager.Instance.UserData.overallZenScore += CurrentTotalScore;
-            GameDataManager.Instance.UserData.fourWordCount += CurrentLevelFourCharWords.Count;
-            GameDataManager.Instance.UserData.nofourWordCount += CurrentLevelOtherWords.Count;
+            // ★ 掌握成语按词去重：只累计此前未掌握的词，跨关/循环关/重复通关不再重复计数
+            GameDataManager.Instance.UserData.RecordMasteredWords(CurrentLevelFourCharWords, CurrentLevelOtherWords);
             GameDataManager.Instance.UserData.MaxComboCount =
                 Mathf.Max(MaxComboCount, GameDataManager.Instance.UserData.MaxComboCount);
 
@@ -690,7 +720,7 @@ public partial class ChessStageController
 
         float energy = GameDataManager.Instance.ChessDynamicHardSave.EnergyValue;
         AnalyticMgr.LevelCompleted(FinishedStageSeconds, energy, PeekFinalZenScore(timeBonusScore), MaxComboCount,
-            CurrStageInfo != null ? CurrStageInfo.PackVariant : 0);
+            CurrStageInfo != null ? CurrStageInfo.PackVariant : 0, LevelPropsUsed, LevelRetryUsed);
     }
 
     /// <summary>

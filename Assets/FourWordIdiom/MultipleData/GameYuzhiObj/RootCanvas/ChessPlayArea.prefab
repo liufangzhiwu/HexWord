@@ -214,7 +214,7 @@ MonoBehaviour:
     m_Right: 16
     m_Top: 30
     m_Bottom: 15
-  m_ChildAlignment: 0
+  m_ChildAlignment: 1
   m_StartCorner: 0
   m_StartAxis: 0
   m_CellSize: {x: 198, y: 196}

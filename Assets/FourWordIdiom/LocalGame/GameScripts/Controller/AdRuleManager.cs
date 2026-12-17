@@ -835,7 +835,7 @@ public class AdRuleManager : MonoBehaviour
             TimeSpan rewardSpan = now - new DateTime(userData.LastRewardAdTimeTicks);
             if (rewardSpan.TotalSeconds < T1_RewardCD)
             {
-                Debug.Log($"[AdRule] 被拦截(G1)：距离上次激励视频不足 {T1_RewardCD}s");
+                Debug.Log($"[AdRule] 被拦截(G1)：距离上次激励视频不足 {T1_RewardCD}s  上次激励视频播放时间戳为 {userData.LastRewardAdTimeTicks:F0}s");
                 return false;
             }
         }

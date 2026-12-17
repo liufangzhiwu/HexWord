@@ -75,27 +75,34 @@ public class FishItem : MonoBehaviour
     }
     
     private void LoadPanelUI()
-    { 
+    {
+        // 鱼本体（shadow=fishtrans）的目标缩放，与下面三处赋值共用同一个值，避免"设置的节点"与"记录基准的节点"不一致。
+        Vector3 baseScale = UIUtilities.IsiPad() ? new Vector3(1.1f, 1.1f, 1.1f) : Vector3.one;
         if (UIUtilities.IsiPad())
         {
-            Vector3 ipadvetor = new Vector3(1.1f,1.1f,1.1f);
+            Vector3 ipadvetor = baseScale;
             box.transform.parent.transform.localScale = ipadvetor;
-            fishtransparent.parent.transform.localScale = ipadvetor;
+            // ★ 用 fishtrans 本身赋值（语义即 shadow），不再绕 fishtransparent.parent，防止层级/引用偏差导致 fishtrans 仍停留在隐藏态 0
+            if (fishtrans != null) fishtrans.localScale = ipadvetor;
+            else fishtransparent.parent.transform.localScale = ipadvetor;
             NameImage.transform.localScale = ipadvetor;
             line.sprite = LoadtaskIcon("bigfishline");
             //wordbg.transform.localScale = ipadvetor;    
         }
         else
         {
-            fishtransparent.parent.transform.localScale=Vector3.one;
-            box.transform.parent.transform.localScale=Vector3.one;
-            NameImage.transform.localScale=Vector3.one;
+            if (fishtrans != null) fishtrans.localScale = baseScale;
+            else fishtransparent.parent.transform.localScale = baseScale;
+            box.transform.parent.transform.localScale = baseScale;
+            NameImage.transform.localScale = baseScale;
             //wordbg.transform.localScale = Vector3.one;
             line.sprite = LoadtaskIcon("fishline");
         }
 
-        // ★ 记录鱼本体（shadow）的原始缩放：iPad 分支上面写的是 1.1，开局放大动画要回到这个值而不是 1
-        _shadowBaseScale = (fishtrans != null) ? fishtrans.localScale : Vector3.one;
+        // ★ 记录鱼本体（shadow）的原始缩放：直接用上面确定的目标值，
+        //   不读 fishtrans.localScale——对象池复用时它可能正停在上一局的隐藏态(0)或放大中间态，读进来会把基准污染成小值，
+        //   导致 PlayShadowGrow/ResetShadowScale 把鱼恢复成一个极小的尺寸。
+        _shadowBaseScale = baseScale;
     }
 
     public void SetAiFishData(FishAISaveData data,DashCompetition daparent)
@@ -127,6 +134,7 @@ public class FishItem : MonoBehaviour
             Debug.Log($"[Fish] {(curisai ? "机器人" : "玩家")}[{(curisai && fishaiSaveData != null ? fishaiSaveData.ainame : "自己")}] " +
                       $"赛道距离初始化: 父容器宽={totalWidth:F1}, 终点标宽={targetRect.rect.width:F1}, 鱼宽={fishRect.rect.width:F1}, " +
                       $"distanceX={distanceX:F2}, 起点startx={startx:F2}");
+            // 像素 distanceX 仅用于本文件 UI 定位（2026-12-17 起 Controller 已删除 ×N/M 折算，不再依赖任何像素/水道长度）。
         }
     }
     
@@ -267,6 +275,7 @@ public class FishItem : MonoBehaviour
     {
         _shadowHidden = false;
         if (fishtrans == null) return;
+        EnsureBaseScaleValid();
         KillShadowScaleTween();
         fishtrans.localScale = Vector3.zero;
         _shadowScaleTween = fishtrans.DOScale(_shadowBaseScale, Mathf.Max(0.01f, duration))
@@ -279,8 +288,22 @@ public class FishItem : MonoBehaviour
     {
         _shadowHidden = false;
         if (fishtrans == null) return;
+        EnsureBaseScaleValid();
         KillShadowScaleTween();
         fishtrans.localScale = _shadowBaseScale;
+    }
+
+    /// <summary>
+    /// 兜底：基准缩放必须接近 1（正常为 1 或 iPad 的 1.1）。
+    /// 若被异常写成 0 或极小值，重置为 1 并打日志，避免鱼被恢复成"缩放很小"。
+    /// </summary>
+    private void EnsureBaseScaleValid()
+    {
+        if (_shadowBaseScale.x < 0.5f || _shadowBaseScale.y < 0.5f || _shadowBaseScale.z < 0.5f)
+        {
+            Debug.LogWarning($"[Fish] fishtrans 基准缩放异常 ({_shadowBaseScale}), 已重置为 1（防止鱼缩放很小）");
+            _shadowBaseScale = Vector3.one;
+        }
     }
 
     /// <summary>只杀缩放 tween：同节点上还有 FishMove 的 DOAnchorPosX，整体 DOKill 会把移动也打断</summary>
@@ -291,7 +314,7 @@ public class FishItem : MonoBehaviour
         _shadowScaleTween = null;
     }
 
-    public void UpdateUI(bool ismove=true)
+    public void UpdateUI(bool ismove=true, float moveSeconds=0f)
     {
         float duration = ismove ? 1.0f : 0.5f;
         if (curisai)
@@ -299,7 +322,7 @@ public class FishItem : MonoBehaviour
             if (!FishInfoController.Instance.RoundFishIsOver() && fishaiSaveData.Puzzleprogress < AppGameSettings.FishTargetWordCount)
             {
                 // 机器人进度已在刷新时机统一推进，这里只同步展示（鱼移动 + 等级/词量）
-                FishMove(out float waittime, true);
+                FishMove(out float waittime, true, moveSeconds);
                 duration=waittime;
                 userLevel.text = $"{MultilingualManager.Instance.GetString("Level")} {fishaiSaveData.ailevel}";
                 targetcount.text = fishaiSaveData.Puzzleprogress.ToString();
@@ -311,7 +334,7 @@ public class FishItem : MonoBehaviour
             }
             else
             {
-                FishMove(out float waittime, true);
+                FishMove(out float waittime, true, moveSeconds);
                 duration=waittime;
                 targetcount.text = fishaiSaveData.Puzzleprogress.ToString();
             }
@@ -329,7 +352,7 @@ public class FishItem : MonoBehaviour
             }
             // userLevel.transform.DOMoveZ(0, 0.5f).OnComplete(() =>
             // {
-                FishMove(out float waittime, ismove);
+                FishMove(out float waittime, ismove, moveSeconds);
                 duration=waittime;
             //});
         }
@@ -373,42 +396,43 @@ public class FishItem : MonoBehaviour
         });
     }
 
-    private void FishMove(out float waittime,bool isneedmove=true)
+    private void FishMove(out float waittime,bool isneedmove=true, float moveSeconds=0f)
     {
         float point = 0, targetx = 0;
         int round= GameDataManager.Instance.FishUserSave.curround;
         // ★ 修复：按轮次取目标词量（原来把 round 当配置 id 查，第 2~4 轮取错）
         int fishTargetWordCount = FishInfoController.Instance.GetRoundTargetWordCount(round);
-        if (fishaiSaveData != null)
-        {
-            point= fishaiSaveData.Puzzleprogress /(float) fishTargetWordCount;
-        }
-        else
-        {
-            point= GameDataManager.Instance.FishUserSave.Puzzleprogress /(float) fishTargetWordCount;
-        }
-        
-        
+        int curProgress = fishaiSaveData != null ? fishaiSaveData.Puzzleprogress : GameDataManager.Instance.FishUserSave.Puzzleprogress;
+        point = curProgress / (float)fishTargetWordCount;
+
+        // ★ 只在进度真正变化时才打印行动日志：进活动页 / 结算动画会重复调用 FishMove，
+        //   进度没变时不再刷屏；移动与词数同步照常执行。
+        string progressText = curProgress.ToString();
+        bool progressChanged = targetcount == null || targetcount.text != progressText;
+        if (targetcount != null) targetcount.text = progressText;
+        bool logMove = progressChanged;
+
         targetx=distanceX*point+startx;
 
-        Debug.Log($"[Fish] {(curisai ? "机器人行动" : "玩家行动")}[{(curisai && fishaiSaveData != null ? fishaiSaveData.ainame : "自己")}]: " +
-                  $"进度={(fishaiSaveData != null ? fishaiSaveData.Puzzleprogress : GameDataManager.Instance.FishUserSave.Puzzleprogress)}/{fishTargetWordCount}, " +
-                  $"point={point:F4}, distanceX={distanceX:F2}, startx={startx:F2}, 目标x={targetx:F2}, 当前x={fishRect.anchoredPosition.x:F2}");
-
-        // ★ 机器人只要游动（包括玩家到达后结算阶段 EnsureArriveFinish 触发的那次），
-        //   就把气泡里的词语数量同步为本次移动所用的进度。
-        //   原来只有 UpdateUI() 写 targetcount；结算动画直接走 FishMove 不经过 UpdateUI，
-        //   于是出现「AI 鱼动了，头顶词数还是旧值」。
-        if (curisai && fishaiSaveData != null && targetcount != null)
+        if (logMove)
         {
-            targetcount.text = fishaiSaveData.Puzzleprogress.ToString();
-            Debug.Log($"[Fish] 机器人行动[{fishaiSaveData.ainame}] 词语数量同步: {targetcount.text}/{fishTargetWordCount}");
+            Debug.Log($"[Fish] {(curisai ? "机器人行动" : "玩家行动")}[{(curisai && fishaiSaveData != null ? fishaiSaveData.ainame : "自己")}]: " +
+                      $"进度={curProgress}/{fishTargetWordCount}, " +
+                      $"point={point:F4}, distanceX={distanceX:F2}, startx={startx:F2}, 目标x={targetx:F2}, 当前x={fishRect.anchoredPosition.x:F2}");
+            // ★ 机器人只要游动（包括玩家到达后结算阶段 EnsureArriveFinish 触发的那次），
+            //   就把气泡里的词语数量同步为本次移动所用的进度。
+            //   原来只有 UpdateUI() 写 targetcount；结算动画直接走 FishMove 不经过 UpdateUI，
+            //   于是出现「AI 鱼动了，头顶词数还是旧值」。
+            if (curisai && fishaiSaveData != null && targetcount != null)
+            {
+                Debug.Log($"[Fish] 机器人行动[{fishaiSaveData.ainame}] 词语数量同步: {targetcount.text}/{fishTargetWordCount}");
+            }
         }
 
         if (point > 0&&isneedmove)
         {
             if(Mathf.Approximately(fishRect.anchoredPosition.x, targetx)) {
-                Debug.LogWarning("[Fish] 目标位置相同，跳过本次行动");
+                if (logMove) Debug.LogWarning("[Fish] 目标位置相同，跳过本次行动");
                 waittime = 0;
                 return ;
             }            
@@ -421,14 +445,14 @@ public class FishItem : MonoBehaviour
             // 计算移动所需时间（匀速：全程走完按 FullTrackSeconds 秒的恒定速度，位移越长耗时越长）
             float currentX = fishRect.anchoredPosition.x;
             float distance = Mathf.Abs(targetx - currentX);
-            float moveDuration = GetMoveDuration(distance);
-            Debug.Log($"[Fish] {(curisai ? "机器人行动" : "玩家行动")}[{(curisai && fishaiSaveData != null ? fishaiSaveData.ainame : "自己")}] " +
-                      $"游动: {currentX:F2}→{targetx:F2}, 距离={distance:F2}, 时长={moveDuration:F3}s (动画 run→idle)");
+            float moveDuration = GetMoveDuration(distance, logMove, moveSeconds);
+            _activeMoveSeconds = moveDuration;
 
             // 开始移动（先杀掉同节点旧 tween，避免连续调用时双 tween 叠加抖动）
             fishRect.DOKill();
             fishRect.DOAnchorPosX(targetx, moveDuration).OnComplete(() =>
             {
+                _activeMoveSeconds = 0f;
                 // 强制切换到idle动画
                 TrackEntry idleTrack= fishSpine.AnimationState.SetAnimation(0, "idle", true);
                 fishSpine.DOPlay();
@@ -442,9 +466,12 @@ public class FishItem : MonoBehaviour
 
             // 开始移动（同样按匀速，替代原来的 0.1s 瞬移贴位，避免"刷新即跳一大格"）
             float distance2 = Mathf.Abs(targetx - fishRect.anchoredPosition.x);
-            float moveDuration2 = GetMoveDuration(distance2);
-            Debug.Log($"[Fish] {(curisai ? "机器人行动" : "玩家行动")}[{(curisai && fishaiSaveData != null ? fishaiSaveData.ainame : "自己")}] " +
-                      $"贴位: {fishRect.anchoredPosition.x:F2}→{targetx:F2}, 距离={distance2:F2}, 时长={moveDuration2:F3}s, 外层等待={Mathf.Min(moveDuration2, 0.5f):F3}s");
+            float moveDuration2 = GetMoveDuration(distance2, logMove);
+            if (logMove)
+            {
+                Debug.Log($"[Fish] {(curisai ? "机器人行动" : "玩家行动")}[{(curisai && fishaiSaveData != null ? fishaiSaveData.ainame : "自己")}] " +
+                          $"贴位: {fishRect.anchoredPosition.x:F2}→{targetx:F2}, 距离={distance2:F2}, 时长={moveDuration2:F3}s, 外层等待={Mathf.Min(moveDuration2, 0.5f):F3}s");
+            }
             fishRect.DOKill();
             fishRect.DOAnchorPosX(targetx, moveDuration2).OnComplete(() =>
             {
@@ -463,11 +490,16 @@ public class FishItem : MonoBehaviour
     ///   distance 仍记录日志便于排查进度，但不再决定时长。
     /// </summary>
     private const float FishMoveSeconds = 0.4f;
-    private float GetMoveDuration(float distance)
+    private float _activeMoveSeconds;
+    private float GetMoveDuration(float distance, bool log = true, float moveSeconds = 0f)
     {
-        Debug.Log($"[Fish] 行动距离规则: 距离={distance:F2}, 赛道长={Mathf.Max(1f, distanceX):F2}, " +
-                  $"统一时长={FishMoveSeconds:F3}s（所有鱼同步到位）");
-        return FishMoveSeconds;
+        float duration = moveSeconds > 0f ? moveSeconds : FishMoveSeconds;
+        if (log)
+        {
+            Debug.Log($"[Fish] 行动距离规则: 距离={distance:F2}, 赛道长={Mathf.Max(1f, distanceX):F2}, " +
+                      $"统一时长={duration:F3}s（所有鱼同步到位）");
+        }
+        return duration;
     }
     
     // private float CalculateMoveDuration(float from, float to) {
@@ -481,6 +513,7 @@ public class FishItem : MonoBehaviour
     /// </summary>
     public float EnsureArriveFinish()
     {
+        if (_activeMoveSeconds > 0f) return _activeMoveSeconds;
         if (fishRect == null) UpdateFishLocation();
         FishMove(out float waittime, true);
         return waittime;

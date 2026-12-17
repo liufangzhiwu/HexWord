@@ -2080,6 +2080,12 @@ namespace Middleware
                                     "（RequestTrackingConsent/LoadBanner/HideBanner），补丁未完整落地。";
                             return false;
                         }
+                        if (!mgrText.Contains("withReqTag"))
+                        {
+                            error = "OHKitSdk/sdk/SDKManager.ets 缺激励视频 reqTag 回传（withReqTag），" +
+                                    "旧补丁会让三层广告位回包无法匹配 —— 请确认 OHKitSdk 补丁已重新覆盖。";
+                            return false;
+                        }
                     }
                     if (!File.Exists(Path.Combine(d, "SendOAID.ets")))
                     {

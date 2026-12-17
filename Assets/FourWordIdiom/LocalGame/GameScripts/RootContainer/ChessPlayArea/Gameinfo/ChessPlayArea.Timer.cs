@@ -938,6 +938,9 @@ public partial class ChessPlayArea
     /// </param>
     public void ReviveGame(float fallbackSeconds = 60f, bool autoUseGrantedButterfly = false, GameObject reviveClock = null)
     {
+        // 埋点：复活计入本关 props_used（复活前后合并计）与 Retry_used（本关只可能 0/1）
+        ChessStageController.Instance.RecordLevelPropUsed(true);
+
         // ★ 不限时：内部仍留一份有限的剩余时间，保证存档 / 暂停 / 防逃逸判定还走原来的逻辑
         //   （退出关卡依旧扣体力 + 清档；暂停时存档也不会被写成 0 而误判成"失败界面强退"）
         _remainingTime += fallbackSeconds;
@@ -1596,7 +1599,8 @@ public partial class ChessPlayArea
         if (finalScore >= threshold && _zenScoreText != null)
         {
             // ★ 起飞点 = 禅意分：这颗蝉蛹正是时间兑换的禅意分补上来的
-            FlyToPupa(_zenScoreText.transform.position, finalScore);
+            //   quickFlight=true 保留 12-16 的提速，配合结算横幅前等待同步
+            FlyToPupa(_zenScoreText.transform.position, finalScore, true);
         }
         else
         {

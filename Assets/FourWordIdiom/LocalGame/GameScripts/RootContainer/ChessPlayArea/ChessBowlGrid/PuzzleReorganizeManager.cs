@@ -15,9 +15,13 @@ public class PuzzleReorganizeManager : MonoBehaviour
     // 状态锁，防止并发和重复触发
     private bool _hasTriggeredThisLevel = false;
     private bool _isSweeping = false;
+    private bool _restoreDone = false;
     
     // 缓存动画引用，方便随时安全掐断
-    private Tween _broomLifecycleTween; 
+    private Tween _broomLifecycleTween;
+
+    private ChessStageController StageController => ChessStageController.Instance;
+    private ChessStageProgressData CurrData => StageController != null ? StageController.CurrStageData : null;
 
     private void Awake()
     {
@@ -32,9 +36,10 @@ public class PuzzleReorganizeManager : MonoBehaviour
 
     private void OnEnable()
     {
-        // 每次重新打开关卡，重置状态
+        // 每次重新打开关卡，重置运行时状态（道具是否出现过以存档为准，见 TryRestoreBroomFromSave）
         _hasTriggeredThisLevel = false;
         _isSweeping = false;
+        _restoreDone = false;
         if (sceneBroom != null) sceneBroom.SetActive(false);
         KillBroomTween();
     }
@@ -51,7 +56,9 @@ public class PuzzleReorganizeManager : MonoBehaviour
     /// </summary>
     public void CheckReorganizeCondition()
     {
-        if (_hasTriggeredThisLevel || _isSweeping || sceneBroom == null) return;
+        if (sceneBroom == null) return;
+        // 本关道具已出现过（含续局从存档恢复）则不再触发
+        if (_hasTriggeredThisLevel || _isSweeping || (CurrData != null && CurrData.ReorganizeBroomShown)) return;
         if (_bowlGrid.GridList == null || _bowlGrid.GridList.Count == 0) return;
 
         GridLayoutGroup gridLayout = _bowlGrid.GetComponent<GridLayoutGroup>();
@@ -144,6 +151,26 @@ public class PuzzleReorganizeManager : MonoBehaviour
 
         _hasTriggeredThisLevel = true;
 
+        // 出现后不自动消失：记录到关卡进度并立即落盘，重玩/进下一关随新进度重置
+        ChessStageProgressData data = CurrData;
+        if (data != null)
+        {
+            data.ReorganizeBroomShown = true;
+            data.ReorganizeBroomSlot = targetRow * m + targetCol;
+            data.SaveToFile();
+        }
+
+        ShowBroomAt(targetRow, targetCol);
+    }
+
+    /// <summary>
+    /// 按目标槽位（行/列）计算世界坐标并展示扫把。
+    /// 出现后常驻，不再有 30 秒自动消失逻辑。
+    /// </summary>
+    private void ShowBroomAt(int targetRow, int targetCol)
+    {
+        if (sceneBroom == null) return;
+
         // ====================================================================
         // 🌟 核心修复：纯数学推算 GridLayoutGroup 的绝对世界坐标！绝对不会盖在实体字上！
         // ====================================================================
@@ -177,10 +204,12 @@ public class PuzzleReorganizeManager : MonoBehaviour
         sceneBroom.transform.position = targetWorldPos;
 
         // ====================================================================
-        // 下面保持你原有的 DOTween 动画逻辑不变
+        // 出现动画：淡入 0.2s + 缩放弹出，之后常驻（不再自动消失）
         // ====================================================================
+        KillBroomTween();
         sceneBroom.SetActive(true);
-        sceneBroom.GetComponent<Button>().interactable = true;
+        Button btn = sceneBroom.GetComponent<Button>();
+        if (btn != null) btn.interactable = true;
         CanvasGroup cg = sceneBroom.GetComponent<CanvasGroup>();
         if (cg == null) cg = sceneBroom.AddComponent<CanvasGroup>();
         
@@ -188,30 +217,87 @@ public class PuzzleReorganizeManager : MonoBehaviour
         sceneBroom.transform.localScale = Vector3.one * 0.5f;
 
         _broomLifecycleTween = DOTween.Sequence()
-            .SetLink(sceneBroom) 
+            .SetLink(sceneBroom)
             .Append(cg.DOFade(1f, 0.2f))
-            .Join(sceneBroom.transform.DOScale(1f, 0.2f).SetEase(Ease.OutBack))
-            .AppendInterval(30f) 
-            .Append(cg.DOFade(0f, 0.2f))
-            .Join(sceneBroom.transform.DOScale(0.5f, 0.2f).SetEase(Ease.InQuad))
-            .OnComplete(() =>
-            {
-                sceneBroom.SetActive(false); 
-            });
+            .Join(sceneBroom.transform.DOScale(1f, 0.2f).SetEase(Ease.OutBack));
     }
+
+    /// <summary>
+    /// 续局恢复：本关存档里记录过整理道具已出现且未使用，则按存档槽位还原显示。
+    /// 由 ChessBowlGrid.SetupGrid 在字盘布局完成后调用。
+    /// </summary>
+    public void TryRestoreBroomFromSave()
+    {
+        if (sceneBroom == null || _restoreDone) return;
+        _restoreDone = true;
+
+        ChessStageProgressData data = CurrData;
+        if (data == null || !data.ReorganizeBroomShown) return;
+        if (_bowlGrid.GridList == null || _bowlGrid.GridList.Count == 0) return;
+
+        _hasTriggeredThisLevel = true;
+
+        GridLayoutGroup grid = _bowlGrid.GetComponent<GridLayoutGroup>();
+        int m = Mathf.Max(1, grid.constraintCount);
+        int slot = data.ReorganizeBroomSlot;
+        int tileCount = _bowlGrid.GridList.Count;
+        if (slot < 0) slot = tileCount;
+        if (slot > tileCount) slot = tileCount;
+
+        // 续局时已消除的占位符不会重新创建、字块会紧凑排布；
+        // 这里在存档槽位补一个透明占位符，让扫把还原到与上次相同的行列空位。
+        bool needPlaceholder = slot >= tileCount ||
+                               !(_bowlGrid.GridList[slot].bowl.status == 2 || _bowlGrid.GridList[slot].isPlaceholder);
+        if (needPlaceholder)
+        {
+            InsertPlaceholderAt(slot);
+        }
+
+        int targetRow = slot / m;
+        int targetCol = slot % m;
+        ShowBroomAt(targetRow, targetCol);
+        Debug.Log($"[整理道具] 续局恢复扫把显示：槽位 {slot}（第 {targetRow} 行第 {targetCol} 列，每行 {m} 格）");
+    }
+
+    /// <summary>
+    /// 在字盘指定 index 处插入一个透明占位符（只占网格位置，不显示、不响应点击）。
+    /// </summary>
+    private void InsertPlaceholderAt(int index)
+    {
+        int clamped = Mathf.Clamp(index, 0, _bowlGrid.GridList.Count);
+        BowlView view = _bowlGrid.LetterTilePool.GetObject<BowlView>();
+        Bowl dummy = new Bowl { id = "b_broom_slot", letter = "", status = 2, count = 0 };
+        view.Setup(dummy, _bowlGrid);
+        // Setup 对 status==2 会关掉节点，这里重新打开并转为透明占位符
+        view.gameObject.SetActive(true);
+        view.TurnIntoPlaceholder();
+        view.transform.SetSiblingIndex(Mathf.Min(clamped, view.transform.parent.childCount - 1));
+        _bowlGrid.GridList.Insert(clamped, view);
+    }
+
     private void OnBroomClicked()
     {
         // 状态锁：防止连点
         if (_isSweeping) return;
         _isSweeping = true;
 
-        // 1. 掐断 30 秒自动消失的时间轴
+        // 1. 掐断扫把出现动画（出现后常驻，无需再处理自动消失时间轴）
         KillBroomTween();
-        
-        // 2. 禁用按钮，防止狂点
-        sceneBroom.GetComponent<Button>().interactable = false;
 
-        // 3. 执行安全的整理流水线
+        // 2. 道具已被使用：清掉存档里的"已出现待使用"记录，立即落盘
+        ChessStageProgressData data = CurrData;
+        if (data != null)
+        {
+            data.ReorganizeBroomShown = false;
+            data.ReorganizeBroomSlot = -1;
+            data.SaveToFile();
+        }
+        
+        // 3. 禁用按钮，防止狂点
+        Button btn = sceneBroom.GetComponent<Button>();
+        if (btn != null) btn.interactable = false;
+
+        // 4. 执行安全的整理流水线
         StartSweepPipeline();
     }
 
@@ -223,7 +309,7 @@ public class PuzzleReorganizeManager : MonoBehaviour
         sweepSeq.Append(sceneBroom.transform.DORotate(new Vector3(0, 0, 15f), 0.12f).SetLoops(4, LoopType.Yoyo));
 
         // B. 扫把淡出 & 真实字块缩小 (全部变隐形)
-        List<BowlView> realTiles = _bowlGrid.GridList.Where(t => t.bowl.status != 2).ToList();
+        List<BowlView> realTiles = _bowlGrid.GridList.Where(t => t.bowl.status != 2 && !t.isPlaceholder).ToList();
         
         sweepSeq.Append(sceneBroom.GetComponent<CanvasGroup>().DOFade(0f, 0.2f));
         sweepSeq.Join(sceneBroom.transform.DOScale(0f, 0.2f));
@@ -238,7 +324,7 @@ public class PuzzleReorganizeManager : MonoBehaviour
             sceneBroom.SetActive(false); // 彻底隐藏扫把
 
             // 回收底层真正的废弃网格占位符
-            List<BowlView> trashes = _bowlGrid.GridList.Where(t => t.bowl.status == 2).ToList();
+            List<BowlView> trashes = _bowlGrid.GridList.Where(t => t.bowl.status == 2 || t.isPlaceholder).ToList();
             foreach (var trash in trashes)
             {
                 _bowlGrid.GridList.Remove(trash);
@@ -246,9 +332,19 @@ public class PuzzleReorganizeManager : MonoBehaviour
                 _bowlGrid.LetterTilePool.ReturnObjectToPool(trash.GetComponent<PoolObject>());
             }
 
-            // 在这里强制重建，让剩下的格子瞬间吸附过去
-            LayoutRebuilder.ForceRebuildLayoutImmediate(_bowlGrid.GetComponent<RectTransform>());
-            Canvas.ForceUpdateCanvases(); // 补充一句，确保 Unity 底层 UI 引擎立刻结算完毕新坐标
+            // 整理后的待填格子数 n'：按与新关卡进场一致的规则重新判定每行列数与格子尺寸
+            // （标准：n'≤24 → 6 列；25~28 → 7 列；29~32 → 8 列；宽屏走 8/9/10 列 + 统一内容列宽）
+            int remainingCount = realTiles.Count;
+            if (ChessPlayArea.Instance != null)
+            {
+                ChessPlayArea.Instance.RelayoutBowlGridByCount(remainingCount);
+            }
+            else
+            {
+                // 兜底：极端情况拿不到面板时仅重建当前网格
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_bowlGrid.GetComponent<RectTransform>());
+                Canvas.ForceUpdateCanvases();
+            }
         });
 
         // D. 真实字块放大显现 (在新的完美位置上长出来)
@@ -257,7 +353,7 @@ public class PuzzleReorganizeManager : MonoBehaviour
         {
             foreach (var tile in realTiles)
             {
-                tile.transform.DOScale(1f, 0.2f).SetEase(Ease.OutBack);
+                if (tile != null) tile.transform.DOScale(1f, 0.2f).SetEase(Ease.OutBack);
             }
             
             // 重置角度防残留

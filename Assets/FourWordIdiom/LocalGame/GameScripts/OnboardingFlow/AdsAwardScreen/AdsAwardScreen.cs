@@ -123,7 +123,7 @@ public class AdsAwardScreen : UIWindow, IBackGestureClosePanel
         {
             EventDispatcher.instance.TriggerChangeGoldUI(0,true);
             
-            SystemManager.Instance.HidePanel(PanelType.HeaderSection);
+            //SystemManager.Instance.HidePanel(PanelType.HeaderSection);
         });
     }
 

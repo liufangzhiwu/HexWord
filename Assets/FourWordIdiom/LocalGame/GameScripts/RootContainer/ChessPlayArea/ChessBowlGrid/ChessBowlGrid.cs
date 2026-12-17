@@ -72,6 +72,9 @@ public class ChessBowlGrid : MonoBehaviour
         LayoutRebuilder.ForceRebuildLayoutImmediate(GetComponent<RectTransform>());
         bool isLargeTextOn = GameDataManager.Instance.UserData.IsLargeTextOn;
         OnLargeTextStateChanged(isLargeTextOn);
+        // 字盘排布完成后，按存档恢复"整理"道具（若本关已出现且未使用）
+        if (ReorganizeManager != null)
+            ReorganizeManager.TryRestoreBroomFromSave();
     }
 
     /// <summary>

@@ -197,7 +197,12 @@ public class DashCompetition : UIWindow
         {
             // ★ 面板打开时进度已完成：先触发鱼的移动（UpdateUI → FishMove），再发奖励，
             //   否则鱼（fish/shadow）不会移动到终点就直接发奖
-            userfishItem.UpdateUI(false);
+            // 进面板前已赛完：所有鱼从起点用 1.2s 匀速到终点，避免 0.4s 冲刺观感。
+            userfishItem.UpdateUI(false, 1.2f);
+            foreach (var fishItem in fishItems)
+            {
+                fishItem.UpdateUI(true, 1.2f);
+            }
             StartCoroutine(PlayerBoxFlyAnim(null));
             yield break;
         }

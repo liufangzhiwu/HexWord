@@ -334,6 +334,36 @@ public static class UIUtilities
         return (Screen.width / (float)Screen.height) > 0.62f;
     }
     
+    /// <summary>宽屏设备判定阈值：设备长宽比 R = 长 / 宽，R &lt; 1.65 视为宽屏（如 16:10 平板/折叠屏）</summary>
+    public const float WideScreenAspectThreshold = 1.65f;
+
+    private static bool _deviceAspectInited;
+    private static float _deviceAspectRatio = 2f; // 设备长宽比 R = max(w,h)/min(w,h)
+
+    /// <summary>
+    /// 启动时调用一次：记录设备长宽比 R（长/宽）。未调用时首次访问会自动补算。
+    /// </summary>
+    public static void InitDeviceAspectRatio()
+    {
+        float w = Mathf.Max(1f, Screen.width);
+        float h = Mathf.Max(1, Screen.height);
+        _deviceAspectRatio = Mathf.Max(w, h) / Mathf.Min(w, h);
+        _deviceAspectInited = true;
+    }
+
+    /// <summary>设备长宽比 R = 长 / 宽</summary>
+    public static float DeviceAspectRatio
+    {
+        get
+        {
+            if (!_deviceAspectInited) InitDeviceAspectRatio();
+            return _deviceAspectRatio;
+        }
+    }
+
+    /// <summary>是否为宽屏设备（R &lt; 1.65）</summary>
+    public static bool IsWideScreenDevice => DeviceAspectRatio < WideScreenAspectThreshold;
+
     /// <summary>获取屏幕缩放比例</summary>
     public static float GetScreenRatio()
     {

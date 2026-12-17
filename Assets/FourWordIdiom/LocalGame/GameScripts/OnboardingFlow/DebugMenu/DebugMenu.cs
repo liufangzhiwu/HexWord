@@ -49,7 +49,7 @@ public class DebugMenu : UIWindow
     [SerializeField] private Button AddPerfectBtn;
     [SerializeField] private Button SetInsertAdsBtn;
     [SerializeField] private Button SetStageTimeBtn; // 设置当前关卡倒计时剩余时间（秒）
-    [SerializeField] private Button SetFishVBtn; // GM：设置竞速 AI 的 V 值 = 前 9 关通关时间（秒）
+    [SerializeField] private Button SetFishVBtn; // GM：直接设置竞速公式里的 V（词/秒）
     [SerializeField] private Button OpenIapBtn; // 直接弹出「复购礼包」弹窗（AdsDiscountScreen）
 
     public InputField EmailText; 
@@ -117,7 +117,7 @@ public class DebugMenu : UIWindow
         // 设置当前关卡倒计时剩余时间（输入框填秒数，点按钮生效）
         if (SetStageTimeBtn != null)
             SetStageTimeBtn.AddClickAction(OnSetStageTimeClick);
-        // GM：设置竞速 AI 的 V 值 = 前 9 关通关时间（输入框填秒数，点按钮生效）
+        // GM：直接设置竞速公式里的 V（输入框填词/秒，点按钮生效）
         if (SetFishVBtn != null)
             SetFishVBtn.AddClickAction(OnSetFishVClick);
         // 直接弹出「复购礼包」弹窗（AdsDiscountScreen），不校验任何业务条件
@@ -355,42 +355,41 @@ public class DebugMenu : UIWindow
             : $"当前不在拼字关卡内，已预设：进入下一关时剩余 {Mathf.CeilToInt(seconds)} 秒");
     }
 
-    /// <summary>「设置竞速通关时间」输入框初始化：显示当前生效的平均通关值 a（秒），方便在它基础上改。</summary>
+    /// <summary>「设置竞速 V」输入框初始化：显示当前生效的 V（词/秒），方便在它基础上改。</summary>
     private void InitFishVBtnData()
     {
         if (SetFishVBtn == null) return;
         InputField numText = SetFishVBtn.GetComponentInChildren<InputField>();
         if (numText == null) return;
 
-        float a = FishInfoController.Instance != null ? FishInfoController.Instance.GetAverageClearTime() : 0f;
-        numText.text = a.ToString("0.#");
+        float v = FishInfoController.Instance != null ? FishInfoController.Instance.GetPlayerSpeed() : 0f;
+        numText.text = v.ToString("0.###");
     }
 
     /// <summary>
-    /// GM：设置竞速 AI 的 V 值 = 前 9 关通关时间（秒）。输入框填秒数（>0），点按钮把最近 9 关
-    /// 通关时长采样全部写成该值 → 中位数 a = 该值 → 机器人到终点时间 T = a × 时间系数 × 10；
-    /// 同时按「通关时长 ÷ 当前轮目标词量」折算 V（秒/词）写入 9 条速度采样。
-    /// 已匹配的机器人立即重建时间线；立即存档，重开游戏仍生效；之后正常通关会追加新采样逐步覆盖。
+    /// GM：直接设置竞速公式里的 V（词/秒）。输入框填 V（>0），点按钮把 9 条速度采样全部写成该值
+    /// → 概率式与移动距离公式里的 V 立即等于该值；不再反推通关时间 a（时间线/cap 保持当前值）。
+    /// 立即存档，重开游戏仍生效；之后正常通关会追加新采样逐步覆盖。
     /// </summary>
     private void OnSetFishVClick()
     {
         InputField numText = SetFishVBtn != null ? SetFishVBtn.GetComponentInChildren<InputField>() : null;
-        if (numText == null || !float.TryParse(numText.text, out float seconds) || seconds <= 0f)
+        if (numText == null || !float.TryParse(numText.text, out float v) || v <= 0f)
         {
-            MessageSystem.Instance.ShowTip("请输入有效的前 9 关通关时间（秒，>0）");
+            MessageSystem.Instance.ShowTip("请输入有效的 V 值（词/秒，>0）");
             return;
         }
 
         if (FishInfoController.Instance == null || GameDataManager.Instance?.FishUserSave == null)
         {
-            MessageSystem.Instance.ShowTip("竞速数据未初始化，无法设置通关时间");
+            MessageSystem.Instance.ShowTip("竞速数据未初始化，无法设置 V");
             return;
         }
 
-        FishInfoController.Instance.DebugSetRaceClearTime(seconds);
-        numText.text = seconds.ToString("0.#");
-        float a = FishInfoController.Instance.GetAverageClearTime();
-        MessageSystem.Instance.ShowTip($"前 9 关通关时间已设为 {seconds:0.#} 秒（a={a:0.#}s，AI 到达时间 T=a×时间系数×10）");
+        FishInfoController.Instance.DebugSetRaceV(v);
+        numText.text = v.ToString("0.###");
+        float curV = FishInfoController.Instance.GetPlayerSpeed();
+        MessageSystem.Instance.ShowTip($"竞速公式 V 已设为 {v:0.###} 词/秒（当前生效 {curV:0.###}）");
     }
 
     private void OnAddZenCount()

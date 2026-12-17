@@ -12,8 +12,6 @@ gai-1
 bounds:1,65,224,134
 guang
 bounds:1,26,225,38
-tx_dian
-bounds:600,364,13,13
 tx_guang01
 bounds:1,200,275,311
 tx_guang02

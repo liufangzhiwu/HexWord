@@ -301,7 +301,37 @@ export class SDKManager {
     return '';
   }
 
+  /**
+   * ★ 激励视频预加载/瀑布流（v4.2）：把 Unity 请求 JSON 里带的 reqTag 原样回填进回包，
+   *   三层广告位（A1/A2/A3）并发请求时 C# 侧靠它把回包和请求对上。
+   *   未带 reqTag 的旧调用（插屏等）回包格式完全不变；AdsKit 会忽略请求里的多余字段 reqTag。
+   */
+  private static withReqTag(data: string, reqTag: string): string {
+    if (reqTag.length === 0 || !data) {
+      return data;
+    }
+    try {
+      let obj: ESObject = JSON.parse(data) as ESObject;
+      obj.reqTag = reqTag;
+      return JSON.stringify(obj);
+    } catch (e) {
+      hilog.error(0x0000, 'SDKKit', `withReqTag parse failed: ${data}`);
+      return data;
+    }
+  }
+
   static async AdsLoad(adParamJson: string, adOptionsJson: string): Promise<Array<string>> {
+    let reqTag: string = '';
+    try {
+      let reqRaw: ESObject = JSON.parse(adParamJson) as ESObject;
+      let tagRaw: ESObject = reqRaw.reqTag;
+      if (tagRaw !== undefined && tagRaw !== null) {
+        reqTag = tagRaw as string;
+      }
+    } catch (e) {
+      reqTag = '';
+    }
+
     let adParam: advertising.AdRequestParams = JSON.parse(adParamJson) as advertising.AdRequestParams;
     let adOptions: advertising.AdOptions = json.parse(adOptionsJson) as advertising.AdOptions;
 
@@ -310,11 +340,11 @@ export class SDKManager {
 
     return new Promise((resolve) => {
       SDKHandler.getInstance().handleAdsLoad(adParam, adOptions, globalThis.AbilityContext).then((data: string) => {
-        let result: Array<string> = ["AdsLoad", data];
+        let result: Array<string> = ["AdsLoad", SDKManager.withReqTag(data, reqTag)];
         resolve(result);
       }).catch((error: BusinessError) => {
         let errorMsg: string = JSON.stringify(error);
-        let result: Array<string> = [errorMsg];
+        let result: Array<string> = ["AdsLoad", SDKManager.withReqTag(errorMsg, reqTag)];
         resolve(result);
       });
     });

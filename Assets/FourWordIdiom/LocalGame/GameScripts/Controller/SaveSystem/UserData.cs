@@ -214,8 +214,16 @@ public class UserData
     public int zenCount;                                    // 禅意值数量
     public int overallZenScore;                            // 总榜分
     public int likeCount;                                  // 点赞数量
-    public int fourWordCount;                                  // 掌握的四字成语
-    public int nofourWordCount;                                  // 掌握的非四字成语
+    public int fourWordCount;                                  // 掌握的四字成语（按词去重后累计）
+    public int nofourWordCount;                                  // 掌握的非四字成语（按词去重后累计）
+    /// <summary>
+    /// 已掌握的成语唯一词表（跨关去重、跨存档/云同步持久化）。
+    /// fourWordCount / nofourWordCount 只对不在本表中的词累加；
+    /// 老存档没有该字段时反序列化为 null，InitData 会补成空表。
+    /// </summary>
+    public List<string> masteredWords = new List<string>();
+    /// <summary>masteredWords 的运行时哈希索引（只读缓存，不落盘）</summary>
+    [JsonIgnore] private HashSet<string> _masteredWordSet;
     // 👇 新增：D规则（每日首关插屏概率）状态记录
     public bool isDayFirstLevelAdChecked;              // 今日首关是否已进行过插屏概率判定
     public bool isDayFirstLevelAdAllowed;              // 今日首关插屏概率判定的结果
@@ -540,6 +548,8 @@ public class UserData
         likeCount = 0;
         fourWordCount = 0;
         nofourWordCount = 0;
+        masteredWords = new List<string>();
+        _masteredWordSet = null;
         passLevelUseTime = new Dictionary<int, int>();
         //限时商店数据
         limitShopItems = new List<ShopLimitData>();
@@ -691,6 +701,8 @@ public class UserData
         MaxComboCount = user.MaxComboCount;
         fourWordCount = user.fourWordCount;
         nofourWordCount=user.nofourWordCount;
+        masteredWords = user.masteredWords != null ? new List<string>(user.masteredWords) : new List<string>();
+        _masteredWordSet = null;
         Zenlevel = user.Zenlevel ?? "ZenState01";
         dayPassStageCount = user.dayPassStageCount;
         chessdayPassStageCount = user.chessdayPassStageCount;
@@ -2243,6 +2255,48 @@ public class UserData
     #endregion
 
     #region 词库相关方法
+
+    /// <summary>
+    /// 掌握词语去重记录：只累加此前未掌握的词，同一词跨关/循环关/重复通关不再重复计数。
+    /// </summary>
+    public void RecordMasteredWords(List<string> fourCharWords, List<string> otherWords)
+    {
+        if (fourCharWords != null)
+        {
+            foreach (var word in fourCharWords)
+            {
+                if (TryMarkWordMastered(word)) fourWordCount++;
+            }
+        }
+
+        if (otherWords != null)
+        {
+            foreach (var word in otherWords)
+            {
+                if (TryMarkWordMastered(word)) nofourWordCount++;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 尝试把一个词标记为已掌握。
+    /// 返回 true 表示此前未掌握（本次新掌握），false 表示已掌握或非法词。
+    /// </summary>
+    public bool TryMarkWordMastered(string word)
+    {
+        if (string.IsNullOrEmpty(word)) return false;
+
+        if (_masteredWordSet == null)
+        {
+            if (masteredWords == null) masteredWords = new List<string>();
+            _masteredWordSet = new HashSet<string>(masteredWords);
+        }
+
+        if (!_masteredWordSet.Add(word)) return false;
+
+        masteredWords.Add(word);
+        return true;
+    }
 
     public void AddStagePuzzle(string Puzzle)
     {
