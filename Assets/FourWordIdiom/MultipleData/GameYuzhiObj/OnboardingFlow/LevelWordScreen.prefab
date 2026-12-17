@@ -1619,16 +1619,16 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Padding:
-    m_Left: 40
+    m_Left: 0
     m_Right: 0
     m_Top: 20
     m_Bottom: 0
-  m_ChildAlignment: 0
+  m_ChildAlignment: 1
   m_StartCorner: 1
   m_StartAxis: 0
-  m_CellSize: {x: 120, y: 420}
-  m_Spacing: {x: 30, y: 73}
-  m_Constraint: 1
+  m_CellSize: {x: 994, y: 197}
+  m_Spacing: {x: 30, y: 30}
+  m_Constraint: 0
   m_ConstraintCount: 7
 --- !u!222 &8898124976598904288
 CanvasRenderer:

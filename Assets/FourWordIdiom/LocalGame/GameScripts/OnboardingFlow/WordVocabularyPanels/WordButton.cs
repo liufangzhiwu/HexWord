@@ -7,7 +7,7 @@ using UnityEngine.UI;
 public class WordButton : MonoBehaviour
 {
    [SerializeField] private Text wordText;
-   [SerializeField] private Text pinText;
+   [SerializeField] private Text desText;
    [SerializeField] private Button wordBtn;
    public PuzzleData wordData=new PuzzleData();
 
@@ -22,23 +22,18 @@ public class WordButton : MonoBehaviour
     }
 
     public void InitButton()
-   {
-       wordBtn.AddClickAction(ClickWord);
-   }
+    {
+        wordBtn.AddClickAction(ClickWord);
+    }
 
     private void InitUI()
     {
-        bool isJan = GameDataManager.Instance.UserData.LanguageCode == "JS";
-
-        if (pinText != null)
-        {
-            pinText.gameObject.SetActive(isJan);
-        }
-
-        RectTransform rectTransform = wordText.transform.GetComponent<RectTransform>();
-
-        // 设置高度，使用 sizeDelta 来调整
-        rectTransform.sizeDelta = new Vector2(rectTransform.sizeDelta.x, isJan ? 330 : 660);
+        // bool isJan = GameDataManager.Instance.UserData.LanguageCode == "JS";
+        //
+        // if (desText != null)
+        // {
+        //     desText.gameObject.SetActive(isJan);
+        // }
     }
 
    /// <param name="maxWordLength">本次列表中最多字数的成语；词条高度由列表排版决定，这里只用于字号</param>
@@ -49,36 +44,18 @@ public class WordButton : MonoBehaviour
 
         wordData.IsVocabularyPuzzle= isVocabulary;
         wordData.PageIndex= index;
-        if (wordData.IsVocabularyPuzzle)
-        {
-            DictionaryEntry entry = WordVocabularyManager.Instance.GetEntry(str);
+        DictionaryEntry entry = WordVocabularyManager.Instance.GetEntry(str);
 
-            if (entry != null)
-            {
-                pinText.text = string.IsNullOrEmpty(entry.Pinyin)?"": entry.Pinyin;
-            }
-            wordText.fontSize = wordData.CurPuzzle.Length>7 ? 80 : 80;
-            //wordBtn.GetComponent<Image>().color = Color.white;
-        }
-        else
+        if (entry != null)
         {
-            if (pinText != null)
-            {
-                pinText.text ="";
-            }
-            wordText.fontSize = wordData.CurPuzzle.Length>7 ? 63 : 63;
-            //wordBtn.GetComponent<Image>().color = Color.green;
+            desText.text = string.IsNullOrEmpty(entry.Definition)?"": entry.Definition;
         }
-
-        // 底图（rstImage）在预制体里是拉伸填满卡片的，卡片高度由 LevelWordScreen 按字数排版决定，
-        // 底图、文字与读音会自动随卡片一起变长（字号不变），这里不再单独改子节点尺寸。
     }
 
     private void ClickWord()
     {
         bool isEnter = false;
-        //Debug.LogError("点击词语的索引"+LevelManager.Instance.WordData.PageIndex);
-        //LevelManager.Instance.WordData.CurWord=word;
+      
         if (GameDataManager.Instance.UserData.levelMode is 1 or 3)
         {
             StageHexController.Instance.PuzzleData = wordData;
