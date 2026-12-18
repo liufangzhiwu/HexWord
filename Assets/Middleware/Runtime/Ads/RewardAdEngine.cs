@@ -148,6 +148,7 @@ namespace Middleware
             public int curTier = -1;
             public double tierDeadline;
             public double tierWindow;
+            public int clickId;
             public bool finished;
         }
 
@@ -192,6 +193,7 @@ namespace Middleware
         private readonly Dictionary<string, SlotState> _slotByAdId = new Dictionary<string, SlotState>();
 
         private int _nextReqTag = 1;
+        private int _nextClickId = 1;
         private double _now;
         private bool _entered;
 
@@ -247,15 +249,70 @@ namespace Middleware
             return _slots[(int)id];
         }
 
-        private static string TierName(int tier)
+        /// <summary>层级展示名：分层点位输出 A1/A2/A3；单层点位（B1）输出 B1，不再误报成 A1（2026-12-18 修）。</summary>
+        private static string TierName(SlotState s, int tier)
         {
+            if (tier < 0) return "-";
+            if (!s.cfg.tiered) return "B1";
             return tier == 0 ? "A1" : (tier == 1 ? "A2" : "A3");
         }
 
-        // ================== 埋点（当前只打日志；策划确认后在这里接 ThinkingData） ==================
-        private static void Track(string evt, string fields)
+        // ================== 埋点（2026-12-18 接 ThinkingData：Debug.Log + AnalyticMgr.AdTrack） ==================
+        // 约定：kv 为 k1,v1,k2,v2... 偶数个；值必须按真实类型传（int/double/bool/string），null 直接不传；
+        // 枚举统一小写短名；时间单位秒（*_ms 字段除外）。埋点字典见《ad埋点字典_v1_20261218.md》。
+        private static void Track(string evt, params object[] kv)
         {
-            Debug.Log("[AD][TRACK] " + evt + " " + fields);
+            if (!AdTuning.EnableAdTrack) return;
+            var props = new Dictionary<string, object>(kv.Length / 2);
+            var sb = new System.Text.StringBuilder();
+            sb.Append("[AD][TRACK] ").Append(evt);
+            for (int i = 0; i + 1 < kv.Length; i += 2)
+            {
+                string k = (string)kv[i];
+                object v = kv[i + 1];
+                if (v == null) continue;
+                props[k] = v;
+                sb.Append(' ').Append(k).Append('=').Append(v);
+            }
+            Debug.Log(sb.ToString());
+            AnalyticMgr.AdTrack(evt, props);
+        }
+
+        /// <summary>耗时/年龄/秒数统一保留 3 位小数（按 double 上报，便于 TD 求和/平均/分位数）。</summary>
+        private static double R(double v)
+        {
+            return Math.Round(v, 3);
+        }
+
+        private static double Ms(double seconds)
+        {
+            return Math.Round(seconds * 1000.0, 0);
+        }
+
+        private static string PurposeName(RewardTaskPurpose p)
+        {
+            switch (p)
+            {
+                case RewardTaskPurpose.Refill: return "refill";
+                case RewardTaskPurpose.Renew: return "renew";
+                case RewardTaskPurpose.Probe: return "probe";
+                case RewardTaskPurpose.Front: return "front";
+                default: return "unknown";
+            }
+        }
+
+        /// <summary>统一口径：可播缓存条数（年龄 &lt; 53.5 分钟）。53.5–58.5 占位但不计入（2026-12-18 选项 C）。</summary>
+        private static int UsableCount(SlotState s, double now)
+        {
+            int n = 0;
+            for (int i = 0; i < s.cache.Count; i++)
+                if (s.cache[i].Age(now) < AdTuning.UsableMaxAgeSeconds) n++;
+            return n;
+        }
+
+        private static bool CanAddCache(SlotState s, double now)
+        {
+            return UsableCount(s, now) < s.cfg.capacity;
         }
 
         private static string F(double v)
@@ -340,8 +397,8 @@ namespace Middleware
                 if (age >= AdTuning.ExpireAgeSeconds)
                 {
                     s.cache.RemoveAt(i);
-                    Track("ad_expire", $"slot={s.cfg.name} tier={TierName(c.tier)} ad_uid={c.ad.uniqueId} age_s={F(age)} reason=58.5");
-                    Debug.Log($"[AD][Engine] {s.cfg.name} 缓存条目到 58.5 分钟作废释放位：{TierName(c.tier)} age={F(age / 60)}min 剩余={s.cache.Count}/{s.cfg.capacity}");
+                    Track("ad_expire", "slot", s.cfg.name, "tier", TierName(s, c.tier), "ad_uid", c.adId, "age_s", R(age), "reason", "58.5");
+                    Debug.Log($"[AD][Engine] {s.cfg.name} 缓存条目到 58.5 分钟作废释放位：{TierName(s, c.tier)} age={F(age / 60)}min 剩余={s.cache.Count}/{s.cfg.capacity}");
                 }
             }
         }
@@ -363,10 +420,9 @@ namespace Middleware
                 {
                     if (_inflight.TryGetValue(run.activeReqTag, out var inf))
                     {
-                        inf.abandoned = true;
-                        _inflight.Remove(run.activeReqTag);
-                        Track("ad_front_req", $"slot={s.cfg.name} tier={TierName(inf.tier)} result=timeout cost_ms={(int)((now - inf.sentAt) * 1000)} abandoned=true");
-                        Debug.Log($"[AD][Engine] {s.cfg.name} 前台 {TierName(inf.tier)} 窗口超时，丢弃该层转下一层");
+                        inf.abandoned = true;   // 墓碑：不移出 _inflight，迟到回包在 OnLoadResponse 记 ad_callback_discarded
+                        Track("ad_front_result", "slot", s.cfg.name, "tier", TierName(s, inf.tier), "ad_uid", inf.adId, "req_tag", inf.reqTag, "click_id", run.clickId, "result", "timeout", "cost_ms", Ms(now - inf.sentAt));
+                        Debug.Log($"[AD][Engine] {s.cfg.name} 前台 {TierName(s, inf.tier)} 窗口超时，丢弃该层转下一层");
                     }
                     run.activeReqTag = 0;
                     run.idx++;
@@ -382,8 +438,7 @@ namespace Middleware
                 if (run.activeReqTag != 0 && _inflight.TryGetValue(run.activeReqTag, out var inf))
                 {
                     inf.abandoned = true;
-                    _inflight.Remove(run.activeReqTag);
-                    Track("ad_refill_req", $"slot={s.cfg.name} tier={TierName(inf.tier)} result=timeout_abandoned cost_ms={(int)((now - inf.sentAt) * 1000)} round={run.roundId}");
+                    Track("ad_refill_result", "slot", s.cfg.name, "tier", TierName(s, inf.tier), "ad_uid", inf.adId, "req_tag", inf.reqTag, "round_id", run.roundId, "result", "timeout_abandoned", "cost_ms", Ms(now - inf.sentAt));
                 }
                 Debug.Log($"[AD][Engine] {s.cfg.name} 补缓存 20 秒总闸到点，终止本轮 round={run.roundId}");
                 FinishRefill(s, run, now, false);
@@ -401,7 +456,7 @@ namespace Middleware
                         if (has)
                         {
                             inf.abandoned = true;
-                            _inflight.Remove(run.activeReqTag);
+                            Track("ad_renew_result", "slot", s.cfg.name, "tier", TierName(s, inf.tier), "ad_uid", inf.adId, "req_tag", inf.reqTag, "result", "timeout_abandoned", "cost_ms", Ms(now - inf.sentAt));
                         }
                         Debug.Log($"[AD][Engine] {s.cfg.name} 换新请求超时，转下一层");
                         run.activeReqTag = 0;
@@ -427,11 +482,10 @@ namespace Middleware
                     if (now - inf.sentAt >= AdTuning.ProbeRequestTimeoutSeconds)
                     {
                         inf.abandoned = true;
-                        _inflight.Remove(run.activeReqTag);
                         int tier = inf.tier;
                         run.activeReqTag = 0;
-                        Track("ad_probe_req", $"slot={s.cfg.name} tier={TierName(tier)} result=timeout cost_ms={(int)((now - inf.sentAt) * 1000)}");
-                        Debug.Log($"[AD][Engine] {s.cfg.name} 探测 {TierName(tier)} 超时");
+                        Track("ad_probe_result", "slot", s.cfg.name, "tier", TierName(s, tier), "ad_uid", inf.adId, "req_tag", inf.reqTag, "result", "timeout", "cost_ms", Ms(now - inf.sentAt));
+                        Debug.Log($"[AD][Engine] {s.cfg.name} 探测 {TierName(s, tier)} 超时");
                         OnProbeFailure(s, run, tier, now);
                     }
                 }
@@ -445,7 +499,7 @@ namespace Middleware
 
             if (!_inflight.TryGetValue(reqTag, out var inf))
             {
-                Debug.LogWarning($"[AD][Engine] 未知 reqTag={reqTag} 的回包，丢弃（入参 reqTag 可能没被桥接带回）");
+                Debug.LogWarning($"[AD][Engine] 未知 reqTag={reqTag} 的回包，丢弃（该请求已被回收，或 reqTag 未被桥接原样带回）");
                 return;
             }
             _inflight.Remove(reqTag);
@@ -454,9 +508,10 @@ namespace Middleware
 
             if (inf.abandoned)
             {
+                // 超时后的迟到回包：不产 ad_fail_reason（不算真实失败），单记 ad_callback_discarded 便于排障
                 var cls = result.Success ? RewardFailClass.None : Classify(result.Code, result.Message);
-                Track("ad_fail_reason", $"slot={s.cfg.name} tier={TierName(inf.tier)} class=DiscardedAfterTimeout code={result.Code} msg={Trim(result.Message, 60)}");
-                Debug.Log($"[AD][Engine] {s.cfg.name} 已超时放弃的请求回包被丢弃（tier={TierName(inf.tier)} success={result.Success} class={cls}）");
+                Track("ad_callback_discarded", "slot", s.cfg.name, "tier", TierName(s, inf.tier), "ad_uid", inf.adId, "req_tag", inf.reqTag, "purpose", PurposeName(inf.purpose), "success", result.Success, "waited_ms", Ms(now - inf.sentAt), "code", Trim(result.Code, 40));
+                Debug.Log($"[AD][Engine] {s.cfg.name} 已超时放弃的请求回包被丢弃（tier={TierName(s, inf.tier)} success={result.Success} class={cls}）");
                 return;
             }
 
@@ -495,30 +550,47 @@ namespace Middleware
 
         private void HandleOrphanResult(SlotState s, InFlight inf, RewardLoadResult result, double now)
         {
+            double cost = now - inf.sentAt;
             if (result.Success && IsPlayable(result.Ad))
             {
-                if (s.cache.Count < s.cfg.capacity)
+                if (CanAddCache(s, now))
                 {
                     LogLoadSuccess(s, inf.tier, inf.adId, result.Ad, now, "Orphan");
                     AddCached(s, result.Ad, inf.tier, inf.adId, now);
-                    Debug.Log($"[AD][Engine] {s.cfg.name} 孤儿后台请求成功，入缓存 tier={TierName(inf.tier)} 缓存={s.cache.Count}/{s.cfg.capacity}");
+                    TrackBgResult(s, inf, "success", Ms(cost), true, 0, "cached", true);
+                    Debug.Log($"[AD][Engine] {s.cfg.name} 孤儿后台请求成功，入缓存 tier={TierName(s, inf.tier)} 缓存={s.cache.Count}/{s.cfg.capacity}");
                 }
                 else
                 {
-                    Debug.Log($"[AD][Engine] {s.cfg.name} 孤儿后台请求成功但缓存已满，丢弃 tier={TierName(inf.tier)}");
+                    TrackBgResult(s, inf, "success", Ms(cost), true, 0, "cached", false);
+                    Debug.Log($"[AD][Engine] {s.cfg.name} 孤儿后台请求成功但缓存已满，丢弃 tier={TierName(s, inf.tier)}");
                 }
             }
             else
             {
-                Debug.Log($"[AD][Engine] {s.cfg.name} 孤儿后台请求失败，忽略（tier={TierName(inf.tier)} code={result.Code} msg={Trim(result.Message, 60)}）");
+                var cls = result.Success ? RewardFailClass.Unplayable : Classify(result.Code, result.Message);
+                TrackBgResult(s, inf, result.Success ? "unplayable" : cls.ToString(), Ms(cost), true, 0);
+                Debug.Log($"[AD][Engine] {s.cfg.name} 孤儿后台请求失败，忽略（tier={TierName(s, inf.tier)} code={result.Code} msg={Trim(result.Message, 60)}）");
             }
+        }
+
+        /// <summary>后台类请求（refill/renew/probe）的结果行，按原始 purpose 落到对应 *_result 事件。</summary>
+        private static void TrackBgResult(SlotState s, InFlight inf, string result, double costMs, bool orphan, int roundId, string extraKey = null, object extraVal = null)
+        {
+            string evt = inf.purpose == RewardTaskPurpose.Renew ? "ad_renew_result"
+                : inf.purpose == RewardTaskPurpose.Probe ? "ad_probe_result"
+                : "ad_refill_result";
+            Track(evt, "slot", s.cfg.name, "tier", TierName(s, inf.tier), "ad_uid", inf.adId, "req_tag", inf.reqTag,
+                "round_id", roundId > 0 ? (object)roundId : null, "result", result, "cost_ms", costMs, "orphan", orphan,
+                extraKey, extraVal);
         }
 
         // ================== 补缓存（R02 / R03） ==================
         private void TryStartRefill(SlotState s, double now)
         {
             if (IsBusy(s)) return;
-            if (s.cache.Count >= s.cfg.capacity) return;
+            // 2026-12-18 选项 C：按「可播缓存数」触发补缓存（53.5–58.5 占位条目不占满名额，但仍在 58.5 才释放位）
+            if (UsableCount(s, now) >= s.cfg.capacity) return;
 
             var run = new RefillRun
             {
@@ -569,13 +641,13 @@ namespace Middleware
                         run.conflictCount++;
                         if (run.conflictCount >= AdTuning.ConflictMaxAttempts)
                         {
-                            Debug.LogWarning($"[AD][Engine] {s.cfg.name} 补缓存 {TierName(pt)} 请求冲突重试耗尽，换下一步");
+                            Debug.LogWarning($"[AD][Engine] {s.cfg.name} 补缓存 {TierName(s, pt)} 请求冲突重试耗尽，换下一步");
                             run.pendingTier = -1;
                             run.conflictCount = 0;
                             continue;
                         }
                         run.retryAt = now + AdTuning.ConflictRetryDelaySeconds;
-                        Debug.Log($"[AD][Engine] {s.cfg.name} 补缓存 {TierName(pt)} 请求冲突，1 秒后重试（第 {run.conflictCount} 次）");
+                        Debug.Log($"[AD][Engine] {s.cfg.name} 补缓存 {TierName(s, pt)} 请求冲突，1 秒后重试（第 {run.conflictCount} 次）");
                         return;
                     }
                     // SDK 发不出去
@@ -594,7 +666,7 @@ namespace Middleware
                 int tier = run.plan[run.planIdx++];
                 if (LayerBlocked(s, tier, now))
                 {
-                    Track("ad_refill_req", $"slot={s.cfg.name} tier={TierName(tier)} result=skipped_layer_blocked round={run.roundId}");
+                    Debug.Log($"[AD][Engine] {s.cfg.name} 补缓存跳过 {TierName(s, tier)}（层冷却/停用中）round={run.roundId}");
                     continue;
                 }
 
@@ -610,7 +682,7 @@ namespace Middleware
                     run.pendingTier = tier;
                     run.conflictCount = 1;
                     run.retryAt = now + AdTuning.ConflictRetryDelaySeconds;
-                    Debug.Log($"[AD][Engine] {s.cfg.name} 补缓存 {TierName(tier)} 请求冲突，1 秒后重试");
+                    Debug.Log($"[AD][Engine] {s.cfg.name} 补缓存 {TierName(s, tier)} 请求冲突，1 秒后重试");
                     return;
                 }
                 run.skipTerminalFailure = true;
@@ -621,8 +693,8 @@ namespace Middleware
 
         private void LogRefillSent(SlotState s, RefillRun run, int tier, int reqTag)
         {
-            Debug.Log($"[AD][Engine] {s.cfg.name} 补缓存请求 round={run.roundId} step={run.planIdx}/{run.plan.Length} tier={TierName(tier)} adId={s.cfg.adIds[tier]} reqTag={reqTag} 缓存={s.cache.Count}/{s.cfg.capacity}");
-            Track("ad_refill_req", $"slot={s.cfg.name} tier={TierName(tier)} adId={s.cfg.adIds[tier]} result=sent round={run.roundId}");
+            Debug.Log($"[AD][Engine] {s.cfg.name} 补缓存请求 round={run.roundId} step={run.planIdx}/{run.plan.Length} tier={TierName(s, tier)} adId={s.cfg.adIds[tier]} reqTag={reqTag} 缓存={s.cache.Count}/{s.cfg.capacity}");
+            Track("ad_refill_sent", "slot", s.cfg.name, "tier", TierName(s, tier), "ad_uid", s.cfg.adIds[tier], "req_tag", reqTag, "round_id", run.roundId);
         }
 
         private void HandleRefillResponse(SlotState s, RefillRun run, InFlight inf, RewardLoadResult result, double now)
@@ -637,27 +709,28 @@ namespace Middleware
                 if (!IsPlayable(result.Ad))
                 {
                     LogFailReason(s, tier, RewardFailClass.Unplayable, "invalid_ad_object", "ad loaded but unplayable");
-                    Track("ad_refill_req", $"slot={s.cfg.name} tier={TierName(tier)} result=unplayable cost_ms={(int)(cost * 1000)} round={run.roundId}");
+                    Track("ad_fail_reason", "slot", s.cfg.name, "tier", TierName(s, tier), "fail_class", "Unplayable", "code", "invalid_ad_object", "msg", "ad loaded but unplayable", "scene", "refill");
+                    Track("ad_refill_result", "slot", s.cfg.name, "tier", TierName(s, tier), "ad_uid", inf.adId, "req_tag", inf.reqTag, "round_id", run.roundId, "result", "unplayable", "cost_ms", Ms(cost));
                     ApplyBgFailure(s, tier, RewardFailClass.Unplayable, now);
                     AdvanceRefill(s, run, now);
                     return;
                 }
 
                 LogLoadSuccess(s, tier, inf.adId, result.Ad, now, "Refill");
-                Track("ad_refill_req", $"slot={s.cfg.name} tier={TierName(tier)} adId={inf.adId} result=success cost_ms={(int)(cost * 1000)} round={run.roundId}");
+                bool added = CanAddCache(s, now);
+                Track("ad_refill_result", "slot", s.cfg.name, "tier", TierName(s, tier), "ad_uid", inf.adId, "req_tag", inf.reqTag, "round_id", run.roundId, "result", "success", "cost_ms", Ms(cost), "cached", added);
 
-                bool added = s.cache.Count < s.cfg.capacity;
                 if (added)
                 {
                     AddCached(s, result.Ad, tier, inf.adId, now);
                     run.addedOne = true;
                     run.hadSuccess = true;
                     s.failStreak = 0;
-                    Debug.Log($"[AD][Engine] {s.cfg.name} 补缓存成功 tier={TierName(tier)} 缓存={s.cache.Count}/{s.cfg.capacity} ad_uid={result.Ad.uniqueId}");
+                    Debug.Log($"[AD][Engine] {s.cfg.name} 补缓存成功 tier={TierName(s, tier)} 缓存={s.cache.Count}/{s.cfg.capacity}（可播 {UsableCount(s, now)}）");
                 }
                 else
                 {
-                    Debug.LogWarning($"[AD][Engine] {s.cfg.name} 补缓存成功但缓存已满，丢弃该条 tier={TierName(tier)}");
+                    Debug.LogWarning($"[AD][Engine] {s.cfg.name} 补缓存成功但可播缓存已满，丢弃该条 tier={TierName(s, tier)}");
                     run.skipTerminalFailure = true;
                 }
                 FinishRefill(s, run, now, false);
@@ -666,8 +739,8 @@ namespace Middleware
 
             var cls = Classify(result.Code, result.Message);
             LogFailReason(s, tier, cls, result.Code, result.Message);
-            Track("ad_fail_reason", $"slot={s.cfg.name} tier={TierName(tier)} class={cls} code={result.Code} msg={Trim(result.Message, 60)} scene=refill");
-            Track("ad_refill_req", $"slot={s.cfg.name} tier={TierName(tier)} adId={inf.adId} result={cls} cost_ms={(int)(cost * 1000)} round={run.roundId}");
+            Track("ad_fail_reason", "slot", s.cfg.name, "tier", TierName(s, tier), "fail_class", cls.ToString(), "code", Trim(result.Code, 40), "msg", Trim(result.Message, 60), "scene", "refill");
+            Track("ad_refill_result", "slot", s.cfg.name, "tier", TierName(s, tier), "ad_uid", inf.adId, "req_tag", inf.reqTag, "round_id", run.roundId, "result", cls.ToString(), "cost_ms", Ms(cost));
 
             bool abortRound = ApplyBgFailure(s, tier, cls, now);
             if (abortRound)
@@ -702,9 +775,9 @@ namespace Middleware
             double pause = PauseSecondsForStreak(s.failStreak);
             s.pausedUntil = now + pause;
             int gear = s.failStreak >= 3 ? 3 : s.failStreak;
-            string reason = s.cache.Count == 0 ? "CacheStillEmpty" : "NoNewAdThisRound";
+            string reason = UsableCount(s, now) == 0 ? "CacheStillEmpty" : "NoNewAdThisRound";
             Debug.LogWarning($"[AD][Engine] {s.cfg.name} 补缓存 round={run.roundId} 结束无新增 → 记第 {s.failStreak} 次连续失败，点位暂停后台 {F(pause)}s（档位 {gear}）");
-            Track("ad_point_pause", $"slot={s.cfg.name} duration_s={F(pause)} gear={gear} fail_streak={s.failStreak} reason={reason}");
+            Track("ad_point_pause", "slot", s.cfg.name, "duration_s", R(pause), "gear", gear, "fail_streak", s.failStreak, "reason", reason);
         }
 
         private static double PauseSecondsForStreak(int streak)
@@ -723,12 +796,12 @@ namespace Middleware
                 case RewardFailClass.NoFill:
                     layer.cooldownUntil = now + AdTuning.NoFillCooldownSeconds;
                     layer.lastFailAt = now;
-                    Debug.Log($"[AD][Engine] {s.cfg.name} {TierName(tier)} 无广告 → 该层冷却 {AdTuning.NoFillCooldownSeconds}s");
+                    Debug.Log($"[AD][Engine] {s.cfg.name} {TierName(s, tier)} 无广告 → 该层冷却 {AdTuning.NoFillCooldownSeconds}s");
                     return false;
                 case RewardFailClass.Network:
                     s.backoffUntil = Math.Max(s.backoffUntil, now + AdTuning.NetworkBackoffSeconds);
                     layer.lastFailAt = now;
-                    Track("ad_point_pause", $"slot={s.cfg.name} duration_s={AdTuning.NetworkBackoffSeconds} gear=0 fail_streak={s.failStreak} reason=Network");
+                    Track("ad_point_pause", "slot", s.cfg.name, "duration_s", AdTuning.NetworkBackoffSeconds, "gear", 0, "fail_streak", s.failStreak, "reason", "Network");
                     Debug.LogWarning($"[AD][Engine] {s.cfg.name} 网络差/超时 → 点位后台停 {AdTuning.NetworkBackoffSeconds}s（不升档）");
                     return true;
                 case RewardFailClass.ConfigError:
@@ -737,12 +810,12 @@ namespace Middleware
                     layer.lastFailAt = now;
                     if (layer.configFailCount >= AdTuning.ConfigFailPermanentCount)
                         layer.permanentlyDisabled = true;
-                    Debug.LogWarning($"[AD][Engine] {s.cfg.name} {TierName(tier)} 配置/广告位错误 → 该层停用 {AdTuning.ConfigDisableSeconds}s，连续={layer.configFailCount} 永久停用={layer.permanentlyDisabled}");
+                    Debug.LogWarning($"[AD][Engine] {s.cfg.name} {TierName(s, tier)} 配置/广告位错误 → 该层停用 {AdTuning.ConfigDisableSeconds}s，连续={layer.configFailCount} 永久停用={layer.permanentlyDisabled}");
                     return false;
                 case RewardFailClass.Unplayable:
                     layer.cooldownUntil = now + AdTuning.UnplayableCooldownSeconds;
                     layer.lastFailAt = now;
-                    Debug.LogWarning($"[AD][Engine] {s.cfg.name} {TierName(tier)} 加载了但不可播 → 作废该条并冷却 {AdTuning.UnplayableCooldownSeconds}s");
+                    Debug.LogWarning($"[AD][Engine] {s.cfg.name} {TierName(s, tier)} 加载了但不可播 → 作废该条并冷却 {AdTuning.UnplayableCooldownSeconds}s");
                     return false;
                 default:
                     return false;
@@ -753,7 +826,7 @@ namespace Middleware
         private void TryStartRenew(SlotState s, double now)
         {
             if (!s.cfg.enableRenew || IsBusy(s)) return;
-            if (s.cache.Count < s.cfg.capacity) return;
+            if (UsableCount(s, now) < s.cfg.capacity) return;
             if (now < s.renewRetryAt) return;
 
             CachedAd candidate = null;
@@ -807,7 +880,8 @@ namespace Middleware
                         run.pendingTier = -1;
                         run.conflictCount = 0;
                         run.activeReqTag = tag;
-                        Debug.Log($"[AD][Engine] {s.cfg.name} 换新请求 tier={TierName(pt)} reqTag={tag}");
+                        Track("ad_renew_sent", "slot", s.cfg.name, "tier", TierName(s, pt), "ad_uid", s.cfg.adIds[pt], "req_tag", tag);
+                        Debug.Log($"[AD][Engine] {s.cfg.name} 换新请求 tier={TierName(s, pt)} reqTag={tag}");
                         return;
                     }
                     if (conflict)
@@ -839,7 +913,8 @@ namespace Middleware
                 if (t2 > 0)
                 {
                     run.activeReqTag = t2;
-                    Debug.Log($"[AD][Engine] {s.cfg.name} 换新请求 tier={TierName(tier)} reqTag={t2}");
+                    Track("ad_renew_sent", "slot", s.cfg.name, "tier", TierName(s, tier), "ad_uid", s.cfg.adIds[tier], "req_tag", t2);
+                    Debug.Log($"[AD][Engine] {s.cfg.name} 换新请求 tier={TierName(s, tier)} reqTag={t2}");
                     return;
                 }
                 if (conflict2)
@@ -864,27 +939,29 @@ namespace Middleware
             if (result.Success && IsPlayable(result.Ad))
             {
                 LogLoadSuccess(s, tier, inf.adId, result.Ad, now, "Renew");
-                Track("ad_renew_req", $"slot={s.cfg.name} tier={TierName(tier)} result=success cost_ms={(int)(cost * 1000)}");
+                Track("ad_renew_result", "slot", s.cfg.name, "tier", TierName(s, tier), "ad_uid", inf.adId, "req_tag", inf.reqTag, "result", "success", "cost_ms", Ms(cost));
 
                 CachedAd oldest = PickOldest(s.cache);
                 int fromTier = oldest != null ? oldest.tier : -1;
                 double fromAge = oldest != null ? oldest.Age(now) : 0;
                 if (oldest != null) s.cache.Remove(oldest);
 
-                if (s.cache.Count < s.cfg.capacity)
+                // 替换式入缓存：移出 1 条后按可播口径补回 1 条（2026-12-18 选项 C：不因 53.5–58.5 占位条目丢新广告）
+                if (CanAddCache(s, now))
                     AddCached(s, result.Ad, tier, inf.adId, now);
                 else
-                    Debug.LogWarning($"[AD][Engine] {s.cfg.name} 换新成功但缓存仍满，丢弃新广告");
+                    Debug.LogWarning($"[AD][Engine] {s.cfg.name} 换新成功但可播缓存仍满，丢弃新广告");
 
-                Track("ad_replace", $"slot={s.cfg.name} reason=Renew from_tier={TierName(fromTier)} from_age_s={F(fromAge)} to_tier={TierName(tier)}");
-                Debug.Log($"[AD][Engine] {s.cfg.name} 换新成功：{TierName(fromTier)}（年龄 {F(fromAge / 60)}min）→ {TierName(tier)}");
+                Track("ad_replace", "slot", s.cfg.name, "reason", "Renew", "from_tier", TierName(s, fromTier), "from_age_s", R(fromAge), "to_tier", TierName(s, tier), "ad_uid", inf.adId, "req_tag", inf.reqTag);
+                Debug.Log($"[AD][Engine] {s.cfg.name} 换新成功：{TierName(s, fromTier)}（年龄 {F(fromAge / 60)}min）→ {TierName(s, tier)}");
                 s.renewal = null;
                 return;
             }
 
             var cls = result.Success ? RewardFailClass.Unplayable : Classify(result.Code, result.Message);
             LogFailReason(s, tier, cls, result.Code, result.Message);
-            Track("ad_renew_req", $"slot={s.cfg.name} tier={TierName(tier)} result={cls} cost_ms={(int)(cost * 1000)}");
+            Track("ad_fail_reason", "slot", s.cfg.name, "tier", TierName(s, tier), "fail_class", cls.ToString(), "code", Trim(result.Code, 40), "msg", Trim(result.Message, 60), "scene", "renew");
+            Track("ad_renew_result", "slot", s.cfg.name, "tier", TierName(s, tier), "ad_uid", inf.adId, "req_tag", inf.reqTag, "result", cls.ToString(), "cost_ms", Ms(cost));
             // 换新失败不写层冷却、不触发停用（保留旧广告，2 分钟后再试）
             AdvanceRenewal(s, now);
         }
@@ -895,14 +972,14 @@ namespace Middleware
             s.renewal = null;
             s.renewRetryAt = now + AdTuning.RenewFailBackoffSeconds;
             Debug.Log($"[AD][Engine] {s.cfg.name} 换新失败（{reason}），保留旧广告，{AdTuning.RenewFailBackoffSeconds}s 后再试");
-            Track("ad_renew_fail", $"slot={s.cfg.name} reason={reason} retry_in_s={AdTuning.RenewFailBackoffSeconds}");
+            Track("ad_renew_fail", "slot", s.cfg.name, "reason", reason, "retry_in_s", AdTuning.RenewFailBackoffSeconds);
         }
 
         // ================== 定向探测（R08 / R09 / R10） ==================
         private void TryStartProbe(SlotState s, double now)
         {
             if (!s.cfg.enableProbe || IsBusy(s)) return;
-            if (s.cache.Count < s.cfg.capacity) return;
+            if (UsableCount(s, now) < s.cfg.capacity) return;
             if (now < s.nextProbeAt) return;
 
             bool hasNonA1 = false;
@@ -922,7 +999,7 @@ namespace Middleware
             var run = new ProbeRun { startedAt = now, targetTier = target.tier };
             s.probe = run;
             s.nextProbeAt = now + AdTuning.ProbeIntervalSeconds;
-            Debug.Log($"[AD][Engine] {s.cfg.name} 启动定向探测（当前最便宜={TierName(target.tier)}）");
+            Debug.Log($"[AD][Engine] {s.cfg.name} 启动定向探测（当前最便宜={TierName(s, target.tier)}）");
             BeginProbeStep(s, run, 0, now);
         }
 
@@ -944,13 +1021,13 @@ namespace Middleware
             if (tag > 0)
             {
                 run.activeReqTag = tag;
-                Track("ad_probe_req", $"slot={s.cfg.name} tier={TierName(tier)} adId={s.cfg.adIds[tier]} result=sent");
-                Debug.Log($"[AD][Engine] {s.cfg.name} 探测请求 tier={TierName(tier)} reqTag={tag}");
+                Track("ad_probe_sent", "slot", s.cfg.name, "tier", TierName(s, tier), "ad_uid", s.cfg.adIds[tier], "req_tag", tag);
+                Debug.Log($"[AD][Engine] {s.cfg.name} 探测请求 tier={TierName(s, tier)} reqTag={tag}");
                 return;
             }
             if (conflict)
             {
-                Debug.Log($"[AD][Engine] {s.cfg.name} 探测 {TierName(tier)} 遇到请求冲突，本轮跳过该层");
+                Debug.Log($"[AD][Engine] {s.cfg.name} 探测 {TierName(s, tier)} 遇到请求冲突，本轮跳过该层");
             }
             OnProbeSkipOrBlocked(s, run, tier, now);
         }
@@ -980,25 +1057,26 @@ namespace Middleware
             if (result.Success && IsPlayable(result.Ad))
             {
                 LogLoadSuccess(s, tier, inf.adId, result.Ad, now, "Probe");
-                Track("ad_probe_req", $"slot={s.cfg.name} tier={TierName(tier)} adId={inf.adId} result=success cost_ms={(int)(cost * 1000)}");
+                Track("ad_probe_result", "slot", s.cfg.name, "tier", TierName(s, tier), "ad_uid", inf.adId, "req_tag", inf.reqTag, "result", "success", "cost_ms", Ms(cost));
 
                 // 原子替换：确认可播后才移除旧广告
                 var cheapest = PickCheapest(s.cache);
                 int fromTier = cheapest != null ? cheapest.tier : -1;
                 double fromAge = cheapest != null ? cheapest.Age(now) : 0;
                 if (cheapest != null) s.cache.Remove(cheapest);
-                if (s.cache.Count < s.cfg.capacity)
+                if (CanAddCache(s, now))
                     AddCached(s, result.Ad, tier, inf.adId, now);
 
-                Track("ad_replace", $"slot={s.cfg.name} reason=Probe from_tier={TierName(fromTier)} from_age_s={F(fromAge)} to_tier={TierName(tier)}");
-                Debug.Log($"[AD][Engine] {s.cfg.name} 探测成功：替换最便宜缓存条 {TierName(fromTier)}（年龄 {F(fromAge / 60)}min）→ {TierName(tier)}");
+                Track("ad_replace", "slot", s.cfg.name, "reason", "Probe", "from_tier", TierName(s, fromTier), "from_age_s", R(fromAge), "to_tier", TierName(s, tier), "ad_uid", inf.adId, "req_tag", inf.reqTag);
+                Debug.Log($"[AD][Engine] {s.cfg.name} 探测成功：替换最便宜缓存条 {TierName(s, fromTier)}（年龄 {F(fromAge / 60)}min）→ {TierName(s, tier)}");
                 EndProbe(s, run, now, "success");
                 return;
             }
 
             var cls = result.Success ? RewardFailClass.Unplayable : Classify(result.Code, result.Message);
             LogFailReason(s, tier, cls, result.Code, result.Message);
-            Track("ad_probe_req", $"slot={s.cfg.name} tier={TierName(tier)} adId={inf.adId} result={cls} cost_ms={(int)(cost * 1000)}");
+            Track("ad_fail_reason", "slot", s.cfg.name, "tier", TierName(s, tier), "fail_class", cls.ToString(), "code", Trim(result.Code, 40), "msg", Trim(result.Message, 60), "scene", "probe");
+            Track("ad_probe_result", "slot", s.cfg.name, "tier", TierName(s, tier), "ad_uid", inf.adId, "req_tag", inf.reqTag, "result", cls.ToString(), "cost_ms", Ms(cost));
             OnProbeFailure(s, run, tier, now);
         }
 
@@ -1010,7 +1088,7 @@ namespace Middleware
             {
                 cheapest.probeFailStreak++;
                 if (cheapest.probeFailStreak >= AdTuning.ProbeMaxFailPerAd)
-                    Debug.Log($"[AD][Engine] {s.cfg.name} 缓存条 {TierName(cheapest.tier)} 连续探测失败 {cheapest.probeFailStreak} 次，暂停探测该条");
+                    Debug.Log($"[AD][Engine] {s.cfg.name} 缓存条 {TierName(s, cheapest.tier)} 连续探测失败 {cheapest.probeFailStreak} 次，暂停探测该条");
             }
 
             if (tier == 0)
@@ -1039,11 +1117,15 @@ namespace Middleware
         {
             var s = GetSlot(slotId);
             double now = _now;
+            int clickId = _nextClickId++;
+            if (_nextClickId <= 0) _nextClickId = 1;
 
             if (_host.IsPlaying || s.front != null)
             {
+                string busyReason = _host.IsPlaying ? "playing" : "front_busy";
                 Debug.LogWarning($"[AD][Engine] {s.cfg.name} 正在播放或前台加载中，忽略本次点击");
-                SafeInvoke(callback, false);
+                Track("ad_click_blocked", "slot", s.cfg.name, "click_id", clickId, "tier", "-", "reason", busyReason);
+                InvokeFail(s, "-", "", clickId, busyReason, callback);
                 return;
             }
 
@@ -1051,36 +1133,40 @@ namespace Middleware
             CachedAd picked = PickForPlay(s, now);
             if (picked != null)
             {
-                var snapshot = DescribeCache(s, now);
-                s.cache.Remove(picked);
+                int cacheLen = s.cache.Count;
+                string cacheTiers, cacheAges;
+                DescribeCache(s, now, out cacheTiers, out cacheAges);
                 double age = picked.Age(now);
-                Track("ad_play_select", $"slot={s.cfg.name} cache=[{snapshot}] picked={TierName(picked.tier)}");
-                Track("ad_impression", $"slot={s.cfg.name} tier={TierName(picked.tier)} age_s={F(age)} from_cache=true");
-                Debug.Log($"[AD][Engine] {s.cfg.name} 命中缓存：{TierName(picked.tier)} age={F(age / 60)}min，剩余缓存={s.cache.Count}/{s.cfg.capacity}");
+                s.cache.Remove(picked);
+                Track("ad_play_select", "slot", s.cfg.name, "click_id", clickId, "picked", TierName(s, picked.tier), "picked_age_s", R(age),
+                    "near_expire", age >= AdTuning.NearExpireAgeSeconds, "cache_tiers", cacheTiers, "cache_ages_s", cacheAges, "cache_len", cacheLen);
+                Track("ad_impression", "slot", s.cfg.name, "tier", TierName(s, picked.tier), "ad_uid", picked.adId, "age_s", R(age), "from_cache", true, "click_id", clickId);
+                Debug.Log($"[AD][Engine] {s.cfg.name} 命中缓存：{TierName(s, picked.tier)} age={F(age / 60)}min，剩余缓存={s.cache.Count}/{s.cfg.capacity}");
 
+                AnalyticMgr.SetAdCtx(s.cfg.name, TierName(s, picked.tier), picked.adId, clickId, "");
                 AbortAllBackground(now, true);
                 _host.PlayRewardAd(picked.ad, slotId, key, callback);
                 return;
             }
 
-            // 2) 10 秒防连点（只拦前台实时加载）
-            if (now - s.lastFrontClickAt < AdTuning.FrontClickIntervalSeconds)
-            {
-                Debug.LogWarning($"[AD][Engine] {s.cfg.name} 10 秒内已发起过前台加载，直接回调 false（Ads 层不弹提示）");
-                Track("ad_front_req", $"slot={s.cfg.name} tier=- result=blocked_10s");
-                SafeInvoke(callback, false);
-                return;
-            }
-            s.lastFrontClickAt = now;
-
-            // 3) SDK 未就绪：不发请求、不计失败、不写冷却、不消耗预算
+            // 2) SDK 未就绪：先判断、不记 10 秒点击时间（2026-12-18 修：原先先记时间，未就绪点一次后真就绪也被拦 10 秒）
             if (!_host.IsSdkReady)
             {
                 Debug.LogWarning($"[AD][Engine] {s.cfg.name} SDK 未就绪，不启动前台瀑布");
-                Track("ad_front_req", $"slot={s.cfg.name} tier=- result=sdk_not_ready");
-                SafeInvoke(callback, false);
+                Track("ad_click_blocked", "slot", s.cfg.name, "click_id", clickId, "tier", "-", "reason", "sdk_not_ready");
+                InvokeFail(s, "-", "", clickId, "sdk_not_ready", callback);
                 return;
             }
+
+            // 3) 10 秒防连点（只拦前台实时加载）
+            if (now - s.lastFrontClickAt < AdTuning.FrontClickIntervalSeconds)
+            {
+                Debug.LogWarning($"[AD][Engine] {s.cfg.name} 10 秒内已发起过前台加载，直接回调 false（Ads 层不弹提示）");
+                Track("ad_click_blocked", "slot", s.cfg.name, "click_id", clickId, "tier", "-", "reason", "blocked_10s");
+                InvokeFail(s, "-", "", clickId, "blocked_10s", callback);
+                return;
+            }
+            s.lastFrontClickAt = now;
 
             // 4) 启动前台瀑布：先停掉该点位后台任务（在途请求转为孤儿/可被收编）
             AbortBackgroundForSlot(s, now);
@@ -1093,13 +1179,20 @@ namespace Middleware
                 startedAt = now,
                 total = AdTuning.FrontTotalSeconds,
                 tiers = s.cfg.tiered ? new[] { 0, 1, 2 } : new[] { 0 },
+                clickId = clickId,
             };
             run.offsets = ComputeFrontOffsets(run.total, s.cfg.tiered);
             s.front = run;
 
             _host.ShowLoading();
-            Debug.Log($"[AD][Engine] {s.cfg.name} 启动前台瀑布（总预算 {F(run.total)}s，缓存={s.cache.Count}/{s.cfg.capacity}）");
+            Debug.Log($"[AD][Engine] {s.cfg.name} 启动前台瀑布（总预算 {F(run.total)}s，缓存={s.cache.Count}/{s.cfg.capacity} click_id={clickId}）");
             BeginFrontTier(s, run, now);
+        }
+
+        private static void InvokeFail(SlotState s, string tier, string adUid, int clickId, string failReason, Action<bool> callback)
+        {
+            AnalyticMgr.SetAdCtx(s.cfg.name, tier, adUid, clickId, failReason);
+            SafeInvoke(callback, false);
         }
 
         private static double[] ComputeFrontOffsets(double total, bool tiered)
@@ -1151,7 +1244,7 @@ namespace Middleware
 
                 if (layer.permanentlyDisabled || now < layer.disabledUntil || now - layer.lastFailAt < AdTuning.FrontLayerSkipSeconds)
                 {
-                    Debug.Log($"[AD][Engine] {s.cfg.name} 前台跳过 {TierName(tier)}（停用/最近失败不足 {AdTuning.FrontLayerSkipSeconds}s）");
+                    Debug.Log($"[AD][Engine] {s.cfg.name} 前台跳过 {TierName(s, tier)}（停用/最近失败不足 {AdTuning.FrontLayerSkipSeconds}s）");
                     run.idx++;
                     continue;
                 }
@@ -1168,13 +1261,14 @@ namespace Middleware
                     run.curTier = tier;
                     run.tierWindow = duration;
                     run.tierDeadline = Math.Min(now + duration, run.startedAt + run.total);
-                    Debug.Log($"[AD][Engine] {s.cfg.name} 前台收编在途请求 {TierName(tier)} reqTag={adopt.reqTag}，窗口从现在起算 {F(run.tierDeadline - now)}s");
+                    Track("ad_front_sent", "slot", s.cfg.name, "tier", TierName(s, tier), "ad_uid", adId, "req_tag", adopt.reqTag, "click_id", run.clickId, "adopted", true);
+                    Debug.Log($"[AD][Engine] {s.cfg.name} 前台收编在途请求 {TierName(s, tier)} reqTag={adopt.reqTag}，窗口从现在起算 {F(run.tierDeadline - now)}s");
                     return;
                 }
 
                 if (IsAdBusy(adId))
                 {
-                    Debug.Log($"[AD][Engine] {s.cfg.name} 前台 {TierName(tier)} 同广告位仍在途，视为该层失败转下一层");
+                    Debug.Log($"[AD][Engine] {s.cfg.name} 前台 {TierName(s, tier)} 同广告位仍在途，视为该层失败转下一层");
                     run.idx++;
                     continue;
                 }
@@ -1182,7 +1276,7 @@ namespace Middleware
                 int tag = SendOrConflict(s, tier, RewardTaskPurpose.Front, now, out bool conflict);
                 if (tag <= 0)
                 {
-                    Debug.LogWarning($"[AD][Engine] {s.cfg.name} 前台 {TierName(tier)} 发请求失败（conflict={conflict}）");
+                    Debug.LogWarning($"[AD][Engine] {s.cfg.name} 前台 {TierName(s, tier)} 发请求失败（conflict={conflict}）");
                     run.idx++;
                     continue;
                 }
@@ -1191,8 +1285,8 @@ namespace Middleware
                 run.curTier = tier;
                 run.tierWindow = duration;
                 run.tierDeadline = Math.Min(now + duration, run.startedAt + run.total);
-                Track("ad_front_req", $"slot={s.cfg.name} tier={TierName(tier)} adId={adId} result=sent");
-                Debug.Log($"[AD][Engine] {s.cfg.name} 前台请求 {TierName(tier)} adId={adId} reqTag={tag} 窗口={F(run.tierDeadline - now)}s");
+                Track("ad_front_sent", "slot", s.cfg.name, "tier", TierName(s, tier), "ad_uid", adId, "req_tag", tag, "click_id", run.clickId, "adopted", false);
+                Debug.Log($"[AD][Engine] {s.cfg.name} 前台请求 {TierName(s, tier)} adId={adId} reqTag={tag} 窗口={F(run.tierDeadline - now)}s");
                 return;
             }
         }
@@ -1201,7 +1295,7 @@ namespace Middleware
         {
             if (run.finished)
             {
-                Track("ad_front_req", $"slot={s.cfg.name} tier={TierName(inf.tier)} result=discarded_after_finish");
+                Track("ad_front_result", "slot", s.cfg.name, "tier", TierName(s, inf.tier), "ad_uid", inf.adId, "req_tag", inf.reqTag, "click_id", run.clickId, "result", "discarded_after_finish", "cost_ms", Ms(now - inf.sentAt));
                 return;
             }
 
@@ -1209,8 +1303,8 @@ namespace Middleware
             if (now > run.tierDeadline + 0.0005)
             {
                 inf.abandoned = true;
-                Track("ad_front_req", $"slot={s.cfg.name} tier={TierName(inf.tier)} result=discarded_timeout cost_ms={(int)((now - inf.sentAt) * 1000)} callback_discarded=true");
-                Debug.Log($"[AD][Engine] {s.cfg.name} 前台 {TierName(inf.tier)} 超时后迟到的回包丢弃");
+                Track("ad_front_result", "slot", s.cfg.name, "tier", TierName(s, inf.tier), "ad_uid", inf.adId, "req_tag", inf.reqTag, "click_id", run.clickId, "result", "discarded_timeout", "cost_ms", Ms(now - inf.sentAt), "callback_discarded", true);
+                Debug.Log($"[AD][Engine] {s.cfg.name} 前台 {TierName(s, inf.tier)} 超时后迟到的回包丢弃");
                 run.activeReqTag = 0;
                 run.idx++;
                 BeginFrontTier(s, run, now);
@@ -1226,8 +1320,8 @@ namespace Middleware
                 if (!IsPlayable(result.Ad))
                 {
                     LogFailReason(s, tier, RewardFailClass.Unplayable, "invalid_ad_object", "front ad loaded but unplayable");
-                    Track("ad_fail_reason", $"slot={s.cfg.name} tier={TierName(tier)} class=Unplayable code=invalid_ad_object msg=front unplayable");
-                    Track("ad_front_req", $"slot={s.cfg.name} tier={TierName(tier)} adId={inf.adId} result=unplayable cost_ms={(int)(cost * 1000)}");
+                    Track("ad_fail_reason", "slot", s.cfg.name, "tier", TierName(s, tier), "fail_class", "Unplayable", "code", "invalid_ad_object", "msg", "front ad loaded but unplayable", "scene", "front");
+                    Track("ad_front_result", "slot", s.cfg.name, "tier", TierName(s, tier), "ad_uid", inf.adId, "req_tag", inf.reqTag, "click_id", run.clickId, "result", "unplayable", "cost_ms", Ms(cost));
                     ApplyFrontFailureEffects(s, tier, RewardFailClass.Unplayable, now);
                     run.idx++;
                     BeginFrontTier(s, run, now);
@@ -1235,10 +1329,13 @@ namespace Middleware
                 }
 
                 LogLoadSuccess(s, tier, inf.adId, result.Ad, now, "Front");
-                Track("ad_front_req", $"slot={s.cfg.name} tier={TierName(tier)} adId={inf.adId} result=success cost_ms={(int)(cost * 1000)}");
-                Track("ad_impression", $"slot={s.cfg.name} tier={TierName(tier)} age_s=0 from_cache=false");
-                Debug.Log($"[AD][Engine] {s.cfg.name} 前台 {TierName(tier)} 成功，耗时 {F(cost)}s，直接播放（不入缓存）");
+                string tierName = TierName(s, tier);
+                Track("ad_front_result", "slot", s.cfg.name, "tier", tierName, "ad_uid", inf.adId, "req_tag", inf.reqTag, "click_id", run.clickId, "result", "success", "cost_ms", Ms(cost));
+                Track("ad_impression", "slot", s.cfg.name, "tier", tierName, "ad_uid", inf.adId, "age_s", R(0), "from_cache", false, "click_id", run.clickId);
+                Track("ad_front_end", "slot", s.cfg.name, "tier", tierName, "click_id", run.clickId, "result", "success", "reason", "success", "from_cache", false, "waited_total_ms", Ms(now - run.startedAt));
+                Debug.Log($"[AD][Engine] {s.cfg.name} 前台 {tierName} 成功，耗时 {F(cost)}s，直接播放（不入缓存）");
 
+                AnalyticMgr.SetAdCtx(s.cfg.name, tierName, inf.adId, run.clickId, "");
                 run.finished = true;
                 s.front = null;
                 _host.HideLoading();
@@ -1249,8 +1346,8 @@ namespace Middleware
 
             var cls = Classify(result.Code, result.Message);
             LogFailReason(s, tier, cls, result.Code, result.Message);
-            Track("ad_fail_reason", $"slot={s.cfg.name} tier={TierName(tier)} class={cls} code={result.Code} msg={Trim(result.Message, 60)} scene=front");
-            Track("ad_front_req", $"slot={s.cfg.name} tier={TierName(tier)} adId={inf.adId} result={cls} cost_ms={(int)(cost * 1000)}");
+            Track("ad_fail_reason", "slot", s.cfg.name, "tier", TierName(s, tier), "fail_class", cls.ToString(), "code", Trim(result.Code, 40), "msg", Trim(result.Message, 60), "scene", "front");
+            Track("ad_front_result", "slot", s.cfg.name, "tier", TierName(s, tier), "ad_uid", inf.adId, "req_tag", inf.reqTag, "click_id", run.clickId, "result", cls.ToString(), "cost_ms", Ms(cost));
             ApplyFrontFailureEffects(s, tier, cls, now);
             run.idx++;
             BeginFrontTier(s, run, now);
@@ -1272,7 +1369,7 @@ namespace Middleware
                 case RewardFailClass.Network:
                     s.backoffUntil = Math.Max(s.backoffUntil, now + AdTuning.NetworkBackoffSeconds);
                     layer.lastFailAt = now;
-                    Track("ad_point_pause", $"slot={s.cfg.name} duration_s={AdTuning.NetworkBackoffSeconds} gear=0 fail_streak={s.failStreak} reason=Network");
+                    Track("ad_point_pause", "slot", s.cfg.name, "duration_s", AdTuning.NetworkBackoffSeconds, "gear", 0, "fail_streak", s.failStreak, "reason", "Network");
                     break;
                 case RewardFailClass.ConfigError:
                     layer.configFailCount++;
@@ -1280,7 +1377,7 @@ namespace Middleware
                     layer.lastFailAt = now;
                     if (layer.configFailCount >= AdTuning.ConfigFailPermanentCount)
                         layer.permanentlyDisabled = true;
-                    Debug.LogWarning($"[AD][Engine] {s.cfg.name} 前台 {TierName(tier)} 配置/广告位错误，该层停用 5 分钟（连续 {layer.configFailCount} 次，永久={layer.permanentlyDisabled}）");
+                    Debug.LogWarning($"[AD][Engine] {s.cfg.name} 前台 {TierName(s, tier)} 配置/广告位错误，该层停用 5 分钟（连续 {layer.configFailCount} 次，永久={layer.permanentlyDisabled}）");
                     break;
             }
         }
@@ -1291,8 +1388,7 @@ namespace Middleware
             if (_inflight.TryGetValue(run.activeReqTag, out var inf))
             {
                 inf.abandoned = true;
-                _inflight.Remove(run.activeReqTag);
-                Track("ad_front_req", $"slot={s.cfg.name} tier={TierName(inf.tier)} result={reason} cost_ms={(int)((now - inf.sentAt) * 1000)} abandoned=true");
+                Track("ad_front_result", "slot", s.cfg.name, "tier", TierName(s, inf.tier), "ad_uid", inf.adId, "req_tag", inf.reqTag, "click_id", run.clickId, "result", "timeout", "cost_ms", Ms(now - inf.sentAt), "reason", reason);
             }
             run.activeReqTag = 0;
         }
@@ -1306,12 +1402,12 @@ namespace Middleware
 
             _host.HideLoading();
             double waited = now - run.startedAt;
-            Track("ad_front_end", $"slot={s.cfg.name} result=fail reason={reason} waited_total_ms={(int)(waited * 1000)}");
+            Track("ad_front_end", "slot", s.cfg.name, "tier", TierName(s, run.curTier), "click_id", run.clickId, "result", "fail", "reason", reason, "from_cache", false, "waited_total_ms", Ms(waited));
             Debug.LogWarning($"[AD][Engine] {s.cfg.name} 前台瀑布失败结束（{reason}），等待 {F(waited)}s，回调 false");
 
             var cb = run.callback;
             run.callback = null;
-            SafeInvoke(cb, false);
+            InvokeFail(s, TierName(s, run.curTier), "", run.clickId, reason, cb);
         }
 
         private static void SafeInvoke(Action<bool> callback, bool value)
@@ -1372,14 +1468,15 @@ namespace Middleware
 
         private void LogLoadSuccess(SlotState s, int tier, string adId, Advertisement ad, double now, string scene)
         {
-            Track("ad_load_success", $"slot={s.cfg.name} tier={TierName(tier)} adId={adId} ad_uid={(ad != null ? ad.uniqueId : "")} scene={scene}");
+            // ad_uid = 广告位 ID（cfg.adIds[tier]，2026-12-18 定名：沿用旧字段名 ad_uid，不再用 adId/ad_unit_id）
+            Track("ad_load_success", "slot", s.cfg.name, "tier", TierName(s, tier), "ad_uid", adId, "scene", scene);
             if (tier == 0)
-                Track("ad_a1_arrival", $"slot={s.cfg.name} adId={adId} ad_uid={(ad != null ? ad.uniqueId : "")} scene={scene}");
+                Track("ad_a1_arrival", "slot", s.cfg.name, "ad_uid", adId, "scene", scene);
         }
 
         private static void LogFailReason(SlotState s, int tier, RewardFailClass cls, string code, string msg)
         {
-            Debug.LogWarning($"[AD][Engine] {s.cfg.name} {TierName(tier)} 失败分类={cls} code={code} msg={Trim(msg, 120)}");
+            Debug.LogWarning($"[AD][Engine] {s.cfg.name} {TierName(s, tier)} 失败分类={cls} code={code} msg={Trim(msg, 120)}");
         }
 
         private static string Trim(string s, int max)
@@ -1467,30 +1564,36 @@ namespace Middleware
             return max;
         }
 
-        private static string DescribeCache(SlotState s, double now)
+        /// <summary>播放选择快照：cache_tiers="A1,A2"、cache_ages_s="12.3,190.4"（秒制；空缓存传 "-"）。</summary>
+        private static void DescribeCache(SlotState s, double now, out string tiers, out string ages)
         {
-            var sb = new System.Text.StringBuilder();
+            if (s.cache.Count == 0) { tiers = "-"; ages = "-"; return; }
+            var sbT = new System.Text.StringBuilder();
+            var sbA = new System.Text.StringBuilder();
             for (int i = 0; i < s.cache.Count; i++)
             {
-                if (i > 0) sb.Append(";");
+                if (i > 0) { sbT.Append(','); sbA.Append(','); }
                 var c = s.cache[i];
-                sb.Append(TierName(c.tier)).Append(":").Append(F(c.Age(now) / 60)).Append("min");
+                sbT.Append(TierName(s, c.tier));
+                sbA.Append(R(c.Age(now)).ToString("0.###", CultureInfo.InvariantCulture));
             }
-            return sb.ToString();
+            tiers = sbT.ToString();
+            ages = sbA.ToString();
         }
 
         // ================== 请求发送 / 冲突 ==================
+        // 注意：超时后保留的墓碑（abandoned=true）不算占位，不拦新请求，也不算可收编在途
         private bool IsAdBusy(string adId)
         {
             foreach (var kv in _inflight)
-                if (kv.Value.adId == adId) return true;
+                if (kv.Value.adId == adId && !kv.Value.abandoned) return true;
             return false;
         }
 
         private InFlight FindInFlightByAdId(string adId)
         {
             foreach (var kv in _inflight)
-                if (kv.Value.adId == adId) return kv.Value;
+                if (kv.Value.adId == adId && !kv.Value.abandoned) return kv.Value;
             return null;
         }
 
@@ -1529,7 +1632,7 @@ namespace Middleware
             if (!ok)
             {
                 _inflight.Remove(tag);
-                Debug.LogWarning($"[AD][Engine] {s.cfg.name} {TierName(tier)} 请求发不出去（SDK 未就绪？）adId={adId}");
+                Debug.LogWarning($"[AD][Engine] {s.cfg.name} {TierName(s, tier)} 请求发不出去（SDK 未就绪？）adId={adId}");
                 return -1;
             }
             return tag;

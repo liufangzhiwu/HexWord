@@ -825,6 +825,7 @@ namespace Middleware
                     case Define.AdKey.RewardAdIdCheckinGold1: desc = "奖励广告-签到金币1"; break;
                     case Define.AdKey.RewardAdIdCheckinGold2: desc = "奖励广告-签到金币2"; break;
                     case Define.AdKey.RewardAdIdCheckinGold3: desc = "奖励广告-签到金币3"; break;
+                    default: desc = _currentAdKey.ToString(); break;
                 }
                 AnalyticMgr.VideoStart(desc);
             }
@@ -847,6 +848,10 @@ namespace Middleware
             IsPlaying = false;
             _isNeedShow_Field = false;
             _adShowTimeoutTriggered = false;
+
+            // 激励视频展示阶段失败（用户中途关闭 / 展示异常）：给随后业务侧 videoAd_fail 补 fail_reason
+            if (endedType == AdType.Reward && !success)
+                AnalyticMgr.SetAdFailReason("closed_or_aborted");
 
             // ★ 兜底恢复：原路径只有 OnAdsStatusTrigger 收到 close/fail 才会 ResumeGame，
             //   一旦那条信号丢失（最典型：广告展示瞬间切后台，SDK 不再补发），

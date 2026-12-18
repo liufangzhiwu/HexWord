@@ -98,6 +98,10 @@ namespace Middleware
         /// <summary>在途请求最长存活时间：超过则回收，防止丢回调的同广告位永久冲突</summary>
         public const double InflightStaleSeconds = 120;
 
+        // ================== 埋点总开关（2026-12-18 接 ThinkingData） ==================
+        /// <summary>true：ad_* 埋点同时写 Debug.Log 与 ThinkingData；false：全部关闭（出问题可一键关，改常量发版）</summary>
+        public const bool EnableAdTrack = true;
+
         // ================== 失败分类兜底（方案 §10-4 待真机校准） ==================
         /// <summary>
         /// true：未识别的错误码按 NoFill 处置（该层停 60 秒），并固定打 [AD][UNMAPPED] 日志；
