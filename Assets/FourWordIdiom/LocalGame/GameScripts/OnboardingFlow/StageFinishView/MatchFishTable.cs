@@ -295,7 +295,7 @@ public class MatchFishTable : MonoBehaviour
     {
         if (FishBtn != null) FishBtn.interactable = false;
 
-        string lockTip = $"第{AppGameSettings.UnlockRequirements.FishOpenLevel}关";
+        string lockTip = $"第{FishInfoController.Instance.GetExpectedUnlockLevel()}关";
         if (fishTime != null)
         {
             fishTime.gameObject.SetActive(true);

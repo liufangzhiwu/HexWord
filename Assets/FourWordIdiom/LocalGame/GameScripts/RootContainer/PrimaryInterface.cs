@@ -691,7 +691,7 @@ public class PrimaryInterface : UIWindow
         if (!FishBtn.interactable)
         {
             fishtimetext.gameObject.SetActive(true);
-            fishtimetext.text = $"第{AppGameSettings.UnlockRequirements.FishOpenLevel}关";
+            fishtimetext.text = $"第{FishInfoController.Instance.GetExpectedUnlockLevel()}关";
             SetFishTimeBg(true);
             HideFishRankBadge();
             FishClaim.gameObject.SetActive(false);
@@ -952,10 +952,10 @@ public class PrimaryInterface : UIWindow
                   GameDataManager.Instance.UserData.CurrentChessStage);
 
     /// <summary>
-    /// 捕鱼（锦鲤竞速）入口：显隐 + 未解锁态（锁图标 + 「第39关」文案 + 图标半透明）
+    /// 捕鱼（锦鲤竞速）入口：显隐 + 未解锁态（锁图标 + 动态「第X关」文案 + 图标半透明）
     /// 口径对齐限时灯笼 / 每日任务：
-    ///   1) 通关第 34 关后（进度变 35）就露出入口，此时是带锁态，提示文本「第39关」；
-    ///   2) 通关第 38 关后（进度变 39）解锁，锁去掉、按钮可点；
+    ///   1) 通关第 34 关后（进度变 35）就露出入口，此时是带锁态；
+    ///   2) 解锁需同时满足：进度到 39 且速度采样≥9；锁态文案显示 GetExpectedUnlockLevel() 动态预计解锁关；
     ///   3) 未解锁态的显示不受竞速周时间窗影响（时间窗只约束已解锁玩家的活动入口）。
     /// </summary>
     private void CheckFishBtnUI()
@@ -987,7 +987,7 @@ public class PrimaryInterface : UIWindow
             if (fishtimetext != null)
             {
                 fishtimetext.gameObject.SetActive(true);
-                fishtimetext.text = $"第{AppGameSettings.UnlockRequirements.FishOpenLevel}关";
+                fishtimetext.text = $"第{FishInfoController.Instance.GetExpectedUnlockLevel()}关";
                 if (fishtimetext.transform.parent != null)
                 {
                     Image bg = fishtimetext.transform.parent.GetComponent<Image>();

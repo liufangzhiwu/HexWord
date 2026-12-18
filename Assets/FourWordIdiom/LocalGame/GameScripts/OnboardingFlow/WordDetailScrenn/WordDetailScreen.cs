@@ -56,7 +56,8 @@ public class WordDetailScreen : UIWindow
     
     private void ShowNoteWords()
     {
-        foreach (var word in GameDataManager.Instance.UserData.GetWordVocabulary().UserNotes)
+        // 与生词本列表同序（按拼音首字母 A-Z），保证点击词条后 PageIndex 定位正确
+        foreach (var word in WordVocabularyManager.Instance.SortNoteBookByLetter(GameDataManager.Instance.UserData.GetWordVocabulary().UserNotes))
         {
             if (!words.Contains(word))
             {

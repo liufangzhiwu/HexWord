@@ -9,6 +9,7 @@ public class WordButton : MonoBehaviour
    [SerializeField] private Text wordText;
    [SerializeField] private Text desText;
    [SerializeField] private Button wordBtn;
+   [SerializeField] private GameObject newTag; // 新收藏且未进入过生词本界面的新词角标
    public PuzzleData wordData=new PuzzleData();
 
    private void Awake()
@@ -48,8 +49,48 @@ public class WordButton : MonoBehaviour
 
         if (entry != null)
         {
-            desText.text = string.IsNullOrEmpty(entry.Definition)?"": entry.Definition;
+            desText.text = FitDescription(string.IsNullOrEmpty(entry.Definition) ? "" : entry.Definition);
         }
+
+        if (newTag != null)
+        {
+            newTag.SetActive(GameDataManager.Instance.UserData.IsNewNoteBook(str));
+        }
+    }
+
+    /// <summary>
+    /// 将说明文本裁剪到 desText 自身宽度内：未超出则原样返回；
+    /// 超出时保留能放下的最长前缀，并把末尾无法完整显示的部分替换为 "..."
+    /// </summary>
+    private string FitDescription(string text)
+    {
+        if (string.IsNullOrEmpty(text) || desText == null)
+            return text;
+
+        float maxWidth = desText.rectTransform.rect.width;
+        if (maxWidth <= 0f)
+            return text;
+
+        const string ellipsis = "...";
+
+        TextGenerationSettings settings = desText.GetGenerationSettings(Vector2.zero);
+        settings.horizontalOverflow = HorizontalWrapMode.Overflow;
+        settings.verticalOverflow = VerticalWrapMode.Overflow;
+        settings.generateOutOfBounds = true;
+        settings.scaleFactor = 1f;
+
+        TextGenerator generator = desText.cachedTextGeneratorForLayout;
+        if (generator.GetPreferredWidth(text, settings) <= maxWidth)
+            return text;
+
+        for (int length = text.Length - 1; length > 0; length--)
+        {
+            string candidate = text.Substring(0, length).TrimEnd() + ellipsis;
+            if (generator.GetPreferredWidth(candidate, settings) <= maxWidth)
+                return candidate;
+        }
+
+        return ellipsis;
     }
 
     private void ClickWord()

@@ -367,7 +367,8 @@ public class FishInfoController : MonoBehaviour
 
     /// <summary>
     /// 竞速玩法是否已解锁（同步自 WT 1.9.8，补 HexWord 双模式判定）
-    /// 说明：仅新增"解锁"判定，活动周时间窗口仍沿用 HexWord 原有 GetOpenFishFunction 逻辑
+    /// 说明：仅新增"解锁"判定，活动周时间窗口仍沿用 HexWord 原有 GetOpenFishFunction 逻辑。
+    /// 解锁 = （关卡进度达标 或 老用户豁免标记）且 答词速度采样 ≥ 9 条（2026-12-15 补充需求，2026-12-18 严格启用）。
     /// </summary>
     public bool IsOpen()
     {
@@ -387,7 +388,15 @@ public class FishInfoController : MonoBehaviour
         //   老玩家（进度 <39 关）打完一局就会从"已解锁"退回"锁定/隐藏"，且比赛进度不再计入。
         bool isLegacyUnlocked = GameDataManager.Instance.UserData.fishRaceUnlocked;
 
-        return isLevelReached || isLegacyUnlocked;
+        // 条件 3（2026-12-15 补充需求，2026-12-18 按用户确认严格启用）：本地答词速度采样必须 ≥ 9 条。
+        // 目的：避免老用户升级上来采样为空时用缺省 V 参战导致 AI 行为异常——采样不足则玩法保持锁定。
+        // ★ 不会死锁：采样入口 MatchFishTable.TryRecordPassSpeed 独立于本判定（结算页一进来就记），
+        //   老用户继续「全新开局 + 未跳关」完整通关即可逐步攒满 9 条后自动解锁。
+        var fishSave = GameDataManager.Instance.FishUserSave;
+        int sampleCount = fishSave != null && fishSave.speedSamples != null ? fishSave.speedSamples.Count : 0;
+        bool hasEnoughSamples = sampleCount >= SpeedSampleLeadLevels;
+
+        return (isLevelReached || isLegacyUnlocked) && hasEnoughSamples;
     }
 
     /// <summary>
@@ -587,6 +596,24 @@ public class FishInfoController : MonoBehaviour
         if (user == null) return false;
         int start = SpeedSampleStartLevel;
         return user.CurrentChessStage > start || user.CurrentHexStage > start;
+    }
+
+    /// <summary>
+    /// 主页 / 结算页锁定态显示的「预计解锁关卡 id」（2026-12-18 需求）。
+    /// 公式：max(基础解锁关, 当前进度 + 还差的采样条数)。
+    /// 例：新玩家正常显示 39；老用户 50 关、0 条采样 → 59；50 关、8 条 → 51。
+    /// 当前进度取拼字 / 六边形较大者，与 IsOpen 的进度语义一致。
+    /// </summary>
+    public int GetExpectedUnlockLevel()
+    {
+        var user = GameDataManager.Instance?.UserData;
+        if (user == null) return AppGameSettings.UnlockRequirements.FishOpenLevel;
+
+        int current = Mathf.Max(user.CurrentHexStage, user.CurrentChessStage);
+        var fishSave = GameDataManager.Instance.FishUserSave;
+        int sampleCount = fishSave != null && fishSave.speedSamples != null ? fishSave.speedSamples.Count : 0;
+        int remaining = Mathf.Max(0, SpeedSampleLeadLevels - sampleCount);
+        return Mathf.Max(AppGameSettings.UnlockRequirements.FishOpenLevel, current + remaining);
     }
 
     /// <summary>

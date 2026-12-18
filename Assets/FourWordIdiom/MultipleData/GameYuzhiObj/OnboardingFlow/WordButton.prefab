@@ -17,7 +17,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &5148248868803360060
 RectTransform:
   m_ObjectHideFlags: 0
@@ -160,6 +160,7 @@ GameObject:
   m_Component:
   - component: {fileID: 2703453268486606275}
   - component: {fileID: -264340919059113538}
+  - component: {fileID: -390123456789012345}
   m_Layer: 5
   m_Name: WordButton
   m_TagString: Untagged
@@ -202,6 +203,7 @@ MonoBehaviour:
   wordText: {fileID: 3194823459098176936}
   desText: {fileID: 5195162900447365702}
   wordBtn: {fileID: 5428956664771407917}
+  newTag: {fileID: 1445383544737861517}
 --- !u!1 &3760834419274959685
 GameObject:
   m_ObjectHideFlags: 0
@@ -531,3 +533,23 @@ MonoBehaviour:
   m_OnClick:
     m_PersistentCalls:
       m_Calls: []
+--- !u!114 &-390123456789012345
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3655437887639935295}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 306cc8c2b49d7114eaa3623786fc2126, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_IgnoreLayout: 0
+  m_MinWidth: -1
+  m_MinHeight: -1
+  m_PreferredWidth: -1
+  m_PreferredHeight: 203
+  m_FlexibleWidth: -1
+  m_FlexibleHeight: -1
+  m_LayoutPriority: 1

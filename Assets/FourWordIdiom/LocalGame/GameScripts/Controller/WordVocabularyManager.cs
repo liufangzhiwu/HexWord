@@ -129,6 +129,71 @@ public class WordVocabularyManager
         return words.OrderBy(word => string.IsNullOrEmpty(word) ? 0 : word.Length).ToList();
     }
 
+    /// <summary>
+    /// 取词语拼音首字母（A-Z）；词条缺失或无拼音时返回 '#'
+    /// </summary>
+    public char GetPinyinFirstLetter(string word)
+    {
+        DictionaryEntry entry = GetEntry(word);
+        if (entry == null || string.IsNullOrEmpty(entry.Pinyin)) return '#';
+        string pinyin = entry.Pinyin.Trim();
+        if (pinyin.Length == 0) return '#';
+        char c = char.ToLowerInvariant(pinyin[0]);
+        if (c >= 'a' && c <= 'z') return char.ToUpperInvariant(c);
+        return '#';
+    }
+
+    /// <summary>
+    /// 生词本按拼音首字母 A-Z 排序（无拼音的归入 '#' 排最后）；同字母内按完整拼音升序。
+    /// 生词本列表与词条详情翻页共用，保证 PageIndex 一致。
+    /// </summary>
+    public List<string> SortNoteBookByLetter(IEnumerable<string> words)
+    {
+        if (words == null) return new List<string>();
+        return words
+            .OrderBy(GetLetterOrder)
+            .ThenBy(GetPinyinSortKey, StringComparer.Ordinal)
+            .ThenBy(word => word, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    private int GetLetterOrder(string word)
+    {
+        char c = GetPinyinFirstLetter(word);
+        return c == '#' ? 26 : c - 'A';
+    }
+
+    /// <summary>排序键：去掉声调后的拼音，无拼音时退回原文</summary>
+    private string GetPinyinSortKey(string word)
+    {
+        DictionaryEntry entry = GetEntry(word);
+        if (entry == null || string.IsNullOrEmpty(entry.Pinyin))
+            return word ?? "";
+        return StripPinyinTones(entry.Pinyin.Trim());
+    }
+
+    private static string StripPinyinTones(string pinyin)
+    {
+        var sb = new System.Text.StringBuilder(pinyin.Length);
+        foreach (char raw in pinyin)
+        {
+            char c = char.ToLowerInvariant(raw);
+            switch (c)
+            {
+                case 'ā': case 'á': case 'ǎ': case 'à': sb.Append('a'); break;
+                case 'ē': case 'é': case 'ě': case 'è': sb.Append('e'); break;
+                case 'ī': case 'í': case 'ǐ': case 'ì': sb.Append('i'); break;
+                case 'ō': case 'ó': case 'ǒ': case 'ò': sb.Append('o'); break;
+                case 'ū': case 'ú': case 'ǔ': case 'ù': sb.Append('u'); break;
+                case 'ǖ': case 'ǘ': case 'ǚ': case 'ǜ': case 'ü': sb.Append('v'); break;
+                case 'ń': case 'ň': case 'ǹ': sb.Append('n'); break;
+                case 'ḿ': sb.Append('m'); break;
+                default: sb.Append(c); break;
+            }
+        }
+        return sb.ToString();
+    }
+
     // 🌟 3. 新增：供外部调用的单字拼音查询接口
     public string GetCharPinyin(string character)
     {

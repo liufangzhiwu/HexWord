@@ -29,12 +29,6 @@ public class LevelWordScreen : UIWindow
     private RectTransform backUI;            // 界面主体（标题、角按钮、列表都在其下）
     private Vector3 backUIBaseScale;         // 界面主体原始缩放
 
-    // // 关内熟语列表：改为按行手动排版（GridLayoutGroup 只能统一行高，含长词时整列表都会被撑高）
-    // private GridLayoutGroup wordGrid;        // 原始网格（仅用于读取格子尺寸，运行时停用）
-    // private Vector2 wordGridBaseCellSize;    // 原始格子尺寸
-    // private Vector2 wordGridBaseSpacing;     // 原始格子间距
-    // private int wordGridColumnCount = 7;     // 每行列数
-
     // 同步自 WT 1.9.9：历史关卡翻页（仅拼字模式 levelMode==2 生效）
     private int _currentDisplayStage;
     private int _anchorStage;
@@ -50,41 +44,9 @@ public class LevelWordScreen : UIWindow
         base.Awake();
         // 初始化对象池
         objectPool = new ObjectPool(wordLevelBtn.gameObject, ObjectPool.CreatePoolContainer(transform, "WordPool"));
-        CacheLayout();
+        //CacheLayout();
     }
 
-    /// <summary>
-    /// 缓存界面主体、网格参数与原始缩放，iPad 适配时按倍数计算，重复打开不会累乘
-    /// </summary>
-    private void CacheLayout()
-    {
-        backUI = transform.Find("BackUI") as RectTransform;
-        if (backUI != null) backUIBaseScale = backUI.localScale;
-
-        RectTransform content = wordsVocabularyParent as RectTransform;
-        if (content == null) return;
-
-        // wordGrid = content.GetComponent<GridLayoutGroup>();
-        // if (wordGrid != null)
-        // {
-        //     wordGridBaseCellSize = wordGrid.cellSize;
-        //     wordGridBaseSpacing = wordGrid.spacing;
-        //     wordGridColumnCount = Mathf.Max(1, wordGrid.constraintCount);
-        //     // 停用统一行高的网格布局，改由 LayoutWordRows 按行计算
-        //     wordGrid.enabled = false;
-        // }
-
-        // 高度改由排版结果直接写入，关掉自适应高度组件，避免被重置
-        ContentSizeFitter fitter = content.GetComponent<ContentSizeFitter>();
-        if (fitter != null) fitter.enabled = false;
-
-        // 顶部拉伸锚点 + 顶部 pivot，滚动区域从顶部向下生长
-        content.anchorMin = new Vector2(0f, 1f);
-        content.anchorMax = new Vector2(1f, 1f);
-        content.pivot = new Vector2(0.5f, 1f);
-        content.anchoredPosition = Vector2.zero;
-        content.GetComponent<Transform>().localScale = new Vector3(0.95f, 0.95f, 1f);
-    }
 
     protected override void OnEnable()
     {

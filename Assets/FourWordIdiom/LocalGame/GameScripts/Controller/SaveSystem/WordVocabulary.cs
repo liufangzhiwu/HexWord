@@ -16,6 +16,12 @@ public class WordVocabulary<T>
     /// </summary>
     //[SkipRename]
     public List<T> UserNotes { get; set; } = new List<T>();
+
+    /// <summary>
+    /// 新收藏且收藏后尚未进入过生词本界面的词语（进入生词本界面后清空）
+    /// </summary>
+    //[SkipRename]
+    public List<T> NewUserNotes { get; set; } = new List<T>();
 }
 
 

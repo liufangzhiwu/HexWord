@@ -2314,6 +2314,12 @@ public class UserData
         {
             vocabulary.UserNotes.Insert(0, Puzzle);
 
+            if (vocabulary.NewUserNotes == null) vocabulary.NewUserNotes = new List<string>();
+            if (!vocabulary.NewUserNotes.Contains(Puzzle))
+            {
+                vocabulary.NewUserNotes.Insert(0, Puzzle);
+            }
+
             if (!isShowVocabulary)
             {
                 isShowVocabulary = true;
@@ -2330,6 +2336,31 @@ public class UserData
         if (vocabulary.UserNotes.Contains(Puzzle))
         {
             vocabulary.UserNotes.Remove(Puzzle);
+        }
+        if (vocabulary.NewUserNotes != null)
+        {
+            vocabulary.NewUserNotes.Remove(Puzzle);
+        }
+    }
+
+    /// <summary>该词是否为新收藏、且收藏后尚未进入过生词本界面</summary>
+    public bool IsNewNoteBook(string Puzzle)
+    {
+        WordVocabulary<string> vocabulary = GetWordVocabulary();
+        return vocabulary.NewUserNotes != null && vocabulary.NewUserNotes.Contains(Puzzle);
+    }
+
+    /// <summary>进入生词本界面时调用：清空所有新收藏标记</summary>
+    public void ClearNewNoteBooks()
+    {
+        WordVocabulary<string> vocabulary = GetWordVocabulary();
+        if (vocabulary.NewUserNotes == null)
+        {
+            vocabulary.NewUserNotes = new List<string>();
+        }
+        else
+        {
+            vocabulary.NewUserNotes.Clear();
         }
     }
 

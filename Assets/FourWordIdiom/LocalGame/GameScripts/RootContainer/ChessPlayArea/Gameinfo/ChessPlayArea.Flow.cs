@@ -967,9 +967,19 @@ public partial class ChessPlayArea
     }
 
     /// <summary>
+    /// 标准（非宽屏）待填字每行列数判定：n≤18 → 6 列；18&lt;n≤28 → 7 列；n&gt;28（29~32）→ 8 列。
+    /// </summary>
+    private static int GetStandardBowlCols(int count)
+    {
+        if (count <= 18) return 6;
+        if (count <= 28) return 7;
+        return 8;
+    }
+
+    /// <summary>
     /// 计算待填字网格排布方案。新关卡进场 / 整理道具后都走这里，保证判定一致：
-    /// 标准：n≤24 → 6 列；25≤n≤28 → 7 列；29≤n≤32 → 8 列（即 clamp(ceil(n/4),6,8)）。
-    /// 宽屏（R<1.65）：n≤24 → 8 列（格子取标准 6 列尺寸）；24&lt;n≤27 → 9 列（标准 7 列尺寸）；n&gt;27 → 10 列（标准 8 列尺寸），
+    /// 标准：n≤18 → 6 列；18&lt;n≤28 → 7 列；29≤n≤32 → 8 列（见 GetStandardBowlCols）。
+    /// 宽屏（R&lt;1.65）：n≤24 → 8 列（格子取标准 6 列尺寸）；24&lt;n≤27 → 9 列（标准 7 列尺寸）；n&gt;27 → 10 列（标准 8 列尺寸），
     /// 并按新列数算统一内容列宽（上限为根画布宽-24，不足时等比收缩格子）。
     /// </summary>
     /// <param name="puzzleCount">待填字数量（整理道具时为整理时的剩余待填格子数 n'）</param>
@@ -988,7 +998,7 @@ public partial class ChessPlayArea
         if (!UIUtilities.IsWideScreenDevice)
         {
             plan.isWideScreen = false;
-            plan.layoutCols = Mathf.Clamp(Mathf.CeilToInt(count / 4f), 6, 8);
+            plan.layoutCols = GetStandardBowlCols(count);
             float totalCellWidth = availableWidthWhenNotWide - paddingLeft - paddingRight - (plan.layoutCols - 1) * spacingX;
             plan.cellWidth = Mathf.Min(totalCellWidth / plan.layoutCols, 200f);
             plan.contentWidth = 0f;
@@ -1035,7 +1045,7 @@ public partial class ChessPlayArea
     /// <summary>
     /// 整理道具使用后，按整理时的待填格子数 n' 重新判定并应用待填字排布，
     /// 与新关卡进场的判定规则完全一致：
-    /// 标准：n'≤24 → 6 列；25≤n'≤28 → 7 列；29≤n'≤32 → 8 列；
+    /// 标准：n'≤18 → 6 列；18&lt;n'≤28 → 7 列；29≤n'≤32 → 8 列；
     /// 宽屏（R<1.65）：n'≤24 → 8 列（标准 6 列格子尺寸）；24&lt;n'≤27 → 9 列（标准 7 列尺寸）；n'&gt;27 → 10 列（标准 8 列尺寸）。
     /// 面板宽度不在这里改动（棋盘/按钮行/待填字进场时已统一），格子按当前面板宽与标准尺寸取小值铺满。
     /// </summary>
@@ -1077,7 +1087,7 @@ public partial class ChessPlayArea
         }
         else
         {
-            layoutCols = Mathf.Clamp(Mathf.CeilToInt(count / 4f), 6, 8);
+            layoutCols = GetStandardBowlCols(count);
             standardCap = 200f;
         }
         // 按当前面板宽铺满；若面板宽放不下标准格子尺寸则等比微缩（宽屏边界面板略窄时最多缩 ~2%）
