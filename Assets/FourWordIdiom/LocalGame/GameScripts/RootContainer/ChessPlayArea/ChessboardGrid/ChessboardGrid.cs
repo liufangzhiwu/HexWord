@@ -1394,58 +1394,73 @@ public class ChessboardGrid : MonoBehaviour
         }
         return true;
     }
-    /// <summary>
+        /// <summary>
+    /// 🌟 计算本次答对成语要消除的花朵（每次答对只消除 1 朵，按配置表 FlowerRemove=1_1）：
+    /// 优先消除本组成语里的花；本组没有花时，再取离本组最近的花。
+    /// 预演(PreBreakFlowerLogic)与正式绽放(ProcessFlowerBlooming)共用同一套选花规则，保证寻路与动画一致。
+    /// </summary>
+    private List<ChessView> SelectFlowersToBloom(List<ChessView> completedGroupViews, HashSet<ChessView> alreadySelected = null)
+    {
+        var result = new List<ChessView>();
+        if (completedGroupViews == null || completedGroupViews.Count == 0) return result;
+
+        var currStageData = ChessStageController.Instance.CurrStageData;
+        var flowerConfig = ChessStageController.Instance.FlowerConfig;
+        var allValidFlowers = GridList.Values
+            .Where(v => v.chesspiece != null && v.chesspiece.hasFlower && !v.chesspiece.hasIce &&
+                        (alreadySelected == null || !alreadySelected.Contains(v)))
+            .ToList();
+        if (allValidFlowers.Count == 0) return result;
+
+        int initY = flowerConfig != null && flowerConfig.InitNumber > 0 ? flowerConfig.InitNumber : 1;
+        int minY = flowerConfig != null && flowerConfig.MinNumber > 0 ? flowerConfig.MinNumber : 1;
+        int currentY = Mathf.Max(minY, initY - (currStageData.FlowerActionCount / 2));
+        // 需求口径：每次答对成语只消除 1 朵花（即使表里把 Y 调大，这里也按单朵上限执行）
+        currentY = Mathf.Min(currentY, 1);
+
+        // 1. 优先本组成语里已有的花（只取 1 朵）
+        foreach (var v in completedGroupViews)
+        {
+            if (result.Count >= currentY) break;
+            if (v == null || v.chesspiece == null) continue;
+            if (!v.chesspiece.hasFlower || v.chesspiece.hasIce) continue;
+            if (alreadySelected != null && alreadySelected.Contains(v)) continue;
+            if (!result.Contains(v)) result.Add(v);
+        }
+
+        // 2. 本组没有花（或额度未满）时，按离本组中心最近补齐
+        if (result.Count < currentY)
+        {
+            float centerRow = completedGroupViews.Average(v => (float)v.Row);
+            float centerCol = completedGroupViews.Average(v => (float)v.Col);
+            var nearestFlowers = allValidFlowers
+                .Where(f => !result.Contains(f))
+                .OrderBy(f => Mathf.Abs(f.Row - centerRow) + Mathf.Abs(f.Col - centerCol))
+                .ThenBy(f => f.Row)
+                .ThenBy(f => f.Col)
+                .Take(currentY - result.Count);
+            result.AddRange(nearestFlowers);
+        }
+
+        return result;
+    }
+
+/// <summary>
 /// 🌟 新增：预先执行逻辑绽放。算出哪些花朵即将消除，打上 flowerLogicBroken 标记
 /// </summary>
 private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
 {
-    var currStageData = ChessStageController.Instance.CurrStageData;
-    var flowerConfig = ChessStageController.Instance.FlowerConfig;
-
-    // 🌟 关键点：将已经被逻辑破冰 (iceLogicBroken) 的格子也纳入有效花朵池！
-    var allValidFlowers = GridList.Values.Where(v => v.chesspiece.hasFlower && !v.chesspiece.hasIce).ToList();
-    if (allValidFlowers.Count == 0) return;
-
-    HashSet<ChessView> flowersToBloom = new HashSet<ChessView>();
-    
-    // 1. 本组成语如果有花，必须全部消除
-    foreach (var v in completedGroupViews.SelectMany(g => g).Where(x => x.chesspiece.hasFlower && !x.chesspiece.hasIce))
+    if (completedGroupViews == null || completedGroupViews.Count == 0) return;
+    var alreadySelected = new HashSet<ChessView>();
+    foreach (var groupViews in completedGroupViews)
     {
-        flowersToBloom.Add(v);
-    }
-    
-    // 2. 判断是否是倒数第2个成语
-    int totalWords = ChessStageController.Instance.CurrStageInfo.PhraseGroups.Count;
-    int solvedWords = currStageData.FoundTargetPuzzles.Count; 
-    bool isSecondToLast = (totalWords - solvedWords) <= 1;
-
-    if (isSecondToLast)
-    {
-        foreach (var f in allValidFlowers) flowersToBloom.Add(f);
-    }
-    else
-    {
-        int initY = flowerConfig?.InitNumber > 0 ? flowerConfig.InitNumber : 2;
-        int minY = flowerConfig?.MinNumber > 0 ? flowerConfig.MinNumber : 1;
-        int currentY = Mathf.Max(minY, initY - (currStageData.FlowerActionCount / 2));
-        int remainingQuota = currentY - flowersToBloom.Count;
-
-        if (remainingQuota > 0 && completedGroupViews.Count > 0)
+        // 与正式绽放保持同样顺序，每个完成的成语只选 1 朵花
+        var selected = SelectFlowersToBloom(groupViews, alreadySelected);
+        foreach (var f in selected)
         {
-            float centerRow = completedGroupViews[0].Average(v => (float)v.Row);
-            float centerCol = completedGroupViews[0].Average(v => (float)v.Col);
-            var remainingFlowers = allValidFlowers.Where(f => !flowersToBloom.Contains(f)).ToList();
-            var nearestTiles = remainingFlowers.OrderBy(f => 
-                Mathf.Abs(f.Row - centerRow) + Mathf.Abs(f.Col - centerCol)
-            ).Take(remainingQuota).ToList();
-            foreach (var targetFlower in nearestTiles) flowersToBloom.Add(targetFlower);
+            f.flowerLogicBroken = true;
+            alreadySelected.Add(f);
         }
-    }
-
-    // 3. 预先打上逻辑破碎标记，供寻路算法识别
-    foreach (var f in flowersToBloom)
-    {
-        f.flowerLogicBroken = true;
     }
 }
      /// <summary>
@@ -2443,57 +2458,12 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
     {
         bool hasBlooming = false;
         var currStageData = ChessStageController.Instance.CurrStageData;
-        var flowerConfig = ChessStageController.Instance.FlowerConfig;
 
-        // 获取全盘所有【有花朵且没有被冰块盖住】的有效格子
-        var allValidFlowers = GridList.Values.Where(v => v.chesspiece.hasFlower && !v.chesspiece.hasIce).ToList();
-        if (allValidFlowers.Count == 0) return false;
+        // 每次答对成语只消除 1 朵花（优先本组花，否则最近的花）
+        var flowersToBloom = SelectFlowersToBloom(completedGroupViews);
+        if (flowersToBloom.Count == 0) return false;
 
-        HashSet<ChessView> flowersToBloom = new HashSet<ChessView>();
-        // 1. 本组成语如果有花，必须全部消除
-        foreach (var v in completedGroupViews.Where(x => x.chesspiece.hasFlower && !x.chesspiece.hasIce))
-        {
-            flowersToBloom.Add(v);
-        }
-        
-        // 2. 判断是否是倒数第2个成语
-        int totalWords = ChessStageController.Instance.CurrStageInfo.PhraseGroups.Count;
-        int solvedWords = currStageData.FoundTargetPuzzles.Count; // +1 因为当前这组正在结算
-        bool isSecondToLast = (totalWords - solvedWords) == 1;
-
-        if (isSecondToLast)
-        {
-            // 倒数第二题答对，剩下所有花全部绽放！
-            foreach (var f in allValidFlowers)
-            {
-                flowersToBloom.Add(f);
-            }
-        }
-        else
-        {
-            // 3. 计算需要消除的 Y 数量
-            int initY = flowerConfig?.InitNumber > 0 ? flowerConfig.InitNumber : 2;
-            int minY = flowerConfig?.MinNumber > 0 ? flowerConfig.MinNumber : 1;
-            int currentY = Mathf.Max(minY, initY - (currStageData.FlowerActionCount / 2));
-
-            // 🌟 核心修复：扣除当前成语自己占用的花朵格子配额，看看外面还能消几朵
-            int remainingQuota = currentY - flowersToBloom.Count;
-            if (remainingQuota > 0)
-            {
-                float centerRow = completedGroupViews.Average(v => (float)v.Row);
-                float centerCol = completedGroupViews.Average(v => (float)v.Col);
-                // 在剩下的花朵中寻找最近的 Y 朵
-                var remainingFlowers = allValidFlowers.Where(f => !flowersToBloom.Contains(f)).ToList();
-                var nearestTiles = remainingFlowers.OrderBy(f => 
-                    Mathf.Abs(f.Row - centerRow) + Mathf.Abs(f.Col - centerCol)
-                ).Take(remainingQuota).ToList();
-                foreach (var targetFlower in nearestTiles)
-                {
-                    flowersToBloom.Add(targetFlower);
-                }
-            }
-            currStageData.FlowerActionCount++;
-        }
+        currStageData.FlowerActionCount++;
 
         // 统一播放绽放动画
         foreach (var f in flowersToBloom)

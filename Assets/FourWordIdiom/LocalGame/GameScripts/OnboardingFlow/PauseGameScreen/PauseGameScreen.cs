@@ -33,6 +33,7 @@ public class PauseGameScreen : UIWindow
     [Header("主暂停界面按钮")]
     [SerializeField] private Text titleText;
     [SerializeField] private Button closeBtn;
+    // ★ 原「跳关」按钮：跳关功能已下线，按钮位置复用为「反馈」入口（字段名保留，预制体按此名绑定）
     [SerializeField] private Button jumpBtn;
     [SerializeField] private Button continueBtn;
     [SerializeField] private Button exitBtn;
@@ -47,8 +48,8 @@ public class PauseGameScreen : UIWindow
     
     Sprite Opensprite;
     Sprite Closesprite;
-    private Text _jumpBtnText;                       // 跳关按钮文案（冷却倒计时会改写它）
-    private Coroutine _jumpCooldownCoroutine;        // 跳关冷却倒计时协程
+    private Text _jumpBtnText;                       // 原跳关按钮文案（现用于改写为「反馈」文案）
+    // private Coroutine _jumpCooldownCoroutine;     // 跳关冷却倒计时协程（跳关功能已下线，保留定义备恢复）
 
     protected override void Awake()
     {
@@ -64,7 +65,8 @@ public class PauseGameScreen : UIWindow
         closeBtn.AddClickAction(OnCloseClicked);
         continueBtn.AddClickAction(OnCloseClicked);
         returnGame.AddClickAction(OnCloseClicked);
-        jumpBtn.AddClickAction(OnJumpClicked);
+        // jumpBtn.AddClickAction(OnJumpClicked); // 跳关功能已下线（2026-12-21），代码保留
+        jumpBtn.AddClickAction(OnFeedbackClicked); // 原跳关按钮改为「反馈」功能
         exitBtn.AddClickAction(OnExitClicked);
         realExitBtn.AddClickAction(OnRealExitClicked);
         
@@ -80,7 +82,8 @@ public class PauseGameScreen : UIWindow
         if (largeTextToggle != null) largeTextToggle.onValueChanged.AddListener(ToggleLargeText); // 大字体开关（同上）
         
         titleText.text = MultilingualManager.Instance.GetString("Pause");
-        if (_jumpBtnText != null) _jumpBtnText.text = MultilingualManager.Instance.GetString("SkipLevel");
+        // if (_jumpBtnText != null) _jumpBtnText.text = MultilingualManager.Instance.GetString("SkipLevel"); // 原「跳关」文案
+        if (_jumpBtnText != null) _jumpBtnText.text = MultilingualManager.Instance.GetString("EvaluateButton03"); // 「反馈」文案
         continueBtn.GetComponentInChildren<Text>().text = MultilingualManager.Instance.GetString("Continue");
         exitBtn.GetComponentInChildren<Text>().text = MultilingualManager.Instance.GetString("Exit");
         
@@ -90,7 +93,7 @@ public class PauseGameScreen : UIWindow
         returnGame.GetComponentInChildren<Text>().text = MultilingualManager.Instance.GetString("LetMeThink");
 
         // Start 在首次 OnEnable 之后执行，会覆盖掉 OnEnable 里写入的冷却文案，这里重新按时间戳刷一次
-        RefreshJumpButtonState();
+        // RefreshJumpButtonState(); // 跳关功能已下线，冷却逻辑停用（原代码保留）
     }
 
     protected override void OnEnable()
@@ -100,7 +103,7 @@ public class PauseGameScreen : UIWindow
         AdRuleManager.Instance?.SetBannerSceneVisible(PanelType.PauseGameScreen, true);
         pausePanel.SetActive(true);
         continuePanel.SetActive(false);
-        AnalyticMgr.VideoAdShow("跳关广告");
+        // AnalyticMgr.VideoAdShow("跳关广告"); // 跳关功能已下线，原广告曝光埋点停用
         
         // ★ 复活后是「不限时」状态：暂停界面不显示倒计时，时间位置直接隐藏（不显示文案）
         if (ChessPlayArea.Instance != null && ChessPlayArea.Instance.IsUnlimitedTime)
@@ -144,7 +147,7 @@ public class PauseGameScreen : UIWindow
         SaveCurrentLevelProgress();
 
         // ★ 跳关冷却：每次打开暂停界面都按上次跳关时间戳重新判定，未冷却完则禁用按钮并走倒计时
-        RefreshJumpButtonState();
+        // RefreshJumpButtonState(); // 跳关功能已下线，不再按冷却禁用/改写按钮（原代码保留；按钮现为「反馈」常驻可点）
     }
 
     /// <summary>
@@ -162,6 +165,7 @@ public class PauseGameScreen : UIWindow
         Debug.Log($"[PauseGameScreen] 暂停存档检查点已写入：关卡 {ctrl.CurrStageData.StageId}，剩余 {ctrl.CurrStageData.RemainingTime:F1}s");
     }
 
+    /* ★ 跳关功能已下线（2026-12-21）：以下跳关冷却整段代码先注释保留，便于后续恢复。
     #region 跳关冷却
 
     /// <summary>
@@ -235,6 +239,7 @@ public class PauseGameScreen : UIWindow
     }
 
     #endregion
+    */
     
     private void ToggleMusic(bool isOn)
     {
@@ -306,6 +311,16 @@ public class PauseGameScreen : UIWindow
         OnCloseClicked();
     }
 
+    /// <summary>
+    /// 「反馈」按钮（复用原跳关按钮）：跳转到意见反馈页面。
+    /// 与设置页 / 商店「联系我们」同源，读取 GameConfig 的 OpinionUrl。
+    /// </summary>
+    private void OnFeedbackClicked()
+    {
+        Application.OpenURL(ConfigManager.Instance.GetString("OpinionUrl"));
+    }
+
+    /* ★ 跳关功能已下线（2026-12-21）：以下原跳关广告与结算逻辑先注释保留。
     private void OnJumpClicked()
     {
         // 双保险：冷却期内即便按钮状态被外部改回可点，也不重复拉广告
@@ -348,6 +363,7 @@ public class PauseGameScreen : UIWindow
             AnalyticMgr.VideoAdFail("跳关广告");
         }
     }
+    */
 
     private void OnExitClicked()
     {
@@ -429,11 +445,12 @@ public class PauseGameScreen : UIWindow
         // 兜底：对象被直接 SetActive(false) 等路径也要隐藏横幅
         AdRuleManager.Instance?.SetBannerSceneVisible(PanelType.PauseGameScreen, false);
         // 停掉冷却倒计时，避免面板关闭后协程还在跑；下次 OnEnable 会按时间戳重新起算
-        if (_jumpCooldownCoroutine != null)
-        {
-            StopCoroutine(_jumpCooldownCoroutine);
-            _jumpCooldownCoroutine = null;
-        }
+        // ★ 跳关功能已下线（2026-12-21）：冷却协程已停用，原清理代码注释保留
+        //if (_jumpCooldownCoroutine != null)
+        //{
+        //    StopCoroutine(_jumpCooldownCoroutine);
+        //    _jumpCooldownCoroutine = null;
+        //}
 
         // 🌟 界面关闭时，通知 HeaderSection 取消高亮
         EventDispatcher.instance.TriggerHighlightHeaderUI(false);

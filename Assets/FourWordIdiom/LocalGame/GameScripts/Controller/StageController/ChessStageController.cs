@@ -1208,6 +1208,10 @@ public partial class ChessStageController
         if (FlowerConfig == null || !FlowerConfig.IsOpen) return false;
         if (stageIndex < FlowerConfig.FirstLevel) return false;
 
+        // 困难关 / 极难关只会出冰块，一定不会出花骨朵
+        LevelModes curMode = GetLevelDifficultyMode(stageIndex);
+        if (curMode != LevelModes.Normal) return false;
+
         bool hasMechanic = false;
 
         if (stageIndex == FlowerConfig.FirstLevel)
@@ -1222,15 +1226,16 @@ public partial class ChessStageController
         }
         else if (FlowerConfig.CycleLevels != null)
         {
-            LevelModes curMode = GetLevelDifficultyMode(stageIndex);
             foreach (var interval in FlowerConfig.CycleLevels)
             {
                 bool isInfinity = interval.End <= 0 || interval.End == int.MaxValue;
                 if (stageIndex >= interval.Start && (isInfinity || stageIndex <= interval.End))
                 {
+                    // Mode: 0=不限, 1=困难关, 2=极难关, 4=个位数为4的关卡（配置表 4# 写法）
                     if (interval.Mode == 0 ||
                         (interval.Mode == 1 && curMode == LevelModes.Hard) ||
-                        (interval.Mode == 2 && curMode == LevelModes.ExtraHard))
+                        (interval.Mode == 2 && curMode == LevelModes.ExtraHard) ||
+                        (interval.Mode == 4 && stageIndex % 10 == 4))
                     {
                         hasMechanic = true;
                         degree = interval.Degree;

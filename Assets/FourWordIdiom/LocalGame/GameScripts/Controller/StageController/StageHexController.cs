@@ -383,6 +383,8 @@ public class StageHexController
             }
             else
             {
+                // ★ 与拼字结算页同口径：本页插屏期间，到点的灯泡感谢赠礼暂缓到插屏结束后再弹
+                AdRuleManager.Instance?.BeginSettlementInterstitialStage();
                 AdRuleManager.Instance.TryShowInterstitial((issuccess) =>
                 {
                     if (issuccess)
@@ -397,6 +399,7 @@ public class StageHexController
                     // 与拼字结算页保持一致的失败原因输出（规则拦截 / 没填充 / 展示超时）
                     Debug.Log($"[AdRule] 调用广告插屏 {issuccess}" +
                               (issuccess ? "" : $" | 失败原因：{Middleware.AdsFailReason.GetInterstitialOrFallback()}"));
+                    AdRuleManager.Instance?.EndSettlementInterstitialStage();
                 });
             }
             

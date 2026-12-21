@@ -1502,6 +1502,149 @@ public partial class ShopManager : MonoBehaviour
         return true;
     }
 
+    /// <summary>去广告一天推送礼包（RemoveAdsDay == 0.9 元）专用商品；不在时返回 null（不做回退）。</summary>
+    private ShopDataItem ResolveRemoveAdsDayPack()
+    {
+        return allShopItems.FirstOrDefault(x => x != null && x.produceNameId == ProductRemoveAdsDaily);
+    }
+
+    /// <summary>去广告一天礼包的限时时长（小时）：取配置表 limitedTime，缺失/非法时兜底 48 小时。</summary>
+    private int GetRemoveAdsDayOfferHours(ShopDataItem pack)
+    {
+        int hours;
+        if (pack != null
+            && !string.IsNullOrEmpty(pack.limitedTime)
+            && int.TryParse(pack.limitedTime.Trim(), out hours)
+            && hours > 0)
+        {
+            return hours;
+        }
+        return RemoveAdsDayOfferDefaultHours;
+    }
+
+    /// <summary>
+    /// 「去广告一天」推送礼包策略（RemoveAdsDay，0.9 元，配置限时 48 小时）。
+    ///
+    /// 出现条件（策划）：
+    ///   1. 弹出过第一个插屏（累计插屏次数 >= 1）之后的下一次关卡通关后弹出；
+    ///   2. 弹窗层级 / 顺序与「周去广告（破冰礼包）」相同（共用 GiftPopupMode.BreakIce 弹窗样式），
+    ///      结算页与主页的礼包入口也与周去广告共用同一个按钮；
+    ///   3. 只推送一次：本轮 48 小时限时内弹过一次后只保留入口、不再主动弹窗；48 小时结束后也不再复弹；
+    ///      成交后入口立即收起。
+    ///
+    /// 与破冰礼包互斥：破冰礼包出现条件要求「当前没有去广告一天推送礼包处于弹出状态」，
+    /// 调度顺序上先去广告一天、再破冰、最后复购。
+    /// </summary>
+    public bool TryShowRemoveAdsDayPopup(int interAdsCount, bool entryOnly = false)
+    {
+        if (!IsIaaLayer())
+        {
+            LogShop("TryShowRemoveAdsDayPopup 跳过: 非 IAA 层");
+            return false;
+        }
+
+        // 条件 1：必须已经弹出过第一个插屏（插屏累计次数 >= 1；从 0 变 1 的那次结算之后的下一次通关生效，
+        // 拼字结算的 PrepareSettlementGift 发生在本次插屏之前，天然满足「下一次通关」）
+        if (interAdsCount <= 0)
+        {
+            LogShop("TryShowRemoveAdsDayPopup 跳过: 尚未弹出过第一个插屏");
+            return false;
+        }
+
+        // 本轮限时内已成交 → 入口收起，本活动期不再展示
+        if (IsRemoveAdsDayPurchasedInCurrentOffer)
+        {
+            if (IsRemoveAdsDayGiftCurrent)
+                ClearSettlementGift("去广告一天礼包已购买，入口收起");
+            LogShop("TryShowRemoveAdsDayPopup 跳过: 本轮限时内已购买去广告一天礼包");
+            return false;
+        }
+
+        DateTime offerEnd = GetRemoveAdsDayOfferEndTime();
+
+        // ★ 去广告一天礼包整个生命周期只推送一次（弹窗真正打开即记 MarkRemoveAdsDayPopupShown，永久保留）：
+        //   - 本轮 48 小时限时内 → 只保留共用入口，不再自动弹窗；
+        //   - 48 小时限时已过 → 不再触发新的推送，直接跳过。
+        if (HasRemoveAdsDayPopupShown)
+        {
+            if (offerEnd == DateTime.MinValue || DateTime.Now >= offerEnd)
+            {
+                LogShop("TryShowRemoveAdsDayPopup 跳过: 去广告一天礼包已推送过一次（限时已结束，不再复弹）");
+                return false;
+            }
+
+            if (IsRemoveAdsOwned())
+            {
+                LogShop("TryShowRemoveAdsDayPopup: 本轮已弹过且已拥有永久去广告 → 不出入口");
+                return false;
+            }
+
+            ShopDataItem shownPack = ResolveRemoveAdsDayPack();
+            if (shownPack == null)
+            {
+                LogShop("TryShowRemoveAdsDayPopup: 本轮已弹过，但当前没有可售去广告一天礼包 → 不出入口");
+                return false;
+            }
+
+            RegisterSettlementGift(SettlementGiftKind.BreakIce, shownPack, offerEnd,
+                entryVisible: true);
+            LogShop($"TryShowRemoveAdsDayPopup: 已主动弹过一次（截止 {offerEnd:yyyy-MM-dd HH:mm}）" +
+                    $"→ 只登记共用入口，不再自动弹窗（礼包={shownPack.produceNameId}）");
+            return true;
+        }
+
+        // 主页只补登记已弹过窗的本轮入口，不提前触发新的推送
+        if (entryOnly)
+        {
+            LogShop("TryShowRemoveAdsDayPopup: 主页补登记未命中（去广告一天礼包尚未弹过）");
+            return false;
+        }
+
+        if (IsExclusivePopupShowing())
+        {
+            LogShop("TryShowRemoveAdsDayPopup 跳过: 已有互斥弹窗在展示");
+            return false;
+        }
+
+        if (IsSettlementOtherPopupShowing())
+        {
+            SuppressSettlementGiftPopup("结算页会弹更优先的弹窗（去广告一天）");
+        }
+
+        // 已拥有去广告（永久 / 限时生效中）不弹
+        if (IsRemoveAdsOwned() || IsRemoveAdsActive())
+        {
+            LogShop($"TryShowRemoveAdsDayPopup 跳过: 已拥有去广告(永久={IsRemoveAdsOwned()}, 限时生效={IsRemoveAdsActive()})");
+            return false;
+        }
+
+        ShopDataItem pack = ResolveRemoveAdsDayPack();
+        if (pack == null)
+        {
+            LogShop($"TryShowRemoveAdsDayPopup 跳过: 商店表未配置 {ProductRemoveAdsDaily}");
+            return false;
+        }
+
+        DateTime endTime = DateTime.Now.AddHours(GetRemoveAdsDayOfferHours(pack));
+
+        if (!_settlementGiftPopupSuppressed)
+        {
+            _removeAdsDayPopupCommitPending = true;
+            LogShop("TryShowRemoveAdsDayPopup: 本次预登记已排队弹窗，48 小时限时与已弹标记等弹窗真正打开后再记账");
+        }
+        else
+        {
+            LogShop("TryShowRemoveAdsDayPopup: 本次结算不弹窗（被更优先弹窗占位）→ 不记账");
+        }
+
+        // 共用破冰礼包登记槽位与弹窗层级（GiftPopupMode.BreakIce）
+        ShowSettlementGift(SettlementGiftKind.BreakIce, pack, endTime);
+
+        LogShop($"TryShowRemoveAdsDayPopup: 展示去广告一天礼包 {pack.produceNameId}, " +
+                $"限时截止={endTime:yyyy-MM-dd HH:mm}");
+        return true;
+    }
+
     /// <summary>
     /// 破冰礼包策略。
     /// ★ 2026-11-21 口径：同一个活动期内只主动弹一次；之后结算只登记入口按钮，不再自动弹窗。
@@ -1521,6 +1664,14 @@ public partial class ShopManager : MonoBehaviour
             LogShop("TryShowBreakIcePopup 跳过: 非 IAA 层");
             return false;
         }
+
+        // ★ 出现条件（新增）：当前没有「去广告一天」推送礼包处于弹出状态，否则破冰礼包不出现
+        if (IsRemoveAdsDayGiftPopupShowing)
+        {
+            LogShop("TryShowBreakIcePopup 跳过: 当前有去广告一天推送礼包正在弹出");
+            return false;
+        }
+
         if (interAdsCount <= 3)
         {
              Debug.Log($"[Shop]TryShowBreakIcePopup 跳过: 累计插屏={interAdsCount} <= 3");
@@ -2303,12 +2454,22 @@ public partial class ShopManager : MonoBehaviour
             return true;
 
         bool breakIceRestorable = CanRestoreBreakIceEntry();
+        bool removeAdsDayRestorable = CanRestoreRemoveAdsDayEntry();
         bool repurchaseRestorable = CanRestoreRepurchaseEntry();
 
-        if (!IsHolidayOrWeekend() && !breakIceRestorable && !repurchaseRestorable)
+        if (!IsHolidayOrWeekend() && !breakIceRestorable && !removeAdsDayRestorable && !repurchaseRestorable)
             return false;   // 活动期间之外（且两者都不在展示期），主页不显示礼包入口
 
         int interAdsCount = AdRuleManager.Instance != null ? AdRuleManager.Instance.InterAdsCount : 0;
+
+        if (removeAdsDayRestorable)
+        {
+            if (TryShowRemoveAdsDayPopup(interAdsCount, true))
+            {
+                LogShop("[主页礼包入口] 结束页已弹过去广告一天礼包 → 主页补登记共用入口");
+                return true;
+            }
+        }
 
         if (breakIceRestorable)
         {
@@ -2355,6 +2516,17 @@ public partial class ShopManager : MonoBehaviour
     }
 
     /// <summary>
+    /// 去广告一天礼包入口能否在主页「补登记」：结束页真的弹过该弹窗 + 本轮 48 小时限时未结束。
+    /// </summary>
+    private bool CanRestoreRemoveAdsDayEntry()
+    {
+        if (!HasRemoveAdsDayPopupShown) return false;
+
+        DateTime offerEnd = GetRemoveAdsDayOfferEndTime();
+        return offerEnd != DateTime.MinValue && DateTime.Now < offerEnd;
+    }
+
+    /// <summary>
     /// 复购（限时折扣）入口能否在主页「补登记」：口径与破冰一致 ——
     /// 结束页真的弹过复购弹窗 + 本活动倒计时还没结束。
     /// </summary>
@@ -2385,6 +2557,11 @@ public partial class ShopManager : MonoBehaviour
          Debug.Log($"[Shop] 结算礼包 开始调度: 累计插屏={interAdsCount}, 分层={GetCurrentUserLayer()}, " +
                 $"金币={GetPlayerGold()}, 周末/节假日={IsHolidayOrWeekend()}, " +
                 $"上次复购倒计时结束={GetRepurchaseLastPopupEndTime():yyyy-MM-dd HH:mm}");
+
+        // 调度顺序：去广告一天（共用去广告礼包层级）→ 破冰（去广告一周）→ 复购
+        // ★ 去广告一天与破冰互斥：处于去广告一天推送状态时占住共用入口，破冰不会出现
+        if (TryShowRemoveAdsDayPopup(interAdsCount))
+            return true;
 
         if (TryShowBreakIcePopup(interAdsCount))
             return true;

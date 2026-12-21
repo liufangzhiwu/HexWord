@@ -44,7 +44,7 @@ public class PraiseConfig
 // ==========================================
 public class Interval
 {
-    public int Mode;    // 关卡模式: 1=困难,2=极难
+    public int Mode;    // 关卡模式: 1=困难,2=极难,4=个位数为4的关卡
     public int Degree;  // 难度: 0=轻度,1=中度,2=重度
     public int Start;   // 开始关卡
     public int End;     // 结束关卡, 叹号表示后续所有关卡

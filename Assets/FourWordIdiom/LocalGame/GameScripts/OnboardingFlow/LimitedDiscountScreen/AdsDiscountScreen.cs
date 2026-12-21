@@ -157,6 +157,8 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
         { "SpecialPackageA", "tehuiGiftA" },
         { "SpecialPackageB", "tehuiGiftB" },
         { "RemoveAdsWeek", "removeAds" },
+        { "RemoveAdsWeek2", "removeAds" },
+        { "RemoveAdsDay", "removeAds" },
         { "RemoveADS", "removeAds" },
     };
 
@@ -177,6 +179,8 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
         { "Box4", "highPricebg" },
         // 去广告
         { "RemoveAdsWeek", "removeAdsbg" },
+        { "RemoveAdsWeek2", "removeAdsbg" },
+        { "RemoveAdsDay", "removeAdsbg" },
         { "RemoveADS", "removeAdsbg" },
     };
 
@@ -483,7 +487,11 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
     private bool IsBreakIcePopup()
     {
         if (_mode == ShopManager.GiftPopupMode.BreakIce) return true;
-        return currentShopItem != null && currentShopItem.produceNameId == ShopManager.ProductRemoveAdsWeekly;
+        if (currentShopItem == null) return false;
+        string id = currentShopItem.produceNameId;
+        return id == ShopManager.ProductRemoveAdsWeekly
+            || id == ShopManager.ProductRemoveAdsDaily
+            || id == ShopManager.ProductRemoveAdsWeekLegacy;
     }
 
     /// <summary>当前弹窗是不是复购/升层礼包（结算页「限时折扣」按钮打开的那类）。</summary>
@@ -1099,6 +1107,10 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
     /// <summary>购买来源名：写进「消费记录」，区分是破冰礼包还是限时折扣（复购）礼包成交。</summary>
     private string GetPurchaseSourceName()
     {
+        // 去广告一天（RemoveAdsDay）与破冰共用弹窗层级，来源单独标注便于消费记录区分
+        if (currentShopItem != null && currentShopItem.produceNameId == ShopManager.ProductRemoveAdsDaily)
+            return "去广告一天礼包";
+
         switch (_mode)
         {
             case ShopManager.GiftPopupMode.BreakIce: return "破冰礼包";

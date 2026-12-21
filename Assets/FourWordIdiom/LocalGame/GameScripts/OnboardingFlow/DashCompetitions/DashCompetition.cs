@@ -348,7 +348,8 @@ public class DashCompetition : UIWindow
             {
                 // ★ 结算页分流按「是否晋级」，不再按「有没有名次」：
                 //   晋级（名次 ≤ KoiTurn.UpNumber）→ MatchSuccess 领奖；
-                //   未晋级（第 1 轮 4/5 名、第 2 轮 3~5 名、第 3/4 轮 2~5 名）→ CompetitionFail（发安慰莲花分）。
+                //   第 2 轮起第 3 名（不升不降）→ 同样走 MatchSuccess 按第 3 名发奖（IsRoundSuccess 已含）；
+                //   其余未晋级（第 1 轮 4/5 名、第 2/3 轮 4/5 名、第 3/4 轮第 2 名等）→ CompetitionFail（发安慰莲花分）。
                 //   原来写的是 rank > 0 就进 MatchSuccess（旧口径「所有名次都有奖励」），
                 //   于是第 5 名也会弹出结算领奖页，而不是挑战失败页。
                 if (!showSuccessEarly)
@@ -407,6 +408,19 @@ public class DashCompetition : UIWindow
         int targetWordCount = FishInfoController.Instance.GetRoundTargetWordCount(round);
         // FishItem 内部按全局静态值比较进度，这里同步校准成本轮目标
         AppGameSettings.FishTargetWordCount = targetWordCount;
+
+        // 阶段标题：按实际轮次取 KoiTurn.koiTitle / 回退 KoiTitle{round}（初赛：鱼跃 / 复赛：破浪 / 淘汰赛：跃门 / 决赛：化龙）
+        // ★ 原实现从未给 titleText 赋值，prefab 上写死「初赛：鱼跃」，导致第 2~4 轮活动页标题一直是初赛
+        if (titleText != null)
+        {
+            string title = FishInfoController.Instance.GetMatchText(
+                FishInfoController.Instance.GetRoundTitleKey(round));
+            if (!string.IsNullOrEmpty(title))
+            {
+                UIUtilities.EnableBestFit(titleText);
+                titleText.text = title;
+            }
+        }
 
         // 活动页顶部说明：MatchLanguage 的 CarpMatchDes =「答对 {0} 个词赢得奖励，前 {1} 名晋级！」
         // ★ 活动页数字用 <size=70><color=#FFDC74>（开始界面是 #DD4400，两套分开），由 FormatMatchNumber 补样式，语言表只放纯数字。

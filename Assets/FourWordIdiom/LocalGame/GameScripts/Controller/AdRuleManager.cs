@@ -171,6 +171,14 @@ public class AdRuleManager : MonoBehaviour
     private DateTime _lastAppResumeTime = DateTime.MinValue;
     private bool _isAppInBackground = false;
 
+    // ★ 赠礼弹窗与「结算页插屏阶段」的先后控制（见 Begin/EndSettlementInterstitialStage）
+    private bool _settlementInterstitialStagePending;
+    private bool _pendingRewardVideoGift;
+    private Coroutine _rewardVideoGiftFlushRoutine;
+
+    /// <summary>是否有被暂缓到结算页插屏结束后的激励视频赠礼（结算页竞速入口据此继续等待）</summary>
+    public bool IsRewardVideoGiftPending => _settlementInterstitialStagePending || _pendingRewardVideoGift;
+
     // ==========================================
     // 当前生效的配置（按 ShopManager 的 InterAdsGroup 从 _adConfigRows 中选）
     // ==========================================
@@ -507,6 +515,9 @@ public class AdRuleManager : MonoBehaviour
         Debug.LogError($"[AdRule] 强制复位插屏状态（{reason}）：插屏拉起后长时间没有收到结束回调，" +
                        "判定为播放失败/回调丢失（不再阻塞插屏与结算礼包）");
         IsInterstitialShowing = false;
+
+        // ★ 回调丢失时结算页的插屏阶段也跟着收尾，否则期间被暂缓的激励视频赠礼永远弹不出来
+        EndSettlementInterstitialStage();
     }
 
     /// <summary>
@@ -918,6 +929,49 @@ public class AdRuleManager : MonoBehaviour
     // ==========================================
 
     /// <summary>
+    /// 结算页「插屏阶段」开始（结算页奖励序列起播时调用，直到本页插屏结束才 End）。
+    /// ★ 期间到点的灯泡激励视频「感谢赠礼」先暂缓，等本页插屏结束后再弹：
+    ///   否则玩家用完提示灯快速通关后，赠礼协程会在结算页动画阶段就弹出感谢弹窗，
+    ///   抢在结算页插屏前面（表现为「先弹广告感谢弹窗，再出插屏」）。
+    /// </summary>
+    public void BeginSettlementInterstitialStage()
+    {
+        _settlementInterstitialStagePending = true;
+    }
+
+    /// <summary>
+    /// 结算页「插屏阶段」结束（插屏回调 / 本页跳过插屏 / 页面关闭兜底 / 看门狗超时）。
+    /// 若期间有被暂缓的激励视频赠礼，等插屏赠礼判定与结算礼包让位完再补弹。
+    /// </summary>
+    public void EndSettlementInterstitialStage()
+    {
+        if (!_settlementInterstitialStagePending) return;
+        _settlementInterstitialStagePending = false;
+
+        if (!_pendingRewardVideoGift || _rewardVideoGiftFlushRoutine != null) return;
+        _rewardVideoGiftFlushRoutine = StartCoroutine(CoFlushPendingRewardVideoGift());
+    }
+
+    private IEnumerator CoFlushPendingRewardVideoGift()
+    {
+        // 与插屏赠礼同样 0.3s 后起弹：让插屏自家的赠礼先判定（它若弹了，这里会等它关掉）
+        yield return new WaitForSecondsRealtime(GIFT_DELAY_AFTER_INTERSTITIAL);
+
+        var sys = SystemManager.Instance;
+        // 插屏又在播 / 赠礼窗 / 结算礼包正在展示 → 等它们结束，不叠弹、不抢屏
+        while (sys != null && (IsInterstitialShowing
+                               || sys.PanelIsShowing(PanelType.AdsAwardScreen)
+                               || sys.PanelIsShowing(PanelType.AdsDiscountScreen)))
+        {
+            yield return new WaitForSecondsRealtime(0.2f);
+        }
+
+        _pendingRewardVideoGift = false;
+        _rewardVideoGiftFlushRoutine = null;
+        TryShowRewardVideoGift();
+    }
+
+    /// <summary>
     /// 灯泡道具激励视频「领奖后」调用：等灯泡生效、提示演出收尾，再弹激励视频赠礼。
     /// 由 GetItemScreen 在 UseTips() 之后调用（弹性传入"提示演出是否还在播"的判定）。
     /// </summary>
@@ -959,6 +1013,14 @@ public class AdRuleManager : MonoBehaviour
     /// </summary>
     public void TryShowRewardVideoGift(Action onGiftClosed = null)
     {
+        // ★ 结算页正好处在「插屏阶段」：感谢赠礼先暂缓，等插屏结束之后由 EndSettlementInterstitialStage 补弹
+        if (_settlementInterstitialStagePending)
+        {
+            _pendingRewardVideoGift = true;
+            Debug.Log("[AdRule] 激励视频赠礼暂缓：结算页插屏阶段进行中（避免感谢弹窗先于插屏弹出）");
+            return;
+        }
+
         var userData = GameDataManager.Instance.UserData;
 
         // ① 首个广告（首次）：一次性 50 金币大弹窗，不占用每日 3 次额度

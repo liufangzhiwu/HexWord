@@ -7,8 +7,10 @@ using UnityEngine;
 using UnityEngine.UI;
 using Random = UnityEngine.Random;
 
-public class CompetitionFail : UIWindow
-{        
+public class CompetitionFail : UIWindow, IBackGestureClosePanel
+{
+    // 关闭收尾防重入（按钮连点 / 侧滑与按钮同时到达），复用面板时在 OnEnable 复位
+    private bool _finished;        
     [SerializeField] private Button closeBtn; // 关闭按钮
     [SerializeField] private Text wordtips;
     [SerializeField] private Text awardCount;
@@ -29,7 +31,12 @@ public class CompetitionFail : UIWindow
     protected override void OnEnable()
     {
         base.OnEnable();
+        _finished = false; // 界面复用时重置防重入标记
         InitUI();
+        // 失败结算同样可能出现在第 4 轮（已完赛但未夺冠等名次，或未跑完）：
+        // 跃门计数（第 4 轮完成挑战）在此上报，与 MatchSuccess 共用 achieveCounted 防一局重复计数；
+        // 内部已过滤非第 4 轮与未跑完。
+        FishInfoController.Instance.ReportKoiAchievements();
         AudioManager.Instance.PlaySoundEffect("ShowUI");
     }
 
@@ -87,8 +94,23 @@ public class CompetitionFail : UIWindow
         closeBtn.AddVibraClickAction(OnCloseBtn); // 绑定关闭按钮事件
     }
     
+    /// <summary>
+    /// 侧滑 / 系统返回键关闭（IBackGestureClosePanel）：必须与点关闭按钮完全等价，
+    /// 否则走路由直接 HidePanel 会跳过 OnCloseBtn 里的全部收尾 ——
+    /// curround 不回 1、ResetFishData 不清，存档仍停在「本轮已完成」，
+    /// 主页竞速入口就会一直显示「已完成」直到当天 24 点。
+    /// </summary>
+    public void CloseFromBackGesture()
+    {
+        OnCloseBtn();
+    }
+
     private void OnCloseBtn()
     {
+        // 侧滑与按钮点击（或连点）可能先后到达，防重复收尾（重复扣轮次/重复打点/重复加莲花分）
+        if (_finished) return;
+        _finished = true;
+
         if (string.IsNullOrEmpty(GameDataManager.Instance.FishUserSave.roundstarttime)) 
             GameDataManager.Instance.FishUserSave.roundstarttime = DateTime.Now.ToString();
         
@@ -97,7 +119,10 @@ public class CompetitionFail : UIWindow
        
         // ★ 需求6：挑战失败（未完赛/未晋级）→ 回到阶段1，玩家在活动周期内可从第一阶段重新参与
         //   （原来是不退阶段、可再次挑战当前阶段；更早是 UpdateRound(-1) 退上一阶段）
-        GameDataManager.Instance.FishUserSave.curround = 1;
+        // ★ 例外：第 2 轮起第 3 名「不升不降」→ 停留在当前轮次，不能置回 1；其余名次仍回第一轮
+        var failSave = GameDataManager.Instance.FishUserSave;
+        if (!FishInfoController.Instance.ShouldKeepRound(failSave.curround, failSave.rank))
+            failSave.curround = 1;
         GameDataManager.Instance.FishUserSave.ResetFishData();
         FishInfoController.Instance.FishMatchOver();
 

@@ -175,6 +175,8 @@ public class HexGamePlayArea : UIWindow
 
         bool isPopShowing =
             sm.PanelIsShowing(PanelType.LevelWordScreen) ||
+            sm.PanelIsShowing(PanelType.LevelWordDetail) ||
+            sm.PanelIsShowing(PanelType.WordDetailScreen) ||
             sm.PanelIsShowing(PanelType.GetItemScreen) ||
             sm.PanelIsShowing(PanelType.ShopScreen) ||
             sm.PanelIsShowing(PanelType.PauseGameScreen) ||

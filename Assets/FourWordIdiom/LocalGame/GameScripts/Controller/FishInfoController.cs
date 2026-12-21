@@ -401,7 +401,9 @@ public class FishInfoController : MonoBehaviour
 
     /// <summary>
     /// 确保竞速时间窗已按「每天 8:00 开、次日 0:00 关」刷新。
-    /// 跨天时同步处理上一场的收尾：已领奖的对局直接清空开新局；未领奖的保留，玩家还能进去领。
+    /// 跨天时同步处理上一场的收尾：到达/超过关闭时间（次日 0:00）后一律清空上一场全部状态
+    /// （含未完成进度、已匹配待开始、已完成未领奖的结果），轮次回到第 1 轮；
+    /// 次日入口重新显示时重新走「加入 + 匹配」流程。
     /// </summary>
     public void EnsureFishTimeWindow()
     {
@@ -424,14 +426,25 @@ public class FishInfoController : MonoBehaviour
 
         string newOpen = open.ToString();
         string newClose = close.ToString();
-        bool windowChanged = save.cloestime != newClose;
-        if (!windowChanged && !string.IsNullOrEmpty(save.opentime)) return;
 
-        // 跨天：上一场已领奖 → 清空开新局；未领奖 → 保留，避免吞掉奖励
-        if (windowChanged && save.isRoundOver && save.iscliam)
+        // ★ 已到/已过关闭时间（次日 0:00）：一律清空上一场状态（含未完成的进度、
+        //   「已匹配待开始」的 hasMatched、已完成但未领奖的结果），轮次回到第 1 轮，
+        //   次日入口重新显示时重新走「加入 + 匹配」流程。
+        //   clearedCloseTime 记录已清理过的关闭时间，保证每场只清一次，不会在 0:00~8:00 反复重置。
+        DateTime savedClose;
+        if (DateTime.TryParse(save.cloestime, out savedClose)
+            && now >= savedClose
+            && save.clearedCloseTime != save.cloestime)
         {
             save.ResetFishData();
+            save.curround = 1;
+            save.clearedCloseTime = save.cloestime;
+            save.SaveData();
+            Debug.Log($"[Fish] 已过活动关闭时间({save.cloestime})，清空上一场全部状态并回到第 1 轮，下次入口重新匹配");
         }
+
+        bool windowChanged = save.cloestime != newClose;
+        if (!windowChanged && !string.IsNullOrEmpty(save.opentime)) return;
 
         save.opentime = newOpen;
         save.cloestime = newClose;
@@ -1285,8 +1298,9 @@ public class FishInfoController : MonoBehaviour
     /// 结算是否属于「成功」侧（走 <see cref="MatchSuccess"/> 领奖、飞宝箱）：
     ///   前 3 轮 → 名次在晋级人数内；
     ///   第 4 轮 → 夺冠（名次 1）。KoiTurn 把第 4 轮 UpNumber 配成 0（＝无晋级）时也算成功，
-    ///   否则冠军会被判成「挑战失败」进 CompetitionFail。
-    /// 其余名次 → 挑战失败（CompetitionFail，发安慰莲花分）。
+    ///   否则冠军会被判成「挑战失败」进 CompetitionFail；
+    ///   第 2 轮起第 3 名（不升不降）→ 同样走成功侧结算，按第 3 名奖励发放，不再走失败页只发安慰莲花分。
+    /// 其余未晋级名次 → 挑战失败（CompetitionFail，发安慰莲花分）。
     /// </summary>
     public bool IsRoundSuccess(int rank)
     {
@@ -1294,8 +1308,48 @@ public class FishInfoController : MonoBehaviour
         if (IsQualified(rank)) return true;
 
         var save = GameDataManager.Instance != null ? GameDataManager.Instance.FishUserSave : null;
+        if (save != null && ShouldKeepRound(save.curround, rank)) return true;
+
         bool isFinalRound = save != null && save.curround >= RoundCount;
         return isFinalRound && rank == 1;
+    }
+
+    /// <summary>
+    /// 本轮未晋级但「不升不降」：结束后停留在当前轮次，下次继续参与同一轮，并按实际名次领奖。
+    /// ★ 策划需求：第 2 轮起第 3 名不升不降（第 2 轮第 3 名不降到第 1 轮；第 3 轮第 3 名同理）。
+    ///   其余未晋级名次仍按原规则回到第 1 轮。
+    /// </summary>
+    public bool ShouldKeepRound(int round, int rank)
+    {
+        return round >= 2 && rank == 3;
+    }
+
+    /// <summary>
+    /// 锦鲤成就上报（一局只计一次，见 <see cref="FishUserSaveData.achieveCounted"/>）：
+    ///   · Dragon 组（19~21「跃门」）：★ 仅第 4 轮（最终轮）完成挑战（跑到终点完赛）+1，
+    ///     不限名次（第 1 名及其他完赛名次都算）；前 3 轮完赛、第 4 轮未跑完均不计；
+    ///   · Speed 组（16~18「竞速」）：本局晋级（IsQualified）再 +1。
+    /// 成功结算（MatchSuccess）与失败结算（CompetitionFail）都会调用本方法，靠 achieveCounted 防重。
+    /// 累计值与三档推进由 AchieveSaveDatas.UpdateAchieveItemData 负责，这里只报组首档位。
+    /// </summary>
+    public void ReportKoiAchievements()
+    {
+        FishUserSaveData save = GameDataManager.Instance != null ? GameDataManager.Instance.FishUserSave : null;
+        if (save == null || save.achieveCounted) return;
+
+        // 「完成挑战」= 玩家跑到终点完赛；未跑完不算完成
+        int target = GetRoundTargetWordCount(save.curround);
+        bool playerFinished = save.playerFinishOrder > 0 || (target > 0 && save.Puzzleprogress >= target);
+        if (!playerFinished) return;
+
+        save.achieveCounted = true;
+
+        // ★ 跃门口径：只有第 4 轮（最终轮）完成挑战才计一次，不限名次
+        if (save.curround >= RoundCount)
+            GameDataManager.Instance.AchieveSaveDataList.UpdateAchieveItemData(AchieveType.Dragon1, 1);
+
+        if (IsQualified(save.rank))
+            GameDataManager.Instance.AchieveSaveDataList.UpdateAchieveItemData(AchieveType.Speed1, 1);
     }
 
     /// <summary>本轮是否有下一阶段（第 4 阶段之后活动结束）</summary>

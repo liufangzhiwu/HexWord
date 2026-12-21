@@ -313,7 +313,9 @@ public partial class ChessPlayArea
     {
         // 如果有任何遮挡屏幕的弹窗出现，时间停止！
         bool isPopShowing = 
-            SystemManager.Instance.PanelIsShowing(PanelType.LevelWordScreen) ||   // 词典弹窗
+            SystemManager.Instance.PanelIsShowing(PanelType.LevelWordScreen) ||   // 词典/成语列表弹窗
+            SystemManager.Instance.PanelIsShowing(PanelType.LevelWordDetail) ||   // 局内成语详情弹窗
+            SystemManager.Instance.PanelIsShowing(PanelType.WordDetailScreen) ||  // 成语详情弹窗
             SystemManager.Instance.PanelIsShowing(PanelType.GetItemScreen) ||     // 道具购买弹窗
             SystemManager.Instance.PanelIsShowing(PanelType.ShopScreen) ||
             SystemManager.Instance.PanelIsShowing(PanelType.PauseGameScreen) ||   // 暂停弹窗

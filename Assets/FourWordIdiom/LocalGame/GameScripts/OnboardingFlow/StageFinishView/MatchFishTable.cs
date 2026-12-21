@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections;
 using DG.Tweening;
 using UnityEngine;
 using UnityEngine.UI;
@@ -32,24 +33,58 @@ public class MatchFishTable : MonoBehaviour
         FishBtn.AddClickAction(OnFishClick);
     }
     
+    // 已点竞速但还在等拼字结算页把插屏 / 成就横幅播完（防连点重复起协程）
+    private bool _waitingSettlementEffects;
+
     public void OnFishClick()
     {
-        if (GameCoreManager.Instance.IsNetworkActive)
+        if (!GameCoreManager.Instance.IsNetworkActive)
         {
-            // ★ 用 NeedMatchOnEntry 统一判定：未匹配过才走 CompetitionStart（加入+假匹配）；
-            //   已匹配待开始 / 已开局都直接进 DashCompetition，不重复匹配。
-            if (GameDataManager.Instance.FishUserSave.NeedMatchOnEntry())
-            {
-                SystemManager.Instance.ShowPanel(PanelType.CompetitionStart);
-            }
-            else
-            {
-                SystemManager.Instance.ShowPanel(PanelType.DashCompetition);
-            }
+            MessageSystem.Instance.ShowTip(MultilingualManager.Instance.GetString("RestorePurchasesTips01"), false);
+            return;
+        }
+
+        // ★ 若当前在拼字结算页、且本页的「插屏 + 成就横幅」还没走完：
+        //   先停留在结算页等它们在本页完成，再进入竞速 —— 否则结算页后台协程会在竞速界面上补弹插屏 / 成就横幅。
+        ChessFinishView finishView = GetComponentInParent<ChessFinishView>();
+        if (finishView != null && !finishView.IsSettlementEffectsDone)
+        {
+            if (!_waitingSettlementEffects)
+                StartCoroutine(CoEnterFishAfterSettlement(finishView));
+            return;
+        }
+
+        EnterFish();
+    }
+
+    /// <summary>等拼字结算页的插屏关闭 + 成就横幅挂好（或结算页已关闭）后再进竞速</summary>
+    private IEnumerator CoEnterFishAfterSettlement(ChessFinishView finishView)
+    {
+        _waitingSettlementEffects = true;
+        yield return new WaitUntil(() => finishView == null
+                                        || !finishView.isActiveAndEnabled
+                                        || finishView.IsSettlementEffectsDone);
+        _waitingSettlementEffects = false;
+
+        if (!GameCoreManager.Instance.IsNetworkActive)
+        {
+            MessageSystem.Instance.ShowTip(MultilingualManager.Instance.GetString("RestorePurchasesTips01"), false);
+            yield break;
+        }
+        EnterFish();
+    }
+
+    private void EnterFish()
+    {
+        // ★ 用 NeedMatchOnEntry 统一判定：未匹配过才走 CompetitionStart（加入+假匹配）；
+        //   已匹配待开始 / 已开局都直接进 DashCompetition，不重复匹配。
+        if (GameDataManager.Instance.FishUserSave.NeedMatchOnEntry())
+        {
+            SystemManager.Instance.ShowPanel(PanelType.CompetitionStart);
         }
         else
         {
-            MessageSystem.Instance.ShowTip(MultilingualManager.Instance.GetString("RestorePurchasesTips01"), false);
+            SystemManager.Instance.ShowPanel(PanelType.DashCompetition);
         }
     }
     

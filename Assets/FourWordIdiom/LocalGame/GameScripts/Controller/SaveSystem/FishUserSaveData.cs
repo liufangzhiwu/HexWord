@@ -83,6 +83,11 @@ public class FishUserSaveData
     /// </summary>
     public string cloestime;
     /// <summary>
+    /// 已按关闭时间清理过本场进度的标记（记录当时清理对应的 cloestime）。
+    /// 用于保证「过 0:00 清空上一场进度」每场只执行一次，避免每次刷新重复重置。
+    /// </summary>
+    public string clearedCloseTime;
+    /// <summary>
     /// 回合开始时间
     /// </summary>
     public string roundstarttime;
@@ -236,6 +241,7 @@ public class FishUserSaveData
         Puzzleprogress = 0;
         opentime = "";
         cloestime = "";
+        clearedCloseTime = "";
         roundstarttime = "";
         iscliam = false;
         isRoundOver = false;
@@ -265,6 +271,7 @@ public class FishUserSaveData
         Puzzleprogress = fishUserSaveData.Puzzleprogress;
         opentime = fishUserSaveData.opentime;
         cloestime = fishUserSaveData.cloestime;
+        clearedCloseTime = fishUserSaveData.clearedCloseTime ?? "";
         roundstarttime = fishUserSaveData.roundstarttime;
         iscliam = fishUserSaveData.iscliam;
         isRoundOver = fishUserSaveData.isRoundOver;
@@ -338,6 +345,8 @@ public class FishUserSaveData
         roundstarttime="";
         isRoundOver = false;
         iscliam = false;
+        // 新一局语义：本局进度一并清零，避免上一局 Puzzleprogress 残留导致进场即判「已完成」
+        Puzzleprogress = 0;
         if (aiSaveDatas != null) aiSaveDatas.Clear();
         rank = 0;
         playerFinishOrder = 0;

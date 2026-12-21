@@ -26,6 +26,9 @@ public class AdsAwardScreen : UIWindow, IBackGestureClosePanel
     private bool _firstAds;
     private bool _closing;
 
+    /// <summary>金币从弹窗里飞出后，延迟多久再关闭弹窗（秒）</summary>
+    private const float CloseDelayAfterFlyStart = 0.3f;
+
     private void Start()
     {
         // 关闭按钮和下方按钮走同一个回调：都会获得金币并关闭弹窗
@@ -107,7 +110,8 @@ public class AdsAwardScreen : UIWindow, IBackGestureClosePanel
     }
 
     /// <summary>
-    /// 关闭和下方按钮共用：发放金币 + 关闭
+    /// 关闭和下方按钮共用：奖励已在弹窗打开时入账（ShowGoldTable 里回调 _onClaimed），
+    /// 这里负责「在弹窗还没关闭的时候」播放金币飞入，再延迟关窗。
     /// </summary>
     private void OnCloseClicked()
     {
@@ -117,14 +121,33 @@ public class AdsAwardScreen : UIWindow, IBackGestureClosePanel
         //var cb = _onClaimed;
         _onClaimed = null;  // 防止重复触发
         //cb?.Invoke();
-        Close();
-        
-        CustomFlyInManager.Instance.FlyInGold(windowsUI.transform ,() =>
+
+        // ★ 金币要先从尚未关闭的弹窗里飞出，再关闭弹窗（原来先 Close() 再飞，弹窗关了才看到金币）。
+        //   起飞点取当前展示形态里可见的金币数字/窗口：首次大弹窗用 bvalue（windowsUI 此时未激活），
+        //   小弹窗沿用 windowsUI。
+        Transform flyStart = windowsUI != null && windowsUI.activeInHierarchy
+            ? windowsUI.transform
+            : (goldValueText != null ? goldValueText.transform : transform);
+
+        if (CustomFlyInManager.Instance != null)
         {
-            EventDispatcher.instance.TriggerChangeGoldUI(0,true);
-            
-            //SystemManager.Instance.HidePanel(PanelType.HeaderSection);
-        });
+            CustomFlyInManager.Instance.FlyInGold(flyStart, () =>
+            {
+                EventDispatcher.instance.TriggerChangeGoldUI(0,true);
+
+                //SystemManager.Instance.HidePanel(PanelType.HeaderSection);
+            });
+        }
+
+        // 金币起飞后稍作停留（与其它弹窗一致约 0.3s）再关窗，保证「弹窗未关时金币已经飞出」
+        StartCoroutine(CoCloseAfterFlyStart());
+    }
+
+    /// <summary>金币起飞后延迟关窗（兜底：即使飞入管理器缺失也要关闭弹窗）</summary>
+    private IEnumerator CoCloseAfterFlyStart()
+    {
+        yield return new WaitForSeconds(CloseDelayAfterFlyStart);
+        Close();
     }
 
     protected override void OnDisable()

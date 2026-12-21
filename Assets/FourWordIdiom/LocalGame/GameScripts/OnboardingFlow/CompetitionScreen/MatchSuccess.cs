@@ -61,27 +61,7 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
         
         AchievementManager.Instance.AddAvatarFrameItems(AvatarUnlockType.FishMatch,GameDataManager.Instance.FishUserSave.rank);
 
-        ReportKoiAchievements();
-    }
-
-    /// <summary>
-    /// 锦鲤成就上报（一局只报一次，见 <see cref="FishUserSaveData.achieveCounted"/>）：
-    ///   · Dragon 组（19~21「跃门」）：进入本结算面板 = 完成一次鱼跃龙门挑战（名次 &gt; 0 才算，没跑到终点的 Fail 面板不计）；
-    ///   · Speed 组（16~18「竞速」）：本局晋级再 +1（rank 在本轮晋级人数内，第 4 轮夺冠算「挑战成功」也计晋级）。
-    /// 累计值与三档推进由 <see cref="AchieveSaveDatas.UpdateAchieveItemData"/> 负责，这里只报组首档位。
-    /// </summary>
-    private void ReportKoiAchievements()
-    {
-        FishUserSaveData save = GameDataManager.Instance.FishUserSave;
-        if (save == null || save.achieveCounted) return;
-        if (save.rank <= 0) return; // 未跑完（名次 0）不算完成挑战
-
-        save.achieveCounted = true;
-
-        GameDataManager.Instance.AchieveSaveDataList.UpdateAchieveItemData(AchieveType.Dragon1, 1);
-
-        if (FishInfoController.Instance.IsQualified(save.rank))
-            GameDataManager.Instance.AchieveSaveDataList.UpdateAchieveItemData(AchieveType.Speed1, 1);
+        FishInfoController.Instance.ReportKoiAchievements();
     }
 
     IEnumerator PlayBoxSpineAnim()
@@ -364,7 +344,9 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
         else
         {
             // ★ 需求6：挑战失败（未晋级）→ 回到阶段1，玩家在活动周期内可从第一阶段重新参与
-            save.curround = 1;
+            //   ★ 例外：第 2 轮起第 3 名「不升不降」→ 保留当前轮次（curround 不变）
+            if (!FishInfoController.Instance.ShouldKeepRound(save.curround, save.rank))
+                save.curround = 1;
         }
 
         save.ResetFishData();

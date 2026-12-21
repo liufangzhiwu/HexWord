@@ -536,8 +536,9 @@ public class FishItem : MonoBehaviour
         // ★ 是否显示/飞箱：只有「真正跑完目标词量 + 结算走成功侧（晋级 / 决赛夺冠）」才飞箱。
         //   ★ 未跑完的人（玩家一到终点比赛就结束，AI 常常停在中途）即使词量排在 2/3 名，
         //     也不算晋级：不显示 levelup、不飞箱。名次照旧显示，但晋级标识只给到达者。
-        //   ★ 未晋级名次（第 1 轮 4/5 名、第 2 轮 3~5 名、第 3/4 轮 2~5 名）会进 CompetitionFail，
+        //   ★ 未晋级名次（第 1 轮 4/5 名、第 2/3 轮 4/5 名、第 3/4 轮第 2 名等）会进 CompetitionFail，
         //     那里只发安慰莲花分，所以这里不飞箱 —— 否则"飞了宝箱却进失败页"。
+        //     例外：第 2 轮起第 3 名「不升不降」走 MatchSuccess 领第 3 名奖励，见 IsRoundSuccess。
         int round = GameDataManager.Instance.FishUserSave.curround;
         bool isFinalRound = round >= FishInfoController.RoundCount;
         bool reached = HasReachedTarget();

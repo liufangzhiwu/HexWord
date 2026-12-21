@@ -34,7 +34,13 @@ public class WordDetailTable : MonoBehaviour
    
    public void InitButton()
    {
-       starToggle.onValueChanged.AddListener(ClickWordToggle);
+       if (starToggle != null)
+       {
+           // 释义文本（MeanText 等）挂的是同卡片内更靠后的兄弟节点，且开了 RaycastTarget，
+           // 布局上会盖住收藏按钮把点击吃掉；把收藏按钮提到最后，保证它绘在最上层、优先接到点击。
+           starToggle.transform.SetAsLastSibling();
+           starToggle.onValueChanged.AddListener(ClickWordToggle);
+       }
        interstr = MultilingualManager.Instance.GetString("Interpretation");
        exampstr = MultilingualManager.Instance.GetString("ExampleSentence");
        synonstr = MultilingualManager.Instance.GetString("Synonym");

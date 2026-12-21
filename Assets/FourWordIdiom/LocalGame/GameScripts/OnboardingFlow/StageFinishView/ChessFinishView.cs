@@ -84,6 +84,32 @@ public class ChessFinishView : UIWindow
     private bool _isWordsExtracted = false;
     // 标记是否已经播放过本局的奖励和动画
     private bool _hasPlayedRewardSequence = false;
+    // 本页「插屏 + 成就横幅」环节是否已走完（竞速入口据此等待后再跳转，见 IsSettlementEffectsDone）
+    private bool _settlementEffectsStageDone = true;
+
+    /// <summary>
+    /// 结算页的「插屏已关闭 + 成就横幅已挂到结算页」是否完成。
+    /// ★ 竞速入口（MatchFishTable）进入竞速前会等它变 true：
+    ///   否则玩家提前点进竞速后，结算页后台协程会把插屏 / 成就横幅补弹到竞速界面上。
+    /// </summary>
+    public bool IsSettlementEffectsDone
+    {
+        get
+        {
+            if (!_settlementEffectsStageDone) return false;
+            if (AdRuleManager.Instance != null)
+            {
+                // 插屏拉起中（或已拉起等待用户关闭）仍算结算页流程未结束
+                if (AdRuleManager.Instance.IsInterstitialShowing) return false;
+                // 本页暂缓的广告感谢赠礼还没弹完：它属于结算页，别带进竞速界面
+                if (AdRuleManager.Instance.IsRewardVideoGiftPending) return false;
+            }
+            // 广告感谢赠礼窗（首个广告 50 金大弹窗等）正在展示：等它关掉再进竞速
+            if (SystemManager.Instance != null
+                && SystemManager.Instance.PanelIsShowing(PanelType.AdsAwardScreen)) return false;
+            return true;
+        }
+    }
     private bool isTriggerFirstWin;
     private bool isShowWinSign;
 
@@ -896,10 +922,13 @@ public class ChessFinishView : UIWindow
             RenderEncouragementTexts();
         }
         lotusInstance?.SetActive(false);
+        // ★ 结算页每局都会重新走（或跳过）奖励序列：先复位为已完成，待真正起播序列时再置 false
+        _settlementEffectsStageDone = true;
         // 拦截奖励序列：如果是第一次进，播放动画；如果是从榜单返回，直接展示按钮
         if (!_hasPlayedRewardSequence)
         {
             _hasPlayedRewardSequence = true; // 标记为已播放
+            _settlementEffectsStageDone = false;
             nextStageBtn.gameObject.SetActive(false); // 将隐藏逻辑移到这里：只有首次进入才先隐藏，等动画播完再显示
             StartCoroutine(PlayRewardSequence());
         }
@@ -1208,6 +1237,11 @@ public class ChessFinishView : UIWindow
     {
         _tasktable.taskEffect.gameObject.SetActive(false);
         _matchFishtable.matchEffect.gameObject.SetActive(false);
+
+        // ★ 结算页从这一刻起进入「插屏阶段」：期间到点的灯泡激励视频感谢赠礼先暂缓，
+        //   等本页插屏结束再弹（否则玩家用完提示灯快速通关时，感谢弹窗会抢在插屏前面弹出）。
+        //   End 在本页插屏回调 / 本页跳过插屏 / OnDisable 兜底三处调用。
+        AdRuleManager.Instance?.BeginSettlementInterstitialStage();
         
         isShowWinSign = StreakManager.Instance.IsCanShowWinSign();
         bool isJump = ChessStageController.Instance.IsJump;
@@ -1298,6 +1332,8 @@ public class ChessFinishView : UIWindow
         if (ShopManager.shopManager != null && ShopManager.shopManager.IsSettlementGiftBlockingInterstitial)
         {
             Debug.Log("[ChessFinishView] 结算页礼包弹窗已占位 → 本页跳过插屏");
+            // 本页不出插屏 → 立刻放行结算页插屏阶段，被暂缓的感谢赠礼可以正常补弹
+            AdRuleManager.Instance?.EndSettlementInterstitialStage();
         }
         else
         {
@@ -1333,6 +1369,9 @@ public class ChessFinishView : UIWindow
                 //   避免只看到 False 却不知道是"规则拦了"还是"没填充"
                 Debug.Log($"[AdRule] 调用广告插屏 {issuccess}" +
                           (issuccess ? "" : $" | 失败原因：{Middleware.AdsFailReason.GetInterstitialOrFallback()}"));
+
+                // 插屏已结束（无论成功/失败/规则拦截）→ 结算页插屏阶段收尾，放行被暂缓的感谢赠礼
+                AdRuleManager.Instance?.EndSettlementInterstitialStage();
             }, interstitialClearedStage);
         }
         // 将按钮显示逻辑提出来，并加一个安全判定。确保流程走到这里时，必定会展示按钮
@@ -1357,6 +1396,7 @@ public class ChessFinishView : UIWindow
             // 如果玩家在新手奖励里点了“立即参与”，结算页已被关闭，安全跳出协程
             if (!SystemManager.Instance.PanelIsShowing(PanelType.ChessFinishView))
             {
+                _settlementEffectsStageDone = true;
                 yield break;
             }
         }
@@ -1369,6 +1409,8 @@ public class ChessFinishView : UIWindow
         }
         if(!isJump)
             AchievementManager.Instance.InitFinishAchieveTable(transform);
+        // ★ 成就横幅已挂到结算页（插屏是否已关闭由 IsSettlementEffectsDone 再判）→ 本环节完成
+        _settlementEffectsStageDone = true;
         
         // ==========================================
         // “新版禅意总分”数字滚动
@@ -2252,6 +2294,10 @@ public class ChessFinishView : UIWindow
 
     protected override void OnDisable()
     {
+        // 页面已关闭：解除竞速入口等待（协程已随页面停掉，这里兜底标记避免残留 false）
+        _settlementEffectsStageDone = true;
+        // 结算页提前关闭（协程被打断，没走到插屏）→ 也要收尾插屏阶段，避免赠礼被永久暂缓
+        AdRuleManager.Instance?.EndSettlementInterstitialStage();
         // 兜底：对象被直接 SetActive(false) 等路径也要隐藏横幅
         AdRuleManager.Instance?.SetBannerSceneVisible(PanelType.ChessFinishView, false);
         LimitTimeManager.Instance.OnDailyTimeUpdated -= UpdateTimeDisplay;

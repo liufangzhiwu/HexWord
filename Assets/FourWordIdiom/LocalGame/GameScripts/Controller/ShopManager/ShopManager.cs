@@ -155,12 +155,14 @@ public partial class ShopManager : MonoBehaviour
     public const string ProductSingleClock = "SingleClockS";
     public const string ProductGold6 = "Gold6";
     /// <summary>
-    /// 1 天去广告。注意：配置表 shop.csv 目前只有 RemoveADS（终身）与 RemoveAdsWeek（一周），
-    /// 尚无 1 天商品；此处沿用历史命名，值与周卡相同，渠道补建 1 天商品后需改为对应 ID。
+    /// 1 天去广告（推送礼包，0.9 元，配置限时 48 小时）。
+    /// 出现条件：弹出第一个插屏之后的下一次关卡通关后弹出。
     /// </summary>
-    public const string ProductRemoveAdsDaily = "RemoveAdsWeek";
-    /// <summary>7 天（一周）去广告，配置表实际 ID 为 RemoveAdsWeek。</summary>
-    public const string ProductRemoveAdsWeekly = "RemoveAdsWeek";
+    public const string ProductRemoveAdsDaily = "RemoveAdsDay";
+    /// <summary>7 天（一周）去广告（破冰礼包，2.9 元），配置表 ID 为 RemoveAdsWeek2。</summary>
+    public const string ProductRemoveAdsWeekly = "RemoveAdsWeek2";
+    /// <summary>老破冰商品 ID（已弃用，仅用于兼容历史存档 / 旧购买记录）。</summary>
+    public const string ProductRemoveAdsWeekLegacy = "RemoveAdsWeek";
 
     /// <summary>审核开时不展示的商品（固定商店）</summary>
     private const string ProductGold3ExcludedInAudit = "Gold3";
@@ -174,6 +176,8 @@ public partial class ShopManager : MonoBehaviour
     private const int BreakIceCooldownBaseDays = 7;
     private const int BreakIceCooldownStepDays = 3;
     private const int RepurchaseCooldownDays = 7;
+    /// <summary>去广告一天礼包（RemoveAdsDay）默认限时（小时），配置表 limitedTime 未填时兜底。</summary>
+    private const int RemoveAdsDayOfferDefaultHours = 48;
     private const float AdFailCooldownSeconds = 3600f;
     private const float ShareSuccessMinSeconds = 3f;
     private const float FailScoreChangeInterval = 30f;
@@ -408,6 +412,12 @@ public partial class ShopManager : MonoBehaviour
     private bool _breakIcePopupCommitPending;
 
     /// <summary>
+    /// 本次结算的「去广告一天」推送礼包（RemoveAdsDay）预登记完成、等弹窗真正打开后才记 48 小时限时/已弹标记。
+    /// 与破冰同构：避免预登记后被插屏/其它弹窗/离开结算页取消却留下"已弹过"的脏数据。
+    /// </summary>
+    private bool _removeAdsDayPopupCommitPending;
+
+    /// <summary>
     /// 本次结算的复购礼包「预登记完成、已排队等弹窗」，但**活动期展示记录还没记账**
     /// （`SaveRepurchaseLastPopupTime` / `SaveRepurchaseLastPopupEndTime`）。
     ///
@@ -442,6 +452,7 @@ public partial class ShopManager : MonoBehaviour
         _settlementGiftPopupPending = false;
         _settlementGiftDeferredForInterstitial = false;
         _breakIcePopupCommitPending = false;   // 不弹窗 → 破冰的次数/冷却不记账
+        _removeAdsDayPopupCommitPending = false; // 不弹窗 → 去广告一天礼包不记账
         _repurchasePopupCommitPending = false; // 不弹窗 → 复购的活动期展示记录也不记账
 
         // 已经登记过（策略先登记、后判定被占位）→ 把入口和数据一起撤掉
@@ -673,6 +684,7 @@ public partial class ShopManager : MonoBehaviour
         {
             _settlementGiftPopupPending = false;
             _breakIcePopupCommitPending = false;   // 本次不弹窗 → 不记账
+            _removeAdsDayPopupCommitPending = false; // 本次不弹窗 → 不记账
             _repurchasePopupCommitPending = false; // 本次不弹窗 → 不记账
              Debug.Log($"[Shop][结算礼包] 本次结算不弹窗（{_settlementGiftSuppressReason}），也不出入口: " +
                     $"kind={kind}, 礼包={displayItem?.produceNameId}");
@@ -798,10 +810,22 @@ public partial class ShopManager : MonoBehaviour
         // ★ 记录「破冰弹窗真的弹出来过」：主页入口只在结束页弹过窗之后才允许补登记，
         //   启动直接进主页时不能抢先把入口亮出来（需求：先结束页弹窗 → 之后主页/结束页都展示）。
         //   复购同理（下面 HasRepurchasePopupShown）。
+        // ★ 去广告一天礼包（RemoveAdsDay）沿用破冰弹窗层级/样式（GiftPopupMode.BreakIce），
+        //   记账走自己那套 48 小时限时状态，不污染破冰的次数/冷却。
+        bool isRemoveAdsDayPack = _settlementGiftItem != null
+                                  && _settlementGiftItem.produceNameId == ProductRemoveAdsDaily;
+
         if (mode == GiftPopupMode.BreakIce)
         {
-            MarkBreakIcePopupShown();
-            CommitBreakIcePopupStateOnShow();
+            if (isRemoveAdsDayPack)
+            {
+                CommitRemoveAdsDayPopupStateOnShow();
+            }
+            else
+            {
+                MarkBreakIcePopupShown();
+                CommitBreakIcePopupStateOnShow();
+            }
         }
         else
         {
@@ -870,6 +894,7 @@ public partial class ShopManager : MonoBehaviour
         _settlementGiftDeferredForInterstitial = false;
         // ★ 还没真正弹窗 → 预登记的破冰不记账（否则会变成"没弹过却已消耗次数/冷却"）
         _breakIcePopupCommitPending = false;
+        _removeAdsDayPopupCommitPending = false;
         // ★ 复购同理：没弹过就不该记「本活动期已展示」，否则之后整轮只出按钮
         _repurchasePopupCommitPending = false;
 
@@ -1631,7 +1656,8 @@ public partial class ShopManager : MonoBehaviour
     {
         ShopDataItem item = allShopItems.FirstOrDefault(
             x => x.produceNameId == ProductRemoveAdsDaily
-              || x.produceNameId == ProductRemoveAdsWeekly);
+              || x.produceNameId == ProductRemoveAdsWeekly
+              || x.produceNameId == ProductRemoveAdsWeekLegacy);
         if (item == null) return false;
 
         ShopLimitData limit = GetLimitData(item);
@@ -1882,8 +1908,27 @@ public partial class ShopManager : MonoBehaviour
     {
         return produceNameId == ProductRemoveAds
             || produceNameId == ProductRemoveAdsDaily
-            || produceNameId == ProductRemoveAdsWeekly;
+            || produceNameId == ProductRemoveAdsWeekly
+            || produceNameId == ProductRemoveAdsWeekLegacy;
     }
+
+    /// <summary>
+    /// 当前登记的结算礼包是不是「去广告一天」推送礼包（RemoveAdsDay）。
+    /// 它与破冰（去广告一周）共用同一个登记类型（SettlementGiftKind.BreakIce）与结算页/主页入口。
+    /// </summary>
+    private bool IsRemoveAdsDayGiftCurrent =>
+        _settlementGiftItem != null
+        && _settlementGiftItem.produceNameId == ProductRemoveAdsDaily;
+
+    /// <summary>
+    /// 「去广告一天」推送礼包弹窗此刻是否真的在屏上展示（供破冰礼包出现条件互斥使用）。
+    /// </summary>
+    public bool IsRemoveAdsDayGiftPopupShowing =>
+        CurrentSettlementGift == SettlementGiftKind.BreakIce
+        && _settlementGiftItem != null
+        && _settlementGiftItem.produceNameId == ProductRemoveAdsDaily
+        && SystemManager.Instance != null
+        && SystemManager.Instance.PanelIsShowing(PanelType.AdsDiscountScreen);
 
     public bool IsRemoveAdsOwned()
     {
@@ -3227,6 +3272,11 @@ public partial class ShopManager : MonoBehaviour
     // 破冰礼包已成交：本活动期的截止时间（成交后入口立即收起，且本活动期不再出现）
     private const string PrefBreakIcePurchasedUntil = "shop_breakice_purchased_until";
 
+    // 去广告一天推送礼包（RemoveAdsDay）：本活动期（48 小时）倒计时结束时间 + 是否真的弹过 + 已成交截止
+    private const string PrefRemoveAdsDayOfferEnd = "shop_removeadsday_offer_end";
+    private const string PrefRemoveAdsDayPopupShown = "shop_removeadsday_popup_shown";
+    private const string PrefRemoveAdsDayPurchasedUntil = "shop_removeadsday_purchased_until";
+
     // 调试用：手动清除「永久去广告」后，阻止平台非消耗型补单把它重新发回来
     private const string PrefRemoveAdsRestoreBlock = "shop_removeads_restore_block";
 
@@ -3249,6 +3299,9 @@ public partial class ShopManager : MonoBehaviour
         PlayerPrefs.DeleteKey(PrefBreakIceCount);
         PlayerPrefs.DeleteKey(PrefBreakIcePopupShown);
         PlayerPrefs.DeleteKey(PrefBreakIcePurchasedUntil);
+        PlayerPrefs.DeleteKey(PrefRemoveAdsDayOfferEnd);
+        PlayerPrefs.DeleteKey(PrefRemoveAdsDayPopupShown);
+        PlayerPrefs.DeleteKey(PrefRemoveAdsDayPurchasedUntil);
 
         // 重置存档 = 回到干净状态：永久去广告的补单拦截也一并解除
         PlayerPrefs.DeleteKey(PrefRemoveAdsRestoreBlock);
@@ -3318,6 +3371,70 @@ public partial class ShopManager : MonoBehaviour
             if (!DateTime.TryParse(s, out until)) return false;
             return DateTime.Now < until;
         }
+    }
+
+    /// <summary>
+    /// 去广告一天礼包（RemoveAdsDay）本轮限时（48 小时）结束时间（弹窗真正打开后才写入）。
+    /// </summary>
+    public DateTime GetRemoveAdsDayOfferEndTime()
+    {
+        string s = PlayerPrefs.GetString(PrefRemoveAdsDayOfferEnd, "");
+        DateTime t;
+        return DateTime.TryParse(s, out t) ? t : DateTime.MinValue;
+    }
+
+    /// <summary>去广告一天礼包是否在结束页真正弹出过（本地持久化，主页入口补登记前置条件）。</summary>
+    public bool HasRemoveAdsDayPopupShown
+    {
+        get { return PlayerPrefs.GetInt(PrefRemoveAdsDayPopupShown, 0) == 1; }
+    }
+
+    private void MarkRemoveAdsDayPopupShown()
+    {
+        if (HasRemoveAdsDayPopupShown) return;
+        PlayerPrefs.SetInt(PrefRemoveAdsDayPopupShown, 1);
+        PlayerPrefs.Save();
+         Debug.Log("[Shop][去广告一天] 结束页弹窗已触发 → 之后结算页/主页入口可展示");
+    }
+
+    /// <summary>
+    /// 弹窗真正打开时记账：写入本轮 48 小时限时截止时间，并标记「结束页真的弹过」。
+    /// 只有 <c>_removeAdsDayPopupCommitPending</c> 为 true 时才动作（预登记后被取消/被插屏让位不记账）。
+    /// </summary>
+    private void CommitRemoveAdsDayPopupStateOnShow()
+    {
+        if (!_removeAdsDayPopupCommitPending) return;
+        _removeAdsDayPopupCommitPending = false;
+
+        MarkRemoveAdsDayPopupShown();
+        DateTime offerEnd = _settlementGiftEndTime != DateTime.MinValue
+            ? _settlementGiftEndTime
+            : DateTime.Now.AddHours(RemoveAdsDayOfferDefaultHours);
+        PlayerPrefs.SetString(PrefRemoveAdsDayOfferEnd, offerEnd.ToString("yyyy-MM-dd HH:mm:ss"));
+        PlayerPrefs.Save();
+         Debug.Log($"[Shop][去广告一天] 弹窗真正打开 → 本轮限时截止 {offerEnd:yyyy-MM-dd HH:mm:ss}");
+    }
+
+    /// <summary>去广告一天礼包是否已在本轮限时（48 小时）内成交。</summary>
+    public bool IsRemoveAdsDayPurchasedInCurrentOffer
+    {
+        get
+        {
+            string s = PlayerPrefs.GetString(PrefRemoveAdsDayPurchasedUntil, "");
+            DateTime until;
+            if (!DateTime.TryParse(s, out until)) return false;
+            return DateTime.Now < until;
+        }
+    }
+
+    private void MarkRemoveAdsDayPurchased(DateTime offerEndTime)
+    {
+        if (offerEndTime == DateTime.MinValue)
+            offerEndTime = DateTime.Now.AddHours(RemoveAdsDayOfferDefaultHours);
+
+        PlayerPrefs.SetString(PrefRemoveAdsDayPurchasedUntil, offerEndTime.ToString("yyyy-MM-dd HH:mm:ss"));
+        PlayerPrefs.Save();
+         Debug.Log($"[Shop][去广告一天] 礼包已成交 → 入口立即收起，本活动期（至 {offerEndTime:yyyy-MM-dd HH:mm}）不再展示");
     }
 
     /// <summary>
@@ -4423,10 +4540,12 @@ public partial class ShopManager : MonoBehaviour
             hours = 0;
         }
         else if (shopDataItem.produceNameId == ProductRemoveAdsDaily
-              || shopDataItem.produceNameId == ProductRemoveAdsWeekly)
+              || shopDataItem.produceNameId == ProductRemoveAdsWeekly
+              || shopDataItem.produceNameId == ProductRemoveAdsWeekLegacy)
         {
             adstype = (int)LimitRewordType.RemoveDayAds;
-            hours = shopDataItem.produceNameId == ProductRemoveAdsWeekly ? 7 * 24 : 1 * 24;
+            // 1 天去广告（RemoveAdsDay）24h；一周去广告（RemoveAdsWeek2）与已弃用的老 RemoveAdsWeek 168h
+            hours = shopDataItem.produceNameId == ProductRemoveAdsDaily ? 1 * 24 : 7 * 24;
         }
 
          Debug.Log($"[Shop]HandleRemoveAdsPurchase: {shopDataItem.produceNameId}, permanent={permanent}, hours={hours}");
@@ -4551,8 +4670,17 @@ public partial class ShopManager : MonoBehaviour
         //   因为 Clear 会把 _settlementGiftItem / _settlementGiftEndTime 一起清空。
         if (CurrentSettlementGift == SettlementGiftKind.BreakIce && IsBreakIcePackPurchase(shopDataItem))
         {
-            MarkBreakIcePurchased(GetSettlementGiftEndTime());
-            ClearSettlementGift("破冰礼包已购买，入口立即收起");
+            // ★ 共用破冰登记槽位：登记的是去广告一天礼包（RemoveAdsDay）时走它自己的成交状态
+            if (IsRemoveAdsDayGiftCurrent)
+            {
+                MarkRemoveAdsDayPurchased(GetSettlementGiftEndTime());
+                ClearSettlementGift("去广告一天礼包已购买，入口立即收起");
+            }
+            else
+            {
+                MarkBreakIcePurchased(GetSettlementGiftEndTime());
+                ClearSettlementGift("破冰礼包已购买，入口立即收起");
+            }
         }
         else if (CurrentSettlementGift == SettlementGiftKind.Repurchase && IsRepurchasePackPurchase(shopDataItem))
         {
