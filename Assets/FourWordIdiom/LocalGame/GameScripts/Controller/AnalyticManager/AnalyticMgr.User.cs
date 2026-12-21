@@ -333,8 +333,10 @@ public partial class AnalyticMgr
         int lifeDays = (today - firstLoginTime.Date).Days+ 1; // +1 表示第1天
         Debug.Log("当前时间："+today.ToString("yyyy-MM-dd HH:mm:ss")+"周期天数 life:"+lifeDays);
 
-        // 留存回传只在真正的登录时机上报一次（回前台不算登录，不重复上报）
-        if (countAsLogin && lifeDays == 2)
+        // 留存回传：lifeDays == 2 时尝试上报；是否已上报过由 HarmonyAttribution 的本地持久化标记
+        // 去重（跨冷启动、跨前台恢复都只报一次）。不再要求 countAsLogin，避免当天仅从后台切回
+        // 前台时错过唯一窗口。
+        if (lifeDays == 2)
         {
 #if UNITY_HUAWEI || UNITY_OPENHARMONY
             long nowTimeMilliseconds = DateTimeOffset.Now.ToUnixTimeMilliseconds();

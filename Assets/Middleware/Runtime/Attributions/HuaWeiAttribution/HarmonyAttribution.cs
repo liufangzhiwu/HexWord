@@ -46,12 +46,23 @@ namespace Middleware
 
         private static OpenHarmonyJSObject attributionBridge;
 
+        // 「激活应用」(1) 的一次性去重：
+        // 激活是「历史首次」事件，客户端必须保证只上报一次：
+        //   1) 进程内：Init 可能因场景重载（Game 二次 Awake）重复触发；
+        //   2) 跨进程：每次冷启动都会重新走 Init，不能再报激活。
+        // 不能依赖华为侧自动去重（后台/媒体侧可能按上报次数统计，导致激活量虚高）。
+        // 标记只在「上报调用确实成功」后才写入，失败仍可重试，避免旧实现先置位导致永久漏报。
+        private const string PREF_ACTIVATION_REPORTED = "harmony_attr_activation_reported";
+        private static bool activationReported;
+
         // 「启动应用」(2) 的进程内去重：AnalyticMgr.GameStart 在从后台切回前台时也会调用，
         // 不去重会把一次冷启动刷成多次启动。
         private static bool launchReported;
 
-        // 「次日留存」(3) 的进程内去重：同样受 GameStart 多次调用影响，
-        // 第 2 天内反复切前后台会重复上报。
+        // 「次日留存」(3) 的一次性去重：lifeDays == 2 当天可能多次触发
+        // （冷启动登录 + 前后台切换），且同一设备只应上报一次，跨进程需持久化。
+        // 仅在调用成功后写标记，失败仍可重试。
+        private const string PREF_RETENTION_REPORTED = "harmony_attr_retention_reported";
         private static bool retentionReported;
 
         public void Init(float delay)
@@ -93,17 +104,43 @@ namespace Middleware
         /// <summary>
         /// 启动阶段上报「激活应用」(1)，不依赖登录。
         ///
-        /// 旧实现有两个问题：
+        /// 旧实现的问题：
         /// 1. 挂在登录成功之后，玩家没登录就不上报；
-        /// 2. 用 PlayerPrefs 先置位再上报，首次上报失败（桥接未就绪/华为侧报错）
-        ///    标记已写死，之后永远不再上报。
-        /// 现在改为启动即上报，且不做本地去重——华为侧对「1 激活应用」按
-        /// 「历史首次」自动去重，重复上报不会把激活量冲高。
+        /// 2. 用 PlayerPrefs 先置位再上报，失败后永远不再上报；
+        /// 3. 完全不做本地去重，每次冷启动/场景重载都会重复上报激活。
+        /// 现在：本地一次性标记 + 上报成功后才写标记（失败仍可重试）。
         /// </summary>
+        private static bool HasReportedActivation()
+        {
+            if (activationReported) return true;
+            if (PlayerPrefs.GetInt(PREF_ACTIVATION_REPORTED, 0) == 1)
+            {
+                activationReported = true;
+                return true;
+            }
+            return false;
+        }
+
+        private static void MarkActivationReported()
+        {
+            activationReported = true;
+            PlayerPrefs.SetInt(PREF_ACTIVATION_REPORTED, 1);
+            PlayerPrefs.Save();
+            Debug.Log("[HarmonyAttr] 激活事件(1)已上报，写入本地一次性标记");
+        }
+
         private static void TryReportActivation(int attempt)
         {
+            if (HasReportedActivation())
+            {
+                Debug.Log("[HarmonyAttr] 激活事件(1)本机已上报过，跳过重复上报");
+                return;
+            }
+
             if (EnsureBridge() && ReportTrigger(CODE_ACTIVATION))
             {
+                // 仅在调用成功（桥接可用且未抛异常）后写标记：失败可继续重试
+                MarkActivationReported();
                 return;
             }
 
@@ -136,6 +173,20 @@ namespace Middleware
                 return;
             }
 
+            if (code == CODE_ACTIVATION)
+            {
+                // 激活事件统一走去重入口，避免其它调用方绕过一次性标记重复上报
+                TryReportActivation(0);
+                return;
+            }
+
+            if (code == CODE_RETENTION)
+            {
+                // 次日留存统一走去重入口，避免其它调用方绕过一次性标记
+                ReportRetention(DateTimeOffset.Now.ToUnixTimeMilliseconds());
+                return;
+            }
+
             if (code == CODE_LAUNCH)
             {
                 if (launchReported) return;
@@ -149,12 +200,35 @@ namespace Middleware
             ReportTrigger(code);
         }
 
+        private static bool HasReportedRetention()
+        {
+            if (retentionReported) return true;
+            if (PlayerPrefs.GetInt(PREF_RETENTION_REPORTED, 0) == 1)
+            {
+                retentionReported = true;
+                return true;
+            }
+            return false;
+        }
+
+        private static void MarkRetentionReported()
+        {
+            retentionReported = true;
+            PlayerPrefs.SetInt(PREF_RETENTION_REPORTED, 1);
+            PlayerPrefs.Save();
+            Debug.Log("[HarmonyAttr] 次日留存事件(3)已上报，写入本地一次性标记");
+        }
+
         public void ReportRetention(long actionTime)
         {
-            if (retentionReported) return;
+            if (HasReportedRetention())
+            {
+                Debug.Log("[HarmonyAttr] 次日留存事件(3)本机已上报过，跳过重复上报");
+                return;
+            }
             if (!EnsureBridge()) return;
             if (!ReportTrigger(CODE_RETENTION)) return;
-            retentionReported = true;
+            MarkRetentionReported();
         }
 
         public void ReportPurchase(long actionTime, decimal amount, string currency = "CNY")
