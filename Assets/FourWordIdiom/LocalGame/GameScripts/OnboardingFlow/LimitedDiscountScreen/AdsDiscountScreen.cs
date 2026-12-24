@@ -2,6 +2,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Middleware;
 using UnityEngine;
 using UnityEngine.UI;
@@ -73,9 +74,12 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
 
     /// <summary>破冰礼包（一周去广告）标题文案：多语言 key / 兜底文案</summary>
     private const string BreakIceTitleKey = "BreakIceTitle";
-    private const string BreakIceTitleFallback = "移除广告";
+    private const string BreakIceTitleFallback = "去除广告";
     /// <summary>破冰礼包标题描边色：hsla(268, 94%, 25%, 1) ≈ #3C047C</summary>
     private static readonly Color BreakIceTitleOutline = new Color(0.2343f, 0.015f, 0.485f, 1f);
+
+    /// <summary>去广告一天礼包（RemoveAdsDay）标题描边色：#831173</summary>
+    private static readonly Color RemoveAdsDayTitleOutline = new Color(0.5137f, 0.0667f, 0.451f, 1f);
 
     /// <summary>破冰礼包奖励容器的 GridLayoutGroup 左边距（Padding.Left）</summary>
     private const int BreakIceGridPaddingLeft = 0;
@@ -158,7 +162,7 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
         { "SpecialPackageB", "tehuiGiftB" },
         { "RemoveAdsWeek", "removeAds" },
         { "RemoveAdsWeek2", "removeAds" },
-        { "RemoveAdsDay", "removeAds" },
+        { "RemoveAdsDay", "removeAdsDay" },
         { "RemoveADS", "removeAds" },
     };
 
@@ -180,7 +184,7 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
         // 去广告
         { "RemoveAdsWeek", "removeAdsbg" },
         { "RemoveAdsWeek2", "removeAdsbg" },
-        { "RemoveAdsDay", "removeAdsbg" },
+        { "RemoveAdsDay", "removeAdsDaybg" },
         { "RemoveADS", "removeAdsbg" },
     };
 
@@ -256,7 +260,12 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
         _purchasing = false;
 
         InitUI();
-        EventDispatcher.instance.TriggerUpdateLayerCoin(true, true, false,true);
+        // 去广告一天 / 去广告一周礼包不触发首个参数的分层刷新，其余礼包正常刷新
+        string giftId = currentShopItem != null ? currentShopItem.produceNameId : null;
+        bool isRemoveAdsDayOrWeek = giftId == ShopManager.ProductRemoveAdsDaily
+            || giftId == ShopManager.ProductRemoveAdsWeekly
+            || giftId == ShopManager.ProductRemoveAdsWeekLegacy;
+        EventDispatcher.instance.TriggerUpdateLayerCoin(!isRemoveAdsDayOrWeek, true, false, true);
         InitGiftItems();
         if (HasCountdown())
             StartCoroutine(UpdateTime());
@@ -393,6 +402,7 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
 
     /// <summary>
     /// 标题描边配色：
+    ///   去广告一天（RemoveAdsDay）→ #831173；
     ///   破冰礼包（一周去广告）→ hsla(268, 94%, 25%)；
     ///   初心礼包（Box0）→ hsla(227,100%,33%)；
     ///   与圆满礼包（Box4）共用背景图的礼包 → hsla(293,100%,25%)；
@@ -417,6 +427,7 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
             return;
         }
 
+        bool removeAdsDay = produceNameId == ShopManager.ProductRemoveAdsDaily;
         bool chuxin = produceNameId == ChuxinPackId;
         // ★ 复购弹窗里：和初心礼包（Box0）共用同一张背景图的礼包（当前 lowPricebg = Box0/Box1/Box2）
         //   标题描边也用初心那套蓝色
@@ -425,12 +436,14 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
         bool sameBgAsYuanman = UsesSameBgAs(produceNameId, YuanmanPackId);
 
         // 需要特殊描边的礼包配色；null = 用 Prefab 默认色
-        // 优先级：破冰（去广告周卡） > 初心 Box0 / 与初心同背景图 > 与圆满礼包同背景图的礼包
-        Color? specialColor = breakIce
-            ? BreakIceTitleOutline
-            : ((chuxin || sameBgAsChuxin)
-                ? ChuxinTitleOutline
-                : (sameBgAsYuanman ? HighPriceTitleOutline : (Color?)null));
+        // 优先级：去广告一天（#831173） > 破冰（去广告周卡） > 初心 Box0 / 与初心同背景图 > 与圆满礼包同背景图的礼包
+        Color? specialColor = removeAdsDay
+            ? RemoveAdsDayTitleOutline
+            : (breakIce
+                ? BreakIceTitleOutline
+                : ((chuxin || sameBgAsChuxin)
+                    ? ChuxinTitleOutline
+                    : (sameBgAsYuanman ? HighPriceTitleOutline : (Color?)null)));
 
         for (int i = 0; i < _titleOutlines.Length; i++)
         {
@@ -707,11 +720,21 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
         //   会空出一格，金币还会被误判成「7 项专属布局」而单独挪到 GoldItem。
         List<List<string>> display = FilterOwnedRemoveAds(contents);
 
+        // ★ 去广告一天 / 去广告一周礼包：奖励显示顺序调整为「金币 → 道具 → 去广告」
+        display = SortRemoveAdsGiftRewards(display, currentShopItem.produceNameId);
+
         // ★ 奖励 = 7 个时，金币项用单独的 GoldItem 显示，不占网格里的一格
         bool sevenRewards = display.Count == SevenRewardCount;
         int goldIndex = sevenRewards ? FindCoinsIndex(display) : -1;
         bool useGoldItem = ApplyGoldItem(display, goldIndex);
         if (!useGoldItem) goldIndex = -1;
+
+        // ★ 去广告一天 / 一周礼包的金币资源显示「×金币数量」（如 ×300），其它礼包保持纯数字
+        bool coinWithMultiplier = IsRemoveAdsDayOrWeekGift(currentShopItem.produceNameId);
+
+        // ★ 去广告一天礼包：奖励项里的「去广告」资源图标用 shopadsday（去一周仍用 shopads）
+        string removeDayAdsIconName = currentShopItem.produceNameId == ShopManager.ProductRemoveAdsDaily
+            ? "shopadsday" : null;
 
         int shown = 0;
         for (int i = 0; i < display.Count; i++)
@@ -723,7 +746,8 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
             {
                 GiftItem giftItem = GiftItems[shown];
                 giftItem.SetShopData(itemdata, currentShopItem.id, Color.white, currentShopItem.pointDes,
-                    applyStyle: false, coinIconName: GetCoinIconName(itemdata));
+                    applyStyle: false, coinIconName: GetCoinIconName(itemdata),
+                    coinCountWithMultiplier: coinWithMultiplier, removeDayAdsIconName: removeDayAdsIconName);
                 ApplyRepurchaseRewardIcon(giftItem, itemdata);
                 giftItem.gameObject.SetActive(true);
             }
@@ -731,7 +755,8 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
             {
                 GiftItem giftItem = objectPool.GetObject<GiftItem>(parent);
                 giftItem.SetShopData(itemdata, currentShopItem.id, Color.white, currentShopItem.pointDes,
-                    applyStyle: false, coinIconName: GetCoinIconName(itemdata));
+                    applyStyle: false, coinIconName: GetCoinIconName(itemdata),
+                    coinCountWithMultiplier: coinWithMultiplier, removeDayAdsIconName: removeDayAdsIconName);
                 ApplyRepurchaseRewardIcon(giftItem, itemdata);
                 GiftItems.Add(giftItem);
             }
@@ -782,6 +807,37 @@ public class AdsDiscountScreen : UIWindow, IBackGestureClosePanel
             result.Add(row);
         }
         return result;
+    }
+
+    /// <summary>
+    /// 去广告一天 / 去广告一周礼包的奖励资源显示顺序调整为「金币 → 道具 → 去广告」。
+    /// 按奖励项的 type（row[0]）分三档稳定排序：金币 Coins=0、去广告 RemoveAds=6 / RemoveDayAds=7，
+    /// 其余（道具）居中；同类内保持配置原有相对顺序。其它礼包原样返回。
+    /// </summary>
+    /// <summary>当前礼包是否为去广告一天 / 去广告一周（含老 ID）。</summary>
+    private static bool IsRemoveAdsDayOrWeekGift(string produceNameId)
+    {
+        return produceNameId == ShopManager.ProductRemoveAdsDaily
+            || produceNameId == ShopManager.ProductRemoveAdsWeekly
+            || produceNameId == ShopManager.ProductRemoveAdsWeekLegacy;
+    }
+
+    private static List<List<string>> SortRemoveAdsGiftRewards(List<List<string>> display, string produceNameId)
+    {
+        if (display == null || display.Count < 2) return display;
+        if (!IsRemoveAdsDayOrWeekGift(produceNameId)) return display;
+
+        return display.OrderBy(GetRewardDisplayOrder).ToList();
+    }
+
+    /// <summary>奖励显示顺序档位：金币 0 → 道具 1 → 去广告 2。</summary>
+    private static int GetRewardDisplayOrder(List<string> row)
+    {
+        int type;
+        if (row == null || row.Count < 1 || !int.TryParse(row[0], out type)) return 1;
+        if (type == (int)LimitRewordType.Coins) return 0;
+        if (type == (int)LimitRewordType.RemoveAds || type == (int)LimitRewordType.RemoveDayAds) return 2;
+        return 1;
     }
 
     /// <summary>找金币（type=0）在奖励内容里的下标，没有返回 -1。</summary>

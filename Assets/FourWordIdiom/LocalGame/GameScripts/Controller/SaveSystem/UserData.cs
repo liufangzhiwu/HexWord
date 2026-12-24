@@ -1181,6 +1181,9 @@ public class UserData
         return removed;
     }
 
+    /// <summary>本会话内已经执行过每日重置的日期（防同一天被重复触发）；不存档。</summary>
+    private DateTime _lastDailyResetDate;
+
     /// <summary>
     /// 检查并重置每日限时数据
     /// </summary>
@@ -1188,18 +1191,31 @@ public class UserData
     {
         if (string.IsNullOrEmpty(logoutTime)) return;
 
-        DateTime desTime = DateTime.Parse(logoutTime);
-        DateTime offTime = new DateTime(desTime.Year, desTime.Month, desTime.Day, 0, 0, 0);
-        DateTime nowTime = new DateTime(DateTime.Now.Year, DateTime.Now.Month, DateTime.Now.Day, 0, 0, 0);
+        DateTime today = DateTime.Now.Date;
 
-        if ((nowTime - offTime).TotalDays >= 1)
+        // logoutTime 只在存档时刷新：重置后到下次存档前它仍是昨天，若不记住"今天已重置过"，
+        // 每次调用（前台跨天检测 / TickTime / 格式化倒计时等）都会重复 ResetDailyData。
+        if (_lastDailyResetDate == today) return;
+
+        if (!DateTime.TryParse(logoutTime, out DateTime desTime)) return;
+        DateTime offTime = desTime.Date;
+
+        if ((today - offTime).TotalDays >= 1)
         {
+            _lastDailyResetDate = today;
+
             // 超过一天的逻辑
             ResetDailyData();
 
             ResetDailyTaskDate();
 
             UpdatePanelUI();
+
+            // 刷新依赖每日状态的界面（主页/局内商店红点会监听金币刷新事件重算）
+            // 读档阶段还没初始化完 UI，跳过事件，等界面自己 OnEnable/Start 时按新状态渲染
+            if (GameDataManager.Instance != null && GameDataManager.Instance.dataInitialized
+                && EventDispatcher.instance != null)
+                EventDispatcher.instance.TriggerChangeGoldUI(0, false);
         }
     }
 
@@ -2307,6 +2323,9 @@ public class UserData
         }
     }
 
+    /// <summary>新收藏成语角标的有效时长（小时）：收藏满 48 小时后角标自动消失</summary>
+    private const double NewNoteBookExpireHours = 48.0;
+
     public void AddNoteBook(string Puzzle)
     {
         WordVocabulary<string> vocabulary = GetWordVocabulary();
@@ -2319,6 +2338,8 @@ public class UserData
             {
                 vocabulary.NewUserNotes.Insert(0, Puzzle);
             }
+            if (vocabulary.NewUserNoteTimes == null) vocabulary.NewUserNoteTimes = new Dictionary<string, string>();
+            vocabulary.NewUserNoteTimes[Puzzle] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
 
             if (!isShowVocabulary)
             {
@@ -2341,16 +2362,58 @@ public class UserData
         {
             vocabulary.NewUserNotes.Remove(Puzzle);
         }
+        if (vocabulary.NewUserNoteTimes != null)
+        {
+            vocabulary.NewUserNoteTimes.Remove(Puzzle);
+        }
     }
 
-    /// <summary>该词是否为新收藏、且收藏后尚未进入过生词本界面</summary>
+    /// <summary>
+    /// 该词是否为新收藏（newtag 角标是否应显示）：
+    /// 收藏后未点击、且未满 48 小时才显示；超过 48 小时视为过期并顺手清理。
+    /// 老存档无时间戳时补记当前时间，给完整 48 小时。
+    /// </summary>
     public bool IsNewNoteBook(string Puzzle)
     {
         WordVocabulary<string> vocabulary = GetWordVocabulary();
-        return vocabulary.NewUserNotes != null && vocabulary.NewUserNotes.Contains(Puzzle);
+        if (vocabulary.NewUserNotes == null || !vocabulary.NewUserNotes.Contains(Puzzle))
+            return false;
+
+        if (vocabulary.NewUserNoteTimes == null)
+            vocabulary.NewUserNoteTimes = new Dictionary<string, string>();
+
+        string timeStr;
+        if (!vocabulary.NewUserNoteTimes.TryGetValue(Puzzle, out timeStr)
+            || !DateTime.TryParse(timeStr, out DateTime collectedTime))
+        {
+            vocabulary.NewUserNoteTimes[Puzzle] = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+            return true;
+        }
+
+        if (DateTime.Now - collectedTime >= TimeSpan.FromHours(NewNoteBookExpireHours))
+        {
+            vocabulary.NewUserNotes.Remove(Puzzle);
+            vocabulary.NewUserNoteTimes.Remove(Puzzle);
+            return false;
+        }
+        return true;
     }
 
-    /// <summary>进入生词本界面时调用：清空所有新收藏标记</summary>
+    /// <summary>单个词视为已查看：只移除新收藏标记与时间，不影响生词本收藏状态</summary>
+    public void ClearNewNoteBook(string Puzzle)
+    {
+        WordVocabulary<string> vocabulary = GetWordVocabulary();
+        if (vocabulary.NewUserNotes != null)
+        {
+            vocabulary.NewUserNotes.Remove(Puzzle);
+        }
+        if (vocabulary.NewUserNoteTimes != null)
+        {
+            vocabulary.NewUserNoteTimes.Remove(Puzzle);
+        }
+    }
+
+    /// <summary>清空所有新收藏标记与时间（保留供需要整批清除的场景调用）</summary>
     public void ClearNewNoteBooks()
     {
         WordVocabulary<string> vocabulary = GetWordVocabulary();
@@ -2361,6 +2424,41 @@ public class UserData
         else
         {
             vocabulary.NewUserNotes.Clear();
+        }
+        if (vocabulary.NewUserNoteTimes == null)
+        {
+            vocabulary.NewUserNoteTimes = new Dictionary<string, string>();
+        }
+        else
+        {
+            vocabulary.NewUserNoteTimes.Clear();
+        }
+    }
+
+    /// <summary>打开生词本前调用：仅清理收藏满 48 小时的新词角标，未过期的保留</summary>
+    public void PurgeExpiredNewNoteBooks()
+    {
+        WordVocabulary<string> vocabulary = GetWordVocabulary();
+        if (vocabulary.NewUserNotes == null || vocabulary.NewUserNotes.Count == 0) return;
+        if (vocabulary.NewUserNoteTimes == null)
+            vocabulary.NewUserNoteTimes = new Dictionary<string, string>();
+
+        string now = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+        for (int i = vocabulary.NewUserNotes.Count - 1; i >= 0; i--)
+        {
+            string puzzle = vocabulary.NewUserNotes[i];
+            string timeStr;
+            if (!vocabulary.NewUserNoteTimes.TryGetValue(puzzle, out timeStr)
+                || !DateTime.TryParse(timeStr, out DateTime collectedTime))
+            {
+                vocabulary.NewUserNoteTimes[puzzle] = now;
+                continue;
+            }
+            if (DateTime.Now - collectedTime >= TimeSpan.FromHours(NewNoteBookExpireHours))
+            {
+                vocabulary.NewUserNotes.RemoveAt(i);
+                vocabulary.NewUserNoteTimes.Remove(puzzle);
+            }
         }
     }
 

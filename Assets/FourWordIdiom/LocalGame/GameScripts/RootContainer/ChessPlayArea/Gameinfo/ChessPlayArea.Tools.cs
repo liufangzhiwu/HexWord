@@ -743,10 +743,20 @@ public partial class ChessPlayArea
     ///
     /// 说明：不管是「金币复活 / 道具复活 / 广告复活 / 免费复活」，只要复活后背包里有蝴蝶、空位够，都会飞。
     /// （复活赠送的那只本来就是在这条链路上发放的，不区分来源更不容易漏。）
+    /// 例外：叶子关不自动触发（蝴蝶撒币会与树叶叠图），复活附送的蝴蝶只送进背包、不生效。
     /// </summary>
     /// <param name="grantedThisRevive">本次复活是否刚赠送了蝴蝶（只用于日志）</param>
     public void TryAutoUseButterflyAfterRevive(bool grantedThisRevive = false)
     {
+        // ★ 叶子关：复活附送的蝴蝶「只送不生效」—— 赠送已在 FailGameScreen.GrantFreeButterToolIfNeeded
+        //   完成（道具进背包），这里不再自动飞出/消耗，避免蝴蝶撒币与树叶叠图；蝴蝶留待非叶子关使用。
+        bool isLeafLevel = ChessStageController.Instance.CheckLeafMechanic(ChessStageController.Instance.CurrentStage, out _);
+        if (isLeafLevel)
+        {
+            LogButterfly($"复活自动使用跳过：当前为叶子关，赠送的蝴蝶只送不生效（本次赠送={grantedThisRevive}）");
+            return;
+        }
+
         if (chessboardGrid == null || butterflyObj == null || butterflyPrefab == null)
         {
             Debug.LogWarning("[蝴蝶] 复活自动使用跳过：棋盘/蝴蝶节点/特效预制体未就绪 " +

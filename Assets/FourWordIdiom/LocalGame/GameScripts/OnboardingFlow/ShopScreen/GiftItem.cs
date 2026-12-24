@@ -318,8 +318,11 @@ public class GiftItem : MonoBehaviour
     /// true（默认）：按道具类型覆盖图标 / 数量的尺寸、位置、字号与描边色；
     /// false：只填图标 sprite 与数量文字，其它表现全部交给 Prefab（AdsDiscountScreen 用）。
     /// </param>
+    /// <param name="coinCountWithMultiplier">金币数量是否带「×」前缀（如 ×300）；默认 false 保持其它礼包原有纯数字口径。</param>
+    /// <param name="removeDayAdsIconName">限时去广告（RemoveDayAds）奖励项图标覆盖名；默认 null 用 shopads，去广告一天礼包传 shopadsday。</param>
     public void SetShopData(List<string> data, int itemid, Color color, string des = "", string pointdes = "",
-        bool applyStyle = true, string coinIconName = null)
+        bool applyStyle = true, string coinIconName = null, bool coinCountWithMultiplier = false,
+        string removeDayAdsIconName = null)
     {
         string spritename = "";
         shopid = itemid;
@@ -358,7 +361,7 @@ public class GiftItem : MonoBehaviour
             case (int)LimitRewordType.Coins:
                 // 金币图默认 gold2；复购礼包的大额金币（≥5000）由调用方传 gold4
                 spritename = string.IsNullOrEmpty(coinIconName) ? "gold2" : coinIconName;
-                countText.text = data[1];
+                countText.text = coinCountWithMultiplier ? "\u00d7" + data[1] : data[1];
                 SetIconSize(new Vector2(280f, 350f));
                 SetIconAnchoredPosition(new Vector2(0f, -10f));
                 break;
@@ -393,7 +396,7 @@ public class GiftItem : MonoBehaviour
                 CreateTipsBtn(pointdes);
                 break;
             case (int)LimitRewordType.RemoveDayAds:
-                spritename = "shopads";
+                spritename = string.IsNullOrEmpty(removeDayAdsIconName) ? "shopads" : removeDayAdsIconName;
                 countText.text = data[1]+"天";
                 hengIconSize = new Vector2(107f, 100f);
                 SetIconSize(new Vector2(230f, 350f));

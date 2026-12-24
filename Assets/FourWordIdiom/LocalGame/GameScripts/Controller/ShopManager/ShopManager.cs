@@ -455,6 +455,22 @@ public partial class ShopManager : MonoBehaviour
         _removeAdsDayPopupCommitPending = false; // 不弹窗 → 去广告一天礼包不记账
         _repurchasePopupCommitPending = false; // 不弹窗 → 复购的活动期展示记录也不记账
 
+        // ★ 去广告一天（RemoveAdsDay）常驻入口例外：本轮已弹过、48 小时内且未成交 →
+        //   即使本次结算被更优先弹窗占位（含复活后下一次结算），也只抑制主动弹窗，
+        //   不撤销常驻入口，保证「未成交且 48h 内一直显示 day 入口」。
+        DateTime removeAdsDayOfferEnd = GetRemoveAdsDayOfferEndTime();
+        bool keepRemoveAdsDayEntry = IsRemoveAdsDayGiftCurrent
+                                     && !IsRemoveAdsDayPurchasedInCurrentOffer
+                                     && HasRemoveAdsDayPopupShown
+                                     && removeAdsDayOfferEnd != DateTime.MinValue
+                                     && DateTime.Now < removeAdsDayOfferEnd;
+        if (keepRemoveAdsDayEntry)
+        {
+             Debug.Log($"[Shop][结算礼包] 本次结算不主动弹窗原因：{reason}；" +
+                       "但去广告一天入口本轮未成交且 48 小时内 → 保留常驻入口");
+            return;
+        }
+
         // 已经登记过（策略先登记、后判定被占位）→ 把入口和数据一起撤掉
         if (SettlementGiftEntryVisible || CurrentSettlementGift != SettlementGiftKind.None)
             ClearSettlementGift($"本次结算不弹窗，撤销入口 原因：（{reason}）");
@@ -1919,6 +1935,20 @@ public partial class ShopManager : MonoBehaviour
     private bool IsRemoveAdsDayGiftCurrent =>
         _settlementGiftItem != null
         && _settlementGiftItem.produceNameId == ProductRemoveAdsDaily;
+
+    /// <summary>
+    /// 当前「去广告礼包」入口（结算页与主页共用 RemoveAdsGiftBtn）对应的是「去广告一天」还是「去广告一周」。
+    /// true = 去广告一天（RemoveAdsDay）→ 按钮下显示 day、隐藏 week；
+    /// false = 去广告一周（RemoveAdsWeek2 / RemoveAdsWeek）→ 显示 week、隐藏 day。
+    /// homeEntry=true 取审核态主页专属礼包（_auditHomeBreakIcePack），否则取结算登记礼包（_settlementGiftItem）。
+    /// </summary>
+    public bool IsRemoveAdsDayGift(bool homeEntry = false)
+    {
+        string packId = homeEntry
+            ? (_auditHomeBreakIcePack != null ? _auditHomeBreakIcePack.produceNameId : string.Empty)
+            : GetSettlementGiftPackId();
+        return packId == ProductRemoveAdsDaily;
+    }
 
     /// <summary>
     /// 「去广告一天」推送礼包弹窗此刻是否真的在屏上展示（供破冰礼包出现条件互斥使用）。
@@ -4673,8 +4703,18 @@ public partial class ShopManager : MonoBehaviour
             // ★ 共用破冰登记槽位：登记的是去广告一天礼包（RemoveAdsDay）时走它自己的成交状态
             if (IsRemoveAdsDayGiftCurrent)
             {
-                MarkRemoveAdsDayPurchased(GetSettlementGiftEndTime());
-                ClearSettlementGift("去广告一天礼包已购买，入口立即收起");
+                // IsBreakIcePackPurchase 对任意去广告商品（永久/周/一天）都返回 true，
+                // 这里必须再核对「买的是不是去广告一天本身」：
+                // 购买其它商品（含其它去广告商品、普通礼包）不隐藏去广告一天的结算页入口。
+                if (shopDataItem.produceNameId == ProductRemoveAdsDaily)
+                {
+                    MarkRemoveAdsDayPurchased(GetSettlementGiftEndTime());
+                    ClearSettlementGift("去广告一天礼包已购买，入口立即收起");
+                }
+                else
+                {
+                     Debug.Log($"[Shop]OnPackPurchased: 结算页登记去广告一天入口，但本次购买其它商品({shopDataItem.produceNameId}) → 保留入口");
+                }
             }
             else
             {

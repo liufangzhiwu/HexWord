@@ -398,6 +398,10 @@ public class ChessFinishView : UIWindow
         SetSettlementGiftButtonVisible(removeAdsGiftBtn, showBreakIce);
         SetSettlementGiftButtonVisible(giftButton, showRepurchase);
 
+        // RemoveAdsGiftBtn 下的 day / week 图按当前入口商品切换（去广告一天 → day，去广告一周 → week）
+        RefreshRemoveAdsGiftDayWeek(removeAdsGiftBtn,
+            ShopManager.shopManager != null && ShopManager.shopManager.IsRemoveAdsDayGift(false));
+
         // 按钮上的限时倒计时（TimeObj/TimeText）跟着礼包的结束时间走
         RefreshSettlementGiftCountdown();
 
@@ -408,6 +412,19 @@ public class ChessFinishView : UIWindow
 
         Debug.Log($"[ChessFinishView] 结算礼包按钮刷新: kind={kind}, 破冰按钮={showBreakIce}, 限时折扣按钮={showRepurchase}, " +
                   $"礼包={packId}, 截止时间={giftEndTime:yyyy-MM-dd HH:mm:ss}");
+    }
+
+    /// <summary>
+    /// RemoveAdsGiftBtn 按钮下的 day / week 子对象按当前入口商品切换显隐：
+    /// 去广告一天（RemoveAdsDay）→ 显示 day、隐藏 week；去广告一周（RemoveAdsWeek2 等）→ 显示 week、隐藏 day。
+    /// </summary>
+    private static void RefreshRemoveAdsGiftDayWeek(Button btn, bool isDayGift)
+    {
+        if (btn == null) return;
+        Transform day = btn.transform.Find("day");
+        Transform week = btn.transform.Find("week");
+        if (day != null) day.gameObject.SetActive(isDayGift);
+        if (week != null) week.gameObject.SetActive(!isDayGift);
     }
 
     /// <summary>
@@ -1494,6 +1511,11 @@ public class ChessFinishView : UIWindow
             StartCoroutine(UpdateFishRankUI());
             //yield return new WaitForSeconds(1.2f);
         }
+        else
+        {
+            // 本局不播飞入竞速动效 → 立即解冻，避免入口进度一直停在更新前的旧值
+            _matchFishtable.ReleaseHeldEntryText();
+        }
 
         AnalyticMgr.UserPropertie();
         
@@ -1547,6 +1569,9 @@ public class ChessFinishView : UIWindow
             ? _limitBtnTable.GetDelayToProgressShow()
             : -1f;
 
+        // 先钉住「本局更新前」的每日任务按钮状态（红点 / 完成态），
+        // 等叶子飞入动效播完后再刷成现在的状态；必须在 CheckTasksScreen → UpdateTaskProgress 之前抓取
+        _tasktable.CapturePreviousTaskState();
         _tasktable.CheckTasksScreen(alignDelay);
         yield return new WaitForSeconds(FinishFlowTiming.TaskPanelGap);
     }
@@ -1646,6 +1671,8 @@ public class ChessFinishView : UIWindow
         // 通关第 38 关后解锁；未解锁态不受竞速周时间窗影响。三态逻辑统一收在 MatchFishTable.RefreshEntryState。
         if (_matchFishtable != null && _matchFishtable.FishBtn != null)
         {
+            // 先钉住「上一次更新前」的竞速进度，等飞入竞速动效落点后再刷成现在进度
+            _matchFishtable.CapturePreviousEntryText();
             _matchFishtable.RefreshEntryState();
             if (_matchFishtable.FishBtn.interactable &&
                 _matchFishtable.FishBtn.transform.parent.gameObject.activeSelf)

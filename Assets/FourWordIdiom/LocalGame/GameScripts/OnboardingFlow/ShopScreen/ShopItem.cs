@@ -276,12 +276,16 @@ public class ShopItem : ShopItemBase
     {
         int reward = ShopManager.ShopGoldFreeReward;
 
+        // ★ 当日免费金币已领 → 商店入口红点熄灭。
+        //   必须在 UpdateGold 之前写：UpdateGold 内部会 CommitGameData，
+        //   放后面会导致落盘的是旧标记（杀进程重进红点又亮）。
+        GameDataManager.Instance.UserData.isDayFreeGet = true;
+        GameDataManager.Instance.UserData.isHideShopRedPoint = true;
+
         // ★ 同上：先到账（不刷 UI），等金币飞入粒子播完再由回调刷新数字
         //   末参 0.5f = 飞入金币的落点缩放（起飞 0.85 → 落下 0.5，原来固定收缩到 0.78，比资源栏金币图标大不少）
         CustomFlyInManager.Instance.FlyInGold(shopIcon.transform, () => RefreshGoldUIAfterFlyIn(reward), 5, 0.5f);
         GameDataManager.Instance.UserData.UpdateGold(reward, true, false, "商店免费金币","商店免费金币");
-
-        GameDataManager.Instance.UserData.isDayFreeGet = true;
 
         if (ShopManager.shopManager != null)
             ShopManager.shopManager.OnShopGoldFreeClaimed();
@@ -419,6 +423,11 @@ public class ShopItem : ShopItemBase
             //   顶部/商店的金币数量一直停在旧值。
             CustomFlyInManager.Instance.FlyInGold(shopIcon.transform, () => RefreshGoldUIAfterFlyIn(reward), 5, 0.5f);
 
+            // ★ 当日免费金币已领 → 商店入口红点熄灭。
+            //   必须在 OnShopGoldClaimed / UpdateGold 之前写：它们内部会 CommitGameData。
+            GameDataManager.Instance.UserData.isDayFreeGet = true;
+            GameDataManager.Instance.UserData.isHideShopRedPoint = true;
+
             // ★ 商店金币视频发放统一走 OnShopGoldClaimed（单次 100 金币 + 当日次数累计 + C 阈值兜底，C-STRAT-03）。
             //   注意：这里不能再自己 UpdateGold 一次——原来两处都发，看一次视频实际到手 200。
             if (ShopManager.shopManager != null)
@@ -426,7 +435,6 @@ public class ShopItem : ShopItemBase
             else
                 GameDataManager.Instance.UserData.UpdateGold(reward, true, false, "看广告领取商店金币");
 
-            GameDataManager.Instance.UserData.isDayFreeGet = true;
             if (btnTagicon != null) btnTagicon.gameObject.SetActive(true);
 
             RefreshFreeGoodsUI();

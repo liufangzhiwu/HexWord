@@ -163,6 +163,12 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
 
         GetAwardValue();
 
+        // ★ 所有奖励项发放完后立即落盘（含云端推送）：MatchConfig 里莲花分（12;数量）通常排在表的最后，
+        //   而 UpdateGold 内部的 CommitGameData 发生在它之前 —— 不在这里补一次提交，
+        //   只发到一半就被杀进程/退出时，排在金币之后的莲花分（以及今后任何排在后面的道具）会丢失。
+        //   第 3/4 轮第 3 名奖励（15;X#0;Y#12;Z）莲花分最多，最容易表现为「对应奖励没领到」。
+        GameDataManager.Instance.CommitGameData();
+
         StartCoroutine(PlayAwardAnim());
     }
 
@@ -325,8 +331,13 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
         AnalyticMgr.ActivityComplete("竞速活动",(int)ts.TotalSeconds);
         
         var save = GameDataManager.Instance.FishUserSave;
+        int roundBefore = save.curround;
         bool qualified = FishInfoController.Instance.IsQualified(save.rank);
         bool hasNextRound = qualified && FishInfoController.Instance.HasNextRound();
+        // ★ 第 1~3 阶段获胜（前 3 名拿到名次奖励）：领奖关闭后立刻推送竞速开始界面（下一阶段 / 停留本轮的重新参与）。
+        //   涵盖晋级者与「不晋级但保留本轮」的第 2 轮起第 3 名、第 3 轮第 2/3 名；第 4 轮是最终轮，不推送。
+        bool topThreeRewardPop = roundBefore >= 1 && roundBefore < FishInfoController.RoundCount
+                                 && save.rank >= 1 && save.rank <= 3;
 
         if (qualified)
         {
@@ -344,13 +355,19 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
         else
         {
             // ★ 需求6：挑战失败（未晋级）→ 回到阶段1，玩家在活动周期内可从第一阶段重新参与
-            //   ★ 例外：第 2 轮起第 3 名「不升不降」→ 保留当前轮次（curround 不变）
+            //   ★ 例外：第 2 轮起第 3 名「不升不降」、第 3/4 轮第 2 名「只领奖不晋级」→ 保留当前轮次（curround 不变）
             if (!FishInfoController.Instance.ShouldKeepRound(save.curround, save.rank))
                 save.curround = 1;
         }
 
         save.ResetFishData();
         FishInfoController.Instance.FishMatchOver();
+
+        // ★ 与 CompetitionFail.OnCloseBtn 对齐：显式落盘（含云端推送），确保
+        //   curround 保留/重置结果与 ResetFishData 后的竞速状态写进存档。
+        //   否则 UpdateGold 在开面板时提交的是「结算前」的旧状态，玩家领完直接杀进程，
+        //   下次启动会重新读到 iscliam=false/isRoundOver=true 的旧轮次状态。
+        GameDataManager.Instance.CommitGameData();
         
         // 宝箱 Spine 由 PlayBoxSpineAnim 异步创建，极端情况下（界面刚打开就被关）可能还没生成
         if (_boxSpine != null)
@@ -369,18 +386,23 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
       
         base.Close(); // 隐藏面板
 
-        // ★ 一~三阶段晋级：领奖关闭后立刻推送「下一阶段活动开始」弹窗（CompetitionStart）。
+        // ★ 第 1~3 阶段前 3 名（晋级下一阶段，或停留本轮重新参与）：领奖关闭后立刻推送 CompetitionStart。
         //   点「加入」→ 走假匹配页（ZenRankStartScreen）→ 匹配完成进入并刷新活动页（DashCompetition）；
         //   点关闭 → 正常关闭弹窗。这条链路在 CompetitionStart 内已实现。
-        if (hasNextRound)
+        if (hasNextRound || topThreeRewardPop)
         {
             SystemManager.Instance.ShowPanel(PanelType.CompetitionStart);
         }
         else
         {
-            // 第四阶段全部完成（成功晋级）或未晋级：本次活动已结束 → 主动退回主页。
-            // 玩家需主动点入口再次参与（此时 curround=1、roundstarttime 已清空，会重新走匹配）。
-            SystemManager.Instance.ShowPanel(PanelType.PrimaryInterface);
+            // 只有「从主页进入竞速」时才需要把主页重新拉到前面（口径同 CompetitionFail /
+            // DashCompetition.OnClosePanel）。
+            // ★ 从拼字 / 六边形结算页进入竞速时，底层仍是结算页（PanelState = FinishPingPanel /
+            //   FinishHexPanel）。原来这里无条件 ShowPanel(PrimaryInterface)，会把主页盖到
+            //   仍处于打开状态的结算页上，表现为「结算界面与主页界面重叠」。
+            //   此时不打开主页，MatchSuccess 与 DashCompetition 关闭后自然回到下面的结算页。
+            if (GameCoreManager.Instance.PanelState == PanelState.MainMenuPanel)
+                SystemManager.Instance.ShowPanel(PanelType.PrimaryInterface);
         }
     }
 

@@ -1525,7 +1525,7 @@ public partial class ShopManager : MonoBehaviour
     /// <summary>
     /// 「去广告一天」推送礼包策略（RemoveAdsDay，0.9 元，配置限时 48 小时）。
     ///
-    /// 出现条件（策划）：
+    /// 出现条件（策划，不限用户分层）：
     ///   1. 弹出过第一个插屏（累计插屏次数 >= 1）之后的下一次关卡通关后弹出；
     ///   2. 弹窗层级 / 顺序与「周去广告（破冰礼包）」相同（共用 GiftPopupMode.BreakIce 弹窗样式），
     ///      结算页与主页的礼包入口也与周去广告共用同一个按钮；
@@ -1537,20 +1537,6 @@ public partial class ShopManager : MonoBehaviour
     /// </summary>
     public bool TryShowRemoveAdsDayPopup(int interAdsCount, bool entryOnly = false)
     {
-        if (!IsIaaLayer())
-        {
-            LogShop("TryShowRemoveAdsDayPopup 跳过: 非 IAA 层");
-            return false;
-        }
-
-        // 条件 1：必须已经弹出过第一个插屏（插屏累计次数 >= 1；从 0 变 1 的那次结算之后的下一次通关生效，
-        // 拼字结算的 PrepareSettlementGift 发生在本次插屏之前，天然满足「下一次通关」）
-        if (interAdsCount <= 0)
-        {
-            LogShop("TryShowRemoveAdsDayPopup 跳过: 尚未弹出过第一个插屏");
-            return false;
-        }
-
         // 本轮限时内已成交 → 入口收起，本活动期不再展示
         if (IsRemoveAdsDayPurchasedInCurrentOffer)
         {
@@ -1597,6 +1583,17 @@ public partial class ShopManager : MonoBehaviour
         if (entryOnly)
         {
             LogShop("TryShowRemoveAdsDayPopup: 主页补登记未命中（去广告一天礼包尚未弹过）");
+            return false;
+        }
+
+        // 条件 1：首次主动推送必须已经弹出过第一个插屏（插屏累计次数 >= 1；
+        // 从 0 变 1 的那次结算之后的下一次通关生效，拼字结算的 PrepareSettlementGift
+        // 发生在本次插屏之前，天然满足「下一次通关」）。
+        // ★ 放在「已弹过 + 48h 内未成交」常驻入口分支之后：常驻入口只需要本轮未成交且限时未过，
+        //   不依赖当前插屏计数，避免复活后下一次结算因计数变化丢失 day 入口。
+        if (interAdsCount <= 0)
+        {
+            LogShop("TryShowRemoveAdsDayPopup 跳过: 尚未弹出过第一个插屏");
             return false;
         }
 

@@ -52,6 +52,9 @@ public class DashCompetition : UIWindow
     protected override void OnEnable()
     {
         base.OnEnable();
+        // ★ 结算页的成就横幅是独立 Canvas（overrideSorting，order 100），会盖在竞速界面上。
+        //   进入竞速界面时统一收起，避免结束页弹过的横幅残留在竞速界面上。
+        AchievementManager.Instance.DisableFinishAchieveTable();
         FishInfoController.Instance.dashparent = this;
         InitUI();
         Game.self?.Ads?.HideBanner();
@@ -349,7 +352,8 @@ public class DashCompetition : UIWindow
                 // ★ 结算页分流按「是否晋级」，不再按「有没有名次」：
                 //   晋级（名次 ≤ KoiTurn.UpNumber）→ MatchSuccess 领奖；
                 //   第 2 轮起第 3 名（不升不降）→ 同样走 MatchSuccess 按第 3 名发奖（IsRoundSuccess 已含）；
-                //   其余未晋级（第 1 轮 4/5 名、第 2/3 轮 4/5 名、第 3/4 轮第 2 名等）→ CompetitionFail（发安慰莲花分）。
+                //   第 3/4 轮第 2 名（只领奖不晋级）→ 同样走 MatchSuccess 按第 2 名发奖（IsRoundSuccess 已含）；
+                //   其余未晋级（第 1 轮 4/5 名、第 2~4 轮 4/5 名、第 4 轮 3~5 名等）→ CompetitionFail（发安慰莲花分）。
                 //   原来写的是 rank > 0 就进 MatchSuccess（旧口径「所有名次都有奖励」），
                 //   于是第 5 名也会弹出结算领奖页，而不是挑战失败页。
                 if (!showSuccessEarly)

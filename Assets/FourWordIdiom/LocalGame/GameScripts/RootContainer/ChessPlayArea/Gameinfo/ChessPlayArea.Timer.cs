@@ -98,6 +98,12 @@ public partial class ChessPlayArea
     private const float ReviveDissolveParticleEdgeJitter = 0.035f;
     /// <summary>溶解消散：粒子自然消散后再销毁实例的延迟（秒，取最长寿命 + 余量）</summary>
     private const float ReviveDissolveParticleDestroyDelay = 1.8f;
+    /// <summary>
+    /// 复活转场粒子（ShadowMissile / 溶解光点）的排序基准 order。
+    /// ★ 必须用有效 SortingLayer（TipsPanel）+ 足够大的 order：这两个粒子不在 Canvas 下渲染，
+    ///   只靠 sortingLayer/order 决定与 UI 的绘制先后，否则会被同屏其它 Canvas 盖住。
+    /// </summary>
+    private const int ReviveParticleSortingOrder = 20;
     /// <summary>timerBg 上的 UIDissolve（底板溶解）</summary>
     private UIDissolve _timerBgDissolve;
     /// <summary>gameTimeText 上的 UIDissolve（倒计时文字溶解）</summary>
@@ -1257,11 +1263,14 @@ public partial class ChessPlayArea
         float worldH = timerRt.TransformVector(0f, Mathf.Max(timerRt.rect.height, 1f), 0f).magnitude;
         if (worldH <= 0.0001f) worldH = 1f;
 
+        // ★ 不挂到 Canvas 层级下：ChessPlayArea 是 ScreenSpaceCamera 根 Canvas 下的嵌套 Canvas，
+        //   CanvasScaler 把世界缩放压到约 0.008（22 世界单位 / 2688 参考像素），
+        //   挂进去后粒子世界尺寸会被缩到亚像素级（0.85 → 0.007 单位，屏幕上不到 1px）直接看不见。
+        //   这里放场景根节点、保持世界缩放 1（World 模拟空间 + 世界坐标 Emit），尺寸就是世界单位。
         GameObject go = new GameObject("ReviveDissolveParticles");
         go.layer = gameObject.layer;
-        go.transform.SetParent(transform, false);
-        go.transform.localPosition = Vector3.zero;
-        go.transform.localRotation = Quaternion.identity;
+        go.transform.position = Vector3.zero;
+        go.transform.rotation = Quaternion.identity;
         go.transform.localScale = Vector3.one;
 
         ParticleSystem ps = go.AddComponent<ParticleSystem>();
@@ -1309,20 +1318,10 @@ public partial class ChessPlayArea
         renderer.renderMode = ParticleSystemRenderMode.Billboard;
         renderer.sharedMaterial = _reviveDissolveParticleMaterial;
 
-        // 与 ShadowMissile 粒子同一排序层（盖在倒计时 UI 之上）
-        int sortingLayerId = SortingLayer.NameToID("UpPopPanel");
-        int sortingOrder = 2;
-        if (_reviveMissileInstance != null)
-        {
-            ParticleSystemRenderer missileRenderer = _reviveMissileInstance.GetComponentInChildren<ParticleSystemRenderer>(true);
-            if (missileRenderer != null)
-            {
-                sortingLayerId = missileRenderer.sortingLayerID;
-                sortingOrder = missileRenderer.sortingOrder + 1;
-            }
-        }
-        renderer.sortingLayerID = sortingLayerId;
-        renderer.sortingOrder = sortingOrder;
+        // 显式指定有效排序层：原预制体/复制的 sortingLayerID(-1698276591) 不在 TagManager 里，
+        // 会被当成 Default 层，与玩法/倒计时 Canvas 同层同序，容易被盖住。
+        renderer.sortingLayerName = UIPanelLayer.TipsPanel;
+        renderer.sortingOrder = ReviveParticleSortingOrder + 2;
 
         ps.Play(true);
         _reviveDissolveParticleObject = go;
@@ -1414,6 +1413,24 @@ public partial class ChessPlayArea
     }
 
     /// <summary>
+    /// 给复活转场粒子（必须在 Canvas 层级之外，世界缩放 1）统一设置有效排序层与 order。
+    /// 保留预制体内部原有的相对 order（根 1 / 子 0），叠加到 baseOrder 上；修复原 -1698276591 悬空层 ID。
+    /// </summary>
+    private static void ApplyReviveParticleSorting(GameObject root, int baseOrder)
+    {
+        if (root == null) return;
+        ParticleSystemRenderer[] renderers = root.GetComponentsInChildren<ParticleSystemRenderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            ParticleSystemRenderer psr = renderers[i];
+            if (psr == null) continue;
+            int relativeOrder = Mathf.Max(0, psr.sortingOrder);
+            psr.sortingLayerName = UIPanelLayer.TipsPanel;
+            psr.sortingOrder = baseOrder + relativeOrder;
+        }
+    }
+
+    /// <summary>
     /// 实例化 ShadowMissile 粒子并沿直线飞入 timerBg 位置；
     /// 抵达后粒子保持激活并继续原位播放，由 CoReviveTimerTransition 控停 0.5s 后销毁。
     /// 预制体优先用 ChessPlayArea 上绑定的引用，未绑定时回退从 useritems 包加载。
@@ -1429,11 +1446,16 @@ public partial class ChessPlayArea
             yield break;
         }
 
-        _reviveMissileInstance = Instantiate(prefab, transform);
+        // ★ 不能 Instantiate(prefab, transform)：挂在 Canvas（世界缩放≈0.008）下会让
+        //   ShadowMissile 根与 RingTrail（Hierarchy 缩放模式）的粒子尺寸缩到亚像素级，必然看不见。
+        //   放场景根节点保持世界缩放 1、世界坐标定位，尺寸/位移才是预制体设计的真实世界单位。
+        _reviveMissileInstance = Instantiate(prefab);
         _reviveMissileInstance.name = "ReviveShadowMissile";
-        _reviveMissileInstance.transform.SetAsLastSibling();
         _reviveMissileInstance.transform.position = startWorld;
+        _reviveMissileInstance.transform.rotation = Quaternion.identity;
+        _reviveMissileInstance.transform.localScale = Vector3.one;
         _reviveMissileInstance.SetActive(true);
+        ApplyReviveParticleSorting(_reviveMissileInstance, ReviveParticleSortingOrder);
         // 在正确位置清掉预热粒子后从头播放
         RestartParticles(_reviveMissileInstance);
 

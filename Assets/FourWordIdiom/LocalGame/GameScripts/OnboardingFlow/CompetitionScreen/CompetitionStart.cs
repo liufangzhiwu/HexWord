@@ -36,6 +36,8 @@ public class CompetitionStart : UIWindow
         // 状态机置 Opening + 播放入场动画（Animator 默认 state = AdsShow）
         base.OnEnable();
 
+        // 注意：加入/匹配弹窗阶段不关闭结算页成就横幅，统一在进入竞速活动界面（DashCompetition.OnEnable）时收起
+
         // 每次打开复位：上次可能被「加入 / 关闭」置过标记，按钮也可能停在被按下的 0.9 缩放上
         _closing = false;
         _joinRequested = false;
@@ -111,17 +113,19 @@ public class CompetitionStart : UIWindow
             FishInfoController.FormatStartMatchNumber(upNumber));
         SplitStartDescription(full, out string wordLine, out string upLine);
 
-        // ★ 当 KoiTurn.UpNumber = 1 时，下方红字（nexttips）改读 CarpMatchStartDes1（不再显示拆出的晋级行）。
-        //   与 CarpMatchStartDes 同样支持 {0}/{1} 占位（依次填目标词量、晋级人数）；表里缺该 key 时回落原晋级行。
+        // ★ 当 KoiTurn.UpNumber = 1 时，改读 CarpMatchStartDes1（文案同样是「率先答对{0}个词赢得惊喜奖励!第{1}名晋级下一轮!」整句）。
+        //   与 CarpMatchStartDes 一样支持 {0}/{1} 占位（依次填目标词量、晋级人数），且同样拆成
+        //   targettips（词量行）+ nexttips（晋级行）两段；表里缺该 key 时回落原拆解结果。
         if (upNumber == 1)
         {
             string des1Template = fish.GetMatchText("CarpMatchStartDes1");
             if (!string.IsNullOrEmpty(des1Template) && des1Template != "CarpMatchStartDes1")
             {
-                upLine = FishInfoController.FormatMatchText(
+                string des1Full = FishInfoController.FormatMatchText(
                     des1Template,
                     FishInfoController.FormatStartMatchNumber(targetWordCount),
                     FishInfoController.FormatStartMatchNumber(upNumber));
+                SplitStartDescription(des1Full, out wordLine, out upLine);
             }
         }
 

@@ -30,8 +30,9 @@ public class WordVocabularyScreen : UIWindow
     {
         base.OnEnable();
         EventDispatcher.instance.OnRemoveNotePuzzle += RemoveBookWord;
-        // 进入生词本界面即视为已查看，清掉新收藏角标
-        GameDataManager.Instance.UserData.ClearNewNoteBooks();
+        // 仅清理收藏满 48 小时的新词角标；进入/退出生词本不再清除角标，
+        // 角标只在「点击该成语」或「收藏满 48 小时」时消失
+        GameDataManager.Instance.UserData.PurgeExpiredNewNoteBooks();
         ShowNoteBook();
         headTitle.text = MultilingualManager.Instance.GetString("WordNewIdioms");
         AudioManager.Instance.PlaySoundEffect("ShowUI");
@@ -71,9 +72,11 @@ public class WordVocabularyScreen : UIWindow
                 wordButtonInstance.transform.SetSiblingIndex(siblingIndex++);
                 NoteBooks.Add(word,wordButtonInstance);
                 i++;
-            }else
+            }
+            else
             {
                 NoteBooks[word].gameObject.SetActive(true);
+                NoteBooks[word].SetText(word, i, false); // 复用词条时同步刷新 newtag 角标等显示状态
                 NoteBooks[word].wordData.PageIndex= i;
                 NoteBooks[word].transform.SetSiblingIndex(siblingIndex++);
                 i++;

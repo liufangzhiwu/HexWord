@@ -20,7 +20,7 @@ namespace Middleware
         {
             BuildAndroid(new BuildParam()
             {
-                BuildVersion = "1.0.0",
+                BuildVersion = "1.3.8",
                 IsBuildRelease = false,
                 IsBuildShowLog = true,
                 Channel = Channel.HuaweiAndroid
@@ -73,7 +73,7 @@ namespace Middleware
             
             BuildParam vBuildParam = new BuildParam()
             {
-                BuildVersion = "1.0.0",
+                BuildVersion = "1.3.8",
                 IsBuildRelease = false,
                 IsBuildShowLog = true,
                 Channel = Channel.HuaweiAndroid
@@ -119,7 +119,7 @@ namespace Middleware
             if (channel != Channel.HuaweiAndroid) return;
             
             // 华为渠道特有设置
-            PlayerSettings.applicationIdentifier = "chengyu.idiom.hexa.zen.huawei";
+            PlayerSettings.applicationIdentifier = "chengyu.idiom.hexa.zen.andriod.huawei";
             PlayerSettings.productName = "成语消：禅意之境";
             // 签名
             PlayerSettings.Android.useCustomKeystore = true;

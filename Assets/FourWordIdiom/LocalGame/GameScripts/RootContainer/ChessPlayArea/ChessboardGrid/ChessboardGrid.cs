@@ -1812,9 +1812,11 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
         // 1. 安全前置清理
         foreach (var cell in GridList.Values) if (cell.chesspiece.hasLeaf) cell.ShowLeaf(false);
 
-        // 2. 核心判定一：开局特权
+        // 2. 核心判定一：开局特权（不能落在已有金币的格子上，避免金币与叶子叠图）
         bool isFirstLeafEntry = (ChessStageController.Instance.LeafGenCounter == 0);
-        if (isFirstLeafEntry && selecteTile != null && selecteTile.CurrState == TileState.Check || selecteTile.CurrState == TileState.None)
+        if (isFirstLeafEntry && selecteTile != null
+            && !selecteTile.chesspiece.hasGold
+            && (selecteTile.CurrState == TileState.Check || selecteTile.CurrState == TileState.None))
         {
             // ChessStageController.Instance.LeafGenCounter++;
             selecteTile.ShowLeaf(true); // 首次进入强制在初始选中的光标格子上诞生
@@ -1843,7 +1845,7 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
             bool allIce = g.chesspieces.All(p => GridList.TryGetValue((p.row, p.col), out var v) && v.chesspiece.hasIce);
             if (allIce) return false;
 
-            bool hasValidEmpty = g.chesspieces.Any(p => GridList.TryGetValue((p.row, p.col), out var v) && (v.CurrState == TileState.None || v.CurrState == TileState.Check || v.CurrState == TileState.Error));
+            bool hasValidEmpty = g.chesspieces.Any(p => GridList.TryGetValue((p.row, p.col), out var v) && !v.chesspiece.hasGold && (v.CurrState == TileState.None || v.CurrState == TileState.Check || v.CurrState == TileState.Error));
             return hasValidEmpty;
         }).ToList();
 
@@ -1851,7 +1853,7 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
         {
             // 依据你的策略对冲排序
             var sortedGroups = validGroups.Select(g => {
-                int emptyCount = g.chesspieces.Count(p => GridList.TryGetValue((p.row, p.col), out var v) && (v.CurrState == TileState.None || v.CurrState == TileState.Check || v.CurrState == TileState.Error));
+                int emptyCount = g.chesspieces.Count(p => GridList.TryGetValue((p.row, p.col), out var v) && !v.chesspiece.hasGold && (v.CurrState == TileState.None || v.CurrState == TileState.Check || v.CurrState == TileState.Error));
                 bool hasFlower = g.chesspieces.Any(p => p.hasFlower);
                 bool hasIce = g.chesspieces.Any(p => p.hasIce);
                 return new { Group = g, EmptyCount = emptyCount, HasFlower = hasFlower, HasIce = hasIce };
@@ -1864,11 +1866,11 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
             var bestGroup = sortedGroups.FirstOrDefault()?.Group;
             if (bestGroup != null)
             {
-                // 在挑选出的最优成语词组内部，收集所有 None 状态的纯空格，执行【纯随机抓取诞生】！
+                // 在挑选出的最优成语词组内部，收集所有 None 状态的纯空格（排除已有金币的格子），执行【纯随机抓取诞生】！
                 List<ChessView> availableNoneCells = new List<ChessView>();
                 foreach (var p in bestGroup.chesspieces)
                 {
-                    if (GridList.TryGetValue((p.row, p.col), out var v) && v.CurrState == TileState.None)
+                    if (GridList.TryGetValue((p.row, p.col), out var v) && v.CurrState == TileState.None && !v.chesspiece.hasGold)
                     {
                         availableNoneCells.Add(v);
                     }
@@ -1878,7 +1880,7 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
                 {
                     foreach (var p in bestGroup.chesspieces)
                     {
-                        if (GridList.TryGetValue((p.row, p.col), out var v) && (v.CurrState == TileState.Check || v.CurrState == TileState.Error))
+                        if (GridList.TryGetValue((p.row, p.col), out var v) && !v.chesspiece.hasGold && (v.CurrState == TileState.Check || v.CurrState == TileState.Error))
                             availableNoneCells.Add(v);
                     }
                 }
@@ -2870,10 +2872,11 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
 
         if (isGrandSlam)
         {
-            // 大满贯：所有空格全部放上金币
+            // 大满贯：所有空格全部放上金币（排除已有叶子/冰块的格子，避免叠图）
             foreach (var cell in GridList.Values)
             {
-                if (cell.CurrState == TileState.None || cell.CurrState == TileState.Check)
+                if ((cell.CurrState == TileState.None || cell.CurrState == TileState.Check)
+                    && !cell.chesspiece.hasLeaf && !cell.chesspiece.hasIce)
                 {
                     cell.ShowGold(true);
                 }
@@ -2883,17 +2886,22 @@ private void PreBreakFlowerLogic(List<List<ChessView>> completedGroupViews)
         {
             // 普通奖励：选取含空格最多的两个词组，每个词组随机选取1个空格
             var validGroups = GamePlayArea.CurrStageInfo.PhraseGroups.Where(g => 
-                g.chesspieces.Any(p => GridList.TryGetValue((p.row, p.col), out var v) && (v.CurrState == TileState.None || v.CurrState == TileState.Check))
+                g.chesspieces.Any(p => GridList.TryGetValue((p.row, p.col), out var v)
+                    && !v.chesspiece.hasLeaf && !v.chesspiece.hasIce
+                    && (v.CurrState == TileState.None || v.CurrState == TileState.Check))
             ).ToList();
             Debug.Log($"[金币生成排查] 找到含有空格的词组数量: {validGroups.Count}");
             var sortedGroups = validGroups.OrderByDescending(g => 
-                g.chesspieces.Count(p => GridList.TryGetValue((p.row, p.col), out var v) && (v.CurrState == TileState.None || v.CurrState == TileState.Check))
+                g.chesspieces.Count(p => GridList.TryGetValue((p.row, p.col), out var v)
+                    && !v.chesspiece.hasLeaf && !v.chesspiece.hasIce
+                    && (v.CurrState == TileState.None || v.CurrState == TileState.Check))
             ).Take(2).ToList();
 
             foreach (var group in sortedGroups)
             {
                 var emptyCells = group.chesspieces.Select(p => GridList.GetValueOrDefault((p.row, p.col)))
-                    .Where(v => v != null && (v.CurrState == TileState.None || v.CurrState == TileState.Check)).ToList();
+                    .Where(v => v != null && !v.chesspiece.hasLeaf && !v.chesspiece.hasIce
+                        && (v.CurrState == TileState.None || v.CurrState == TileState.Check)).ToList();
                 Debug.Log($"[金币生成排查] 选中词组 {group.id}，该组内可用的空格数量: {emptyCells.Count}");
                 foreach (var cell in emptyCells)
                 {

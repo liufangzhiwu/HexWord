@@ -1492,9 +1492,26 @@ public class PrimaryInterface : UIWindow
         SetGiftEntryVisible(breakIceGiftBtn, showBreakIce);
         SetGiftEntryVisible(discountGiftBtn, showDiscount);
 
+        // RemoveAdsGiftBtn 下的 day / week 子对象按当前入口商品切换（去广告一天 → day，去广告一周 → week）
+        RefreshRemoveAdsGiftDayWeek(breakIceGiftBtn,
+            ShopManager.shopManager != null && ShopManager.shopManager.IsRemoveAdsDayGift(true));
+
         RefreshGiftEntryCountdown();
 
         _refreshingGiftEntry = false;
+    }
+
+    /// <summary>
+    /// RemoveAdsGiftBtn 按钮下的 day / week 子对象按当前入口商品切换显隐：
+    /// 去广告一天（RemoveAdsDay）→ 显示 day、隐藏 week；去广告一周（RemoveAdsWeek2 等）→ 显示 week、隐藏 day。
+    /// </summary>
+    private static void RefreshRemoveAdsGiftDayWeek(Button btn, bool isDayGift)
+    {
+        if (btn == null) return;
+        Transform day = btn.transform.Find("day");
+        Transform week = btn.transform.Find("week");
+        if (day != null) day.gameObject.SetActive(isDayGift);
+        if (week != null) week.gameObject.SetActive(!isDayGift);
     }
 
     /// <summary>入口按钮显隐：显示时淡入 + 轻微放大（与结算页礼包按钮一致）。</summary>

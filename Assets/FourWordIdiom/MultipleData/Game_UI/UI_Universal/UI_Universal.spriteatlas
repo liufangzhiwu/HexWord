@@ -83,6 +83,7 @@ SpriteAtlas:
     - 327aab90e8d68f14ca7bf69bfe8e38c6: 21300000
     - 5fa340a0ca35ece4cbd3a4d226c487ff: 21300000
     - b31df2a01c4cc7e4d8b13da196ef6622: 21300000
+    - 4600f9a0c5bd92d498a439d7b9999573: 21300000
     - 529177c004ceb4a43b0ce06198209ba6: 21300000
     - 20c918c0063daf2479025394c2d5a9a6: 21300000
     - c8c122d0cfb016f47a0795f4490ff39e: 21300000
@@ -528,6 +529,7 @@ SpriteAtlas:
   - {fileID: 21300000, guid: 327aab90e8d68f14ca7bf69bfe8e38c6, type: 3}
   - {fileID: 21300000, guid: 5fa340a0ca35ece4cbd3a4d226c487ff, type: 3}
   - {fileID: 21300000, guid: b31df2a01c4cc7e4d8b13da196ef6622, type: 3}
+  - {fileID: 21300000, guid: 4600f9a0c5bd92d498a439d7b9999573, type: 3}
   - {fileID: 21300000, guid: 529177c004ceb4a43b0ce06198209ba6, type: 3}
   - {fileID: 21300000, guid: 20c918c0063daf2479025394c2d5a9a6, type: 3}
   - {fileID: 21300000, guid: c8c122d0cfb016f47a0795f4490ff39e, type: 3}
@@ -972,6 +974,7 @@ SpriteAtlas:
   - "\u624B"
   - ads
   - leaf_skin_01a
+  - shopadsday
   - "\u96E8"
   - "\u94A9"
   - "\u6865"

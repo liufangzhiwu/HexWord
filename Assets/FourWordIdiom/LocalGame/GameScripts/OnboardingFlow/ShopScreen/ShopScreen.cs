@@ -182,7 +182,12 @@ public class ShopScreen : UIWindow, IBackGestureClosePanel
         RegisterAwardFlyTargets();
 
         GameDataManager.Instance.UserData.CheckShopBuyData();
-        GameDataManager.Instance.UserData.isHideShopRedPoint = true;
+        // ★ 红点改为「当日免费金币领取后才灭」：
+        //   普通商店进店不再清 isHideShopRedPoint（清标记挪到 ShopItem 领取免费金币时）。
+        //   审核态下 FreeGoods 位被 Gold6 付费商品替代，不存在可领的免费金币，
+        //   若不在这里清，红点会全天不灭 → 审核态沿用进店即清。
+        if (ShopManager.shopManager != null && ShopManager.shopManager.ShouldReplaceCoinVideoSlotWithGold6())
+            GameDataManager.Instance.UserData.isHideShopRedPoint = true;
         GameDataManager.Instance.UserData.isShowDiscountGift = false;
         
         EventDispatcher.instance.TriggerUpdateLayerCoin(false, true, false);

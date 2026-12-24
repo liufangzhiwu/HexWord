@@ -95,6 +95,10 @@ public class WordButton : MonoBehaviour
 
     private void ClickWord()
     {
+        // 点击词条即视为已查看：立即熄灭新收藏角标，并清掉该词的新收藏标记
+        if (newTag != null) newTag.SetActive(false);
+        GameDataManager.Instance.UserData.ClearNewNoteBook(wordData.CurPuzzle);
+
         bool isEnter = false;
       
         if (GameDataManager.Instance.UserData.levelMode is 1 or 3)

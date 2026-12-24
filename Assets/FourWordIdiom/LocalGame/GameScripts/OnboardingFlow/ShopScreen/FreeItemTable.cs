@@ -142,45 +142,43 @@ public class FreeItemTable : MonoBehaviour
     private void InitUI()
     {
         TickTime();
+        RefreshCardBadges();
+    }
 
+    /// <summary>刷新三张固定卡上的角标/高亮状态（不负责倒计时文本）。</summary>
+    private void RefreshCardBadges()
+    {
         // 审核态这一格已换成付费金币卡：不挂视频角标
         if (!_auditGold6Replace && freeitem != null && freeitem.btnTagicon != null)
             freeitem.btnTagicon.gameObject.SetActive(GameDataManager.Instance.UserData.isDayFreeGet);
 
         if (golditem != null && golditem.btnTagicon != null)
             golditem.btnTagicon.gameObject.SetActive(!GameDataManager.Instance.UserData.isDayGoldBuy);
-
-        // if (GameDataManager.Instance.UserData.isDayFreeGet)
-        // {
-        //     Sprite sprite=LoadShopIcon("freemaxitembg");
-        //
-        //     freeitem.GetComponent<Image>().sprite = sprite;
-        //     golditem.GetComponent<Image>().sprite = sprite;
-        //     toolitem.GetComponent<Image>().sprite = sprite;
-        // }
-        // else
-        // {
-        //     Sprite sprite=LoadShopIcon("freeitembg");
-        //     freeitem.GetComponent<Image>().sprite = sprite;
-        //     golditem.GetComponent<Image>().sprite = sprite;
-        //     toolitem.GetComponent<Image>().sprite = sprite;
-        // }
     }
-    
+
+    private DateTime _lastTickDate;
+
     private void TickTime()
     {
-        // 假设 logoutTime 是用户的登出时间
-        DateTime logoutTime = DateTime.Now; // 将字符串转换为 DateTime
-        DateTime midnight = logoutTime.Date.AddDays(1); // 获取当天的 00:00
+        if (GameDataManager.Instance == null || GameDataManager.Instance.UserData == null) return;
+
+        DateTime now = DateTime.Now;
+
+        // ★ 原判断 `timeRemaining.Hours == 24` 永远不成立（24h 时 Hours=0、Days=1），
+        //   纯前台跨零点不会触发每日重置。改为按自然日变化触发一次。
+        if (_lastTickDate != DateTime.MinValue && now.Date != _lastTickDate)
+        {
+            GameDataManager.Instance.UserData.CheckResetDailyTime();
+            if (isActiveAndEnabled) RefreshCardBadges();
+        }
+        _lastTickDate = now.Date;
+
+        DateTime midnight = now.Date.AddDays(1); // 获取当天的 00:00
 
         // 计算剩余时间
-        TimeSpan timeRemaining = midnight - logoutTime;
+        TimeSpan timeRemaining = midnight - now;
         if (timeRemaining.TotalMinutes > 0)
         {
-            if (timeRemaining.Hours == 24)
-            {
-                GameDataManager.Instance.UserData.CheckResetDailyTime();
-            }
             string time = UIUtilities.FormatTimeRemaining(timeRemaining);
             timetText.text = time;
         }

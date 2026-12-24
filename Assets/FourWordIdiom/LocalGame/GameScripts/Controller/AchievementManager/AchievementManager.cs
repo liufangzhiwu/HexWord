@@ -562,10 +562,16 @@ public class AchievementManager : Singleton<AchievementManager>
     
     public void DisableFinishAchieveTable()
     {
+        if (finishAchieveTables == null || finishAchieveTables.Count == 0) return;
+
         foreach (FinishAchieveTable achieveItem in finishAchieveTables)
         {
-            finishAchievePool.ReturnObjectToPool(achieveItem.GetComponent<PoolObject>());
+            if (achieveItem != null)
+                finishAchievePool.ReturnObjectToPool(achieveItem.GetComponent<PoolObject>());
         }
+        // ★ 清空登记列表：否则下次打开结算页 InitFinishAchieveTable 再追加后，这里会把历史对象重复回收；
+        //   若某个历史对象已被对象池复用成新横幅，会被误关。
+        finishAchieveTables.Clear();
     }
 
  

@@ -30,6 +30,8 @@ public class TaskTable : MonoBehaviour
         // 面板关闭 / 动效被打断时复位：避免延迟标记残留，下次打开入口红点一直被憋住不亮
         _delayClaimRedDot = false;
         _taskAnimPlaying = false;
+        // 兜底：结算页提前关闭 / 叶子动效被打断时，不能让旧状态冻结残留到下次进入
+        _holdPreviousTaskState = false;
     }
     
     private void OnTaskClick()
@@ -58,6 +60,15 @@ public class TaskTable : MonoBehaviour
     /// 动效播放期间憋住 TaskClaim，等整段动效播完再按真实状态刷新，避免「叶子还没落到入口，红点先亮」。
     /// </summary>
     private bool _delayClaimRedDot;
+
+    /// <summary>
+    /// 拼字结算页：每日任务按钮状态（可领取红点 / 全部完成）先钉在「本局更新前」的旧状态，
+    /// 等叶子飞入动效播完后再解冻、刷新为现在的状态。
+    /// 仅当结算页显式调用 <see cref="CapturePreviousTaskState"/> 时生效，其它入口不受影响。
+    /// </summary>
+    private bool _holdPreviousTaskState;
+    private bool _previousTaskClaim;
+    private bool _previousTaskAllComplete;
 
     /// <summary>叶子飞入动效是否仍在播放</summary>
     public bool IsTaskAnimPlaying
@@ -127,7 +138,7 @@ public class TaskTable : MonoBehaviour
             // 如果是被抓包的新鲜解锁玩家，只刷新UI，直接 return 绝不加分！
             if (isJustUnlocked)
             {
-                InitTaskBtnUI(); 
+                ReleaseHeldTaskState(); // 无叶子动效可播，立即解冻并刷新为现在的状态
                 return;
             }
 
@@ -155,9 +166,8 @@ public class TaskTable : MonoBehaviour
                 StartCoroutine(ShowTaskWordAnim());
             else
             {
-                // 没有叶子动效要播：直接放开红点并按真实任务状态刷新
-                _delayClaimRedDot = false;
-                InitTaskBtnUI();
+                // 没有叶子动效要播：立即解冻并刷新为现在的状态
+                ReleaseHeldTaskState();
             }
     }
     
@@ -206,9 +216,10 @@ public class TaskTable : MonoBehaviour
                     taskyezi.transform.DOScale(Vector3.one, 0.2f).OnComplete(() =>
                     {
                         _taskAnimPlaying = false;
-                        // ★ 整段叶子动效播完，才放开红点并刷新入口（红点与动效收尾同步亮起）
+                        // ★ 整段叶子动效播完 → 立即解冻并刷成现在的状态（红点与动效收尾同步亮起）
                         _delayClaimRedDot = false;
                         InitTaskBtnUI();
+                        ReleaseHeldTaskState();
                     });
                 });
             });
@@ -261,6 +272,32 @@ public class TaskTable : MonoBehaviour
             AudioManager.Instance.PlaySoundEffect("BtnUnlock");
     }
 
+    /// <summary>
+    /// 抓取「本局进度更新前」的每日任务按钮状态并冻结显示
+    /// （拼字结算页在 CheckTasksScreen → UpdateTaskProgress 之前调用）。
+    /// 冻结期间 InitTaskBtnUI 一律显示旧状态，直到 <see cref="ReleaseHeldTaskState"/>。
+    /// </summary>
+    public void CapturePreviousTaskState()
+    {
+        _holdPreviousTaskState = false;
+        if (DailyTaskManager.Instance == null || !DailyTaskManager.Instance.IsOpen())
+            return;
+
+        _previousTaskAllComplete = DailyTaskManager.Instance.IsAllComplete();
+        _previousTaskClaim = DailyTaskManager.Instance.IsClaim();
+        _holdPreviousTaskState = true;
+        InitTaskBtnUI(); // 立刻按旧状态渲染，防止后续 UpdateTaskProgress 触发的 UI 刷新抢先亮红点
+    }
+
+    /// <summary>解除旧状态冻结，并立即刷新为现在的状态</summary>
+    public void ReleaseHeldTaskState()
+    {
+        if (!_holdPreviousTaskState) return;
+        _holdPreviousTaskState = false;
+        _delayClaimRedDot = false;
+        InitTaskBtnUI();
+    }
+
     private void InitTaskBtnUI()
     {
         if (!DailyTaskManager.Instance.IsOpen())
@@ -279,10 +316,17 @@ public class TaskTable : MonoBehaviour
             return;
         }
         
-        if (!DailyTaskManager.Instance.IsAllComplete())
+        // 冻结期间钉在「本局更新前」的状态，叶子飞入动效播完后再刷成现在的状态
+        bool isAllComplete = _holdPreviousTaskState
+            ? _previousTaskAllComplete
+            : DailyTaskManager.Instance.IsAllComplete();
+        bool isClaim = _holdPreviousTaskState
+            ? _previousTaskClaim
+            : (DailyTaskManager.Instance.IsClaim() && !_delayClaimRedDot);
+
+        if (!isAllComplete)
         {
-            // ★ 叶子动效播放期间延迟亮红点：动效播完（ShowTaskWordAnim 末尾）会放开并重新刷新
-            if (!DailyTaskManager.Instance.IsClaim() || _delayClaimRedDot)
+            if (!isClaim)
             {
                 if (TaskClaim.activeSelf)
                 {

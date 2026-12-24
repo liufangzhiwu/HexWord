@@ -135,7 +135,15 @@ public class AdsAwardScreen : UIWindow, IBackGestureClosePanel
             {
                 EventDispatcher.instance.TriggerChangeGoldUI(0,true);
 
-                //SystemManager.Instance.HidePanel(PanelType.HeaderSection);
+                // ★ 拼字玩法内顶栏默认是隐藏的（进关时 HidePanel 掉了），而本界面 ApplyContent 为了
+                //   显示金币栏 / 承接金币飞入会强制 ShowPanel(HeaderSection)。关闭本界面时必须把顶栏一并
+                //   收回去，否则关卡上方会残留一条 HeaderSection（与 GetItemScreen.OnDisable 同口径）。
+                if (SystemManager.Instance != null
+                    && SystemManager.Instance.PanelIsShowing(PanelType.ChessPlayArea)
+                    && SystemManager.Instance.PanelIsShowing(PanelType.HeaderSection))
+                {
+                    SystemManager.Instance.HidePanel(PanelType.HeaderSection);
+                }
             });
         }
 

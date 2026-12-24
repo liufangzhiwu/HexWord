@@ -44,14 +44,11 @@ namespace Middleware
         /// 横幅广告位：AGP 后台申请的鸿蒙正式横幅位 n56633mwpp。
         /// 统一取 Define.ConfigHarmony.TestBannerAdId，避免两处各写一份对不上。
         /// </summary>
-        private const string BANNER_AD_ID = Define.ConfigHarmony.TestBannerAdId;
+        private const string BANNER_AD_ID = "n56633mwpp";
 
         /// <summary>横幅期望尺寸（vp）：鸿蒙横幅要求宽高必填，360x57 是华为推荐比例</summary>
         private const int BANNER_WIDTH_VP = 360;
         private const int BANNER_HEIGHT_VP = 57;
-
-        /// <summary>横幅轮播间隔（ms），取值范围 [30000, 120000]</summary>
-        private const int BANNER_REFRESH_TIME = 30000;
 
         /// <summary>
         /// 鸿蒙 AdsKit 的横幅广告类型值（advertising.AdRequestParams.adType）：
@@ -669,7 +666,7 @@ namespace Middleware
                 adHeight = BANNER_HEIGHT_VP
             };
             var adOptions = new AdOptions();
-            var adDisplayOptions = new AdDisplayOptions() { refreshTime = BANNER_REFRESH_TIME };
+            var adDisplayOptions = new AdDisplayOptions();
 
             Debug.Log($"[AD][Banner] 准备横幅参数 adId={BANNER_AD_ID}, " +
                       $"oaid={(string.IsNullOrEmpty(_uniqueId) ? "<空>" : "已就绪")}, 尺寸={BANNER_WIDTH_VP}x{BANNER_HEIGHT_VP}");

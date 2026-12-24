@@ -48,6 +48,12 @@ public class FishItem : MonoBehaviour
     private bool _shadowHidden;
     /// <summary>只接管缩放 tween，避免 DOKill 把同节点上的移动 tween（DOAnchorPosX）一起杀掉</summary>
     private Tweener _shadowScaleTween;
+    /// <summary>
+    /// 只接管移动 tween：fishRect 即 fish 本体（prefab 的 shadow / fishtrans），
+    /// 不能对 fishRect.DOKill()——那会把同节点上 PlayShadowGrow 的 DOScale 缩放 tween 一起杀掉，
+    /// 鱼会停在「缩小到一半」的尺寸继续移动（概率触发，见 KillMoveTween）。
+    /// </summary>
+    private Tweener _activeMoveTween;
 
     /// <summary>AI 鱼 nameText / level 的「索引 1 Outline」颜色：hsla(219,100%,22%,1) = #002770</summary>
     private static readonly Color AiNameOutlineColor = new Color(0f, 39f / 255f, 112f / 255f, 1f);
@@ -314,6 +320,20 @@ public class FishItem : MonoBehaviour
         _shadowScaleTween = null;
     }
 
+    /// <summary>
+    /// 只杀移动 tween。★ 不能对 fishRect 调 DOKill()：fishRect 就是 fish 本体
+    /// （prefab 的 shadow / fishtrans），点「开始」的 PlayShadowGrow 在该节点上跑 DOScale(0→原尺寸, 0.2s)，
+    /// 每 2s 的 UpdateAllFishUI → UpdateUI → FishMove 若落在这 0.2s 窗口内，DOKill() 会把缩放 tween
+    /// 一起杀掉且不会触发 OnComplete → 鱼停在缩小到一半的尺寸继续移动（概率触发）。
+    /// 缩放 tween 由 <see cref="KillShadowScaleTween"/> 单独管理。
+    /// </summary>
+    private void KillMoveTween()
+    {
+        if (_activeMoveTween != null && _activeMoveTween.IsActive())
+            _activeMoveTween.Kill();
+        _activeMoveTween = null;
+    }
+
     public void UpdateUI(bool ismove=true, float moveSeconds=0f)
     {
         float duration = ismove ? 1.0f : 0.5f;
@@ -448,10 +468,11 @@ public class FishItem : MonoBehaviour
             float moveDuration = GetMoveDuration(distance, logMove, moveSeconds);
             _activeMoveSeconds = moveDuration;
 
-            // 开始移动（先杀掉同节点旧 tween，避免连续调用时双 tween 叠加抖动）
-            fishRect.DOKill();
-            fishRect.DOAnchorPosX(targetx, moveDuration).OnComplete(() =>
+            // 开始移动（只杀上一条移动 tween，不能用 fishRect.DOKill()，否则会连 shadow 的缩放 tween 一起杀）
+            KillMoveTween();
+            _activeMoveTween = fishRect.DOAnchorPosX(targetx, moveDuration).OnComplete(() =>
             {
+                _activeMoveTween = null;
                 _activeMoveSeconds = 0f;
                 // 强制切换到idle动画
                 TrackEntry idleTrack= fishSpine.AnimationState.SetAnimation(0, "idle", true);
@@ -472,9 +493,10 @@ public class FishItem : MonoBehaviour
                 Debug.Log($"[Fish] {(curisai ? "机器人行动" : "玩家行动")}[{(curisai && fishaiSaveData != null ? fishaiSaveData.ainame : "自己")}] " +
                           $"贴位: {fishRect.anchoredPosition.x:F2}→{targetx:F2}, 距离={distance2:F2}, 时长={moveDuration2:F3}s, 外层等待={Mathf.Min(moveDuration2, 0.5f):F3}s");
             }
-            fishRect.DOKill();
-            fishRect.DOAnchorPosX(targetx, moveDuration2).OnComplete(() =>
+            KillMoveTween();
+            _activeMoveTween = fishRect.DOAnchorPosX(targetx, moveDuration2).OnComplete(() =>
             {
+                _activeMoveTween = null;
                 // 强制切换到idle动画
                 TrackEntry idleTrack= fishSpine.AnimationState.SetAnimation(0, "idle", true);
                 fishSpine.DOPlay();
@@ -533,22 +555,20 @@ public class FishItem : MonoBehaviour
 
     public void FlyBoxToTarget(int rank)
     {
-        // ★ 是否显示/飞箱：只有「真正跑完目标词量 + 结算走成功侧（晋级 / 决赛夺冠）」才飞箱。
-        //   ★ 未跑完的人（玩家一到终点比赛就结束，AI 常常停在中途）即使词量排在 2/3 名，
-        //     也不算晋级：不显示 levelup、不飞箱。名次照旧显示，但晋级标识只给到达者。
-        //   ★ 未晋级名次（第 1 轮 4/5 名、第 2/3 轮 4/5 名、第 3/4 轮第 2 名等）会进 CompetitionFail，
-        //     那里只发安慰莲花分，所以这里不飞箱 —— 否则"飞了宝箱却进失败页"。
-        //     例外：第 2 轮起第 3 名「不升不降」走 MatchSuccess 领第 3 名奖励，见 IsRoundSuccess。
+        // ★ 只有「真正跑完目标词量 + 真正晋级（名次 ≤ KoiTurn.UpNumber）」才显示/飞箱：
+        //   第 2 轮晋级名额只有 2 个，第 3 名虽「不升不降」仍走 MatchSuccess 领奖，但不算晋级；
+        //   第 3 轮第 2 名「只领奖不晋级」同理。未晋级者一律走下方 !showBox 隐藏 box，
+        //   既不显示 levelup 晋级图，也不显示宝箱图。
         int round = GameDataManager.Instance.FishUserSave.curround;
         bool isFinalRound = round >= FishInfoController.RoundCount;
         bool reached = HasReachedTarget();
-        bool isQualified = reached && FishInfoController.Instance.IsRoundSuccess(rank);
+        bool isQualified = reached && FishInfoController.Instance.IsQualified(rank);
         bool showBox = isQualified;
 
         if (showBox)
         {
-            // levelup 是晋级标识，只有前 3 轮的晋级名次用；最后一轮用对应名次的宝箱。
-            if (!isFinalRound && isQualified)
+            // levelup 是晋级标识，前 3 轮晋级的用 levelup；最后一轮用对应名次的宝箱。
+            if (!isFinalRound)
             {
                 box.sprite = LoadtaskIcon("levelup");
             }

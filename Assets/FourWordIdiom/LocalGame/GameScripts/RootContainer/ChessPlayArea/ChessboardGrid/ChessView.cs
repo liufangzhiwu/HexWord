@@ -750,6 +750,8 @@ public class ChessView : MonoBehaviour, IPointerUpHandler, IPointerDownHandler
     // 3. 树叶逻辑
     public void ShowLeaf(bool show)
     {
+        // 金币格不长叶子：兜底防止金币与树叶叠图（选点处已过滤，这里再挡一层）
+        if (show && chesspiece.hasGold) return;
         chesspiece.hasLeaf = show;
         _leafObj.transform.DOKill();
         
@@ -956,6 +958,8 @@ public class ChessView : MonoBehaviour, IPointerUpHandler, IPointerDownHandler
     /// </summary>
     public void ShowGold(bool show)
     {
+        // 叶子格不出金币：兜底防止金币与树叶叠图（选点处已过滤，这里再挡一层）
+        if (show && chesspiece.hasLeaf) return;
         chesspiece.hasGold = show;
         if (CoinObj != null)
         {

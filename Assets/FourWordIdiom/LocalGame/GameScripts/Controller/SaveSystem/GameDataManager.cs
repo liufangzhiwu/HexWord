@@ -54,14 +54,33 @@ public class GameDataManager : SingletonMono<GameDataManager>
 
     #region Unity生命周期方法
     
+    /// <summary>上次做「前台跨零点」每日检查的日期。</summary>
+    private DateTime _lastDailyRolloverCheckDate;
+
     void Update()
     {
+        // ★ 纯前台挂到第二天也能立即重置每日数据（红点/免费金币等），
+        //   不依赖切后台或重启；一天只进入一次检查，开销可忽略。
+        CheckForegroundDailyRollover();
+
         if (ChessDynamicHardSave.EnergyValue == 5.96046448e-8f || Mathf.Approximately(ChessDynamicHardSave.EnergyValue, 5.96046448e-8f))
         {
             Debug.LogError($"energy异常值 detected at frame {Time.frameCount}");
             Debug.LogError($"Time.deltaTime: {Time.deltaTime}, timeScale: {Time.timeScale}");
             //Debug.LogStackTrace();  // 显示调用栈
         }
+    }
+
+    private void CheckForegroundDailyRollover()
+    {
+        // 读档完成前先不记账：等 dataInitialized 后再做首次检查（LoadFrom 末尾自己也会调 CheckResetDailyTime）
+        if (!dataInitialized || playerProfile == null) return;
+
+        DateTime today = DateTime.Now.Date;
+        if (_lastDailyRolloverCheckDate == today) return;
+        _lastDailyRolloverCheckDate = today;
+
+        playerProfile.CheckResetDailyTime();
     }
 
     public override void Init()

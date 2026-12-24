@@ -119,7 +119,7 @@ public class CompetitionFail : UIWindow, IBackGestureClosePanel
        
         // ★ 需求6：挑战失败（未完赛/未晋级）→ 回到阶段1，玩家在活动周期内可从第一阶段重新参与
         //   （原来是不退阶段、可再次挑战当前阶段；更早是 UpdateRound(-1) 退上一阶段）
-        // ★ 例外：第 2 轮起第 3 名「不升不降」→ 停留在当前轮次，不能置回 1；其余名次仍回第一轮
+        // ★ 例外：第 2 轮起第 3 名「不升不降」、第 3/4 轮第 2 名「只领奖不晋级」→ 停留在当前轮次，不能置回 1；其余名次仍回第一轮
         var failSave = GameDataManager.Instance.FishUserSave;
         if (!FishInfoController.Instance.ShouldKeepRound(failSave.curround, failSave.rank))
             failSave.curround = 1;

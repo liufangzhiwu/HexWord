@@ -18,10 +18,17 @@ public class WordVocabulary<T>
     public List<T> UserNotes { get; set; } = new List<T>();
 
     /// <summary>
-    /// 新收藏且收藏后尚未进入过生词本界面的词语（进入生词本界面后清空）
+    /// 新收藏且角标尚未消失的词语（点击该词条 或 收藏满 48 小时后移除）
     /// </summary>
     //[SkipRename]
     public List<T> NewUserNotes { get; set; } = new List<T>();
+
+    /// <summary>
+    /// 新收藏词语的收藏时间（词 → "yyyy-MM-dd HH:mm:ss"），用于判定 48 小时角标过期。
+    /// 与 NewUserNotes 并行，老存档无此字段时按当前时间补记。
+    /// </summary>
+    //[SkipRename]
+    public Dictionary<string, string> NewUserNoteTimes { get; set; } = new Dictionary<string, string>();
 }
 
 

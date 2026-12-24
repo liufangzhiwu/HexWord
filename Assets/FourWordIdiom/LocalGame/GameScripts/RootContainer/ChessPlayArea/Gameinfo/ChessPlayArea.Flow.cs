@@ -261,7 +261,9 @@ public partial class ChessPlayArea
         // 横幅仅允许在暂停弹窗 / 拼字结算页展示（见 AdRuleManager.SetBannerSceneVisible），玩法进行中不再拉起
         yield return new WaitForSeconds(0.1f);
         // 飞蝴蝶道具（bug76：每关开局最多用 1 只，数量为 0 就不飞）
-        if (ChessStageController.Instance.IsFirstEnterStage && useButterflyCount > 0)
+        // ★ 叶子关不自动触发蝴蝶：蝴蝶撒出的金币会与树叶叠图，故叶子关跳过自动飞出（不消耗道具）
+        bool isLeafLevel = ChessStageController.Instance.CheckLeafMechanic(ChessStageController.Instance.CurrentStage, out _);
+        if (ChessStageController.Instance.IsFirstEnterStage && useButterflyCount > 0 && !isLeafLevel)
         {
             // 第 1 关不飞蝴蝶（HexWord 原逻辑）；金币关卡同样不飞（WT 1.9.9 新增金币关检测）
             bool isGoldLevel = ChessStageController.Instance.CheckGoldMechanic(ChessStageController.Instance.CurrentStage, out _, out _);

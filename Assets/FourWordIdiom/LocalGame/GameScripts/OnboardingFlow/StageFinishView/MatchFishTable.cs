@@ -26,6 +26,14 @@ public class MatchFishTable : MonoBehaviour
     private const string FishExclamFallbackSprite = "fishbtngrey";
     private int rankCountDefaultFontSize = -1;
     private bool rankCountDefaultBestFit = true;
+
+    /// <summary>
+    /// 拼字结算页：竞速入口进度先钉在「本局更新前」的旧值，
+    /// 等飞入竞速动效（ShowFishWordAnim）落点后再解冻、刷新为现在的最新进度。
+    /// 仅当结算页显式调用 <see cref="CapturePreviousEntryText"/> 时生效，其它入口不受影响。
+    /// </summary>
+    private bool _holdPreviousEntryText;
+    private string _previousEntryText;
     
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
@@ -418,12 +426,53 @@ public class MatchFishTable : MonoBehaviour
         ApplyEntryText();
     }
 
+    /// <summary>
+    /// 抓取「本局进度更新前」的入口文本并冻结显示（拼字结算页在 RefreshEntryState 之前调用）。
+    /// 冻结期间 UpdateFishRank / UpdateFishTime 等所有刷新都显示旧值，直到 <see cref="ReleaseHeldEntryText"/>。
+    /// </summary>
+    public void CapturePreviousEntryText()
+    {
+        _holdPreviousEntryText = false;
+        _previousEntryText = null;
+        // 只有已加入竞速回合（roundstarttime 非空）时入口显示的才是 a/X 进度；
+        // 未加入时显示的是「活动剩余倒计时」，不属于进度，不能被冻结
+        var save = GameDataManager.Instance != null ? GameDataManager.Instance.FishUserSave : null;
+        if (save == null || string.IsNullOrEmpty(save.roundstarttime) || FishInfoController.Instance == null)
+            return;
+
+        string text = FishInfoController.Instance.GetEntryText();
+        // 只冻结「进度中」的 a/X 文本；「已完成」无需冻结
+        if (string.IsNullOrEmpty(text) || !text.Contains("/")) return;
+
+        _previousEntryText = text;
+        _holdPreviousEntryText = true;
+    }
+
+    /// <summary>解除旧进度冻结，并立即刷新为现在的进度值</summary>
+    public void ReleaseHeldEntryText()
+    {
+        if (!_holdPreviousEntryText) return;
+        _holdPreviousEntryText = false;
+        _previousEntryText = null;
+        UpdateFishRank();
+    }
+
+    private void OnDisable()
+    {
+        // 兜底：结算页提前关闭 / 飞入动效被打断时，不能让旧进度冻结残留到下次进入
+        _holdPreviousEntryText = false;
+        _previousEntryText = null;
+    }
+
     /// <summary>入口文本三态渲染（活动剩余时间 / a/X / 已完成），空串则隐藏</summary>
     private void ApplyEntryText()
     {
         if (fishTime == null) return;
 
-        string text = FishInfoController.Instance.GetEntryText();
+        // 冻结期间钉在「上一次更新前」的进度值，飞入动效完成后再刷成现在的值
+        string text = _holdPreviousEntryText
+            ? _previousEntryText
+            : FishInfoController.Instance.GetEntryText();
         if (string.IsNullOrEmpty(text))
         {
             SetFishTimeVisible(false);
@@ -557,6 +606,8 @@ public class MatchFishTable : MonoBehaviour
             {
                 matchEffect.gameObject.SetActive(true);
                 Destroy(taskyu);
+                // 飞入竞速动效落点 → 立即把入口进度从「上一次更新前」切到「现在」的进度值
+                ReleaseHeldEntryText();
             });
             
             canvas.DOFade(1, 0.4f).OnComplete(() =>

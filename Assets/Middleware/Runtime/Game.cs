@@ -44,6 +44,14 @@ namespace Middleware
         
         private void Awake()
         {
+            if (self != null && self != this)
+            {
+                // 场景重载（如 Start 重新加载）会再实例化一个 Game：
+                // 旧实例已 DontDestroyOnLoad 常驻，这里销毁重复实例并跳过初始化，
+                // 否则 CreateAttribute/CreateAnalytic 等会重复执行，导致归因激活重复上报。
+                Destroy(gameObject);
+                return;
+            }
             if (self == null)
             {
                 self = this;

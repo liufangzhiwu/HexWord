@@ -287,19 +287,30 @@ public class FishInfoController : MonoBehaviour
 
         entries.Sort((a, b) =>
         {
-            // ★ 名次首先看「到达终点的先后」，而不是「已跑词量」：
-            //   到达者（finishOrder > 0）恒排在未到达者前面，到达者之间按到达顺序；
-            //   只有都没到达（或都没记到达序）时才退回按词量降序 —— 原实现直接比词量，
-            //   于是玩家打满那一刻比赛立即结束，AI 明明还差几十个词停在中途，
-            //   也会因为"词量第二/第三"被排成第 2/3 名并显示晋级（现在靠 Reached 拦住）。
+            // ★ 名次首先看「是否到达终点」，而不是「已跑词量」：
+            //   到达者（Reached）恒排在未到达者前面。
+            if (a.Reached != b.Reached) return a.Reached ? -1 : 1;
+
+            // ★ 到达者按到达序(finishOrder)排名：不同批次到达者到达序不同，按先后排，
+            //   不引入「刷新前第3名、刷新后瞬间变第1」的名次跳变；
+            //   同一次刷新内一起冲线的玩家与 AI 共用同一到达序(= 同时到达)，走到下方同序分支。
+            //   未到达者没有到达序(finishOrder=0 → int.MaxValue)，走到下面按词量降序。
             int fa = a.IsPlayer ? save.playerFinishOrder : (a.Data != null ? a.Data.finishOrder : 0);
             int fb = b.IsPlayer ? save.playerFinishOrder : (b.Data != null ? b.Data.finishOrder : 0);
             int ka = fa > 0 ? fa : int.MaxValue;
             int kb = fb > 0 ? fb : int.MaxValue;
             if (ka != kb) return ka.CompareTo(kb);
 
+            // 到达者到达序相同 = 同一批次同时到达 → 玩家优先（修复"同时到达仍判 AI 获胜"）
+            if (a.Reached && b.Reached)
+            {
+                if (a.IsPlayer != b.IsPlayer) return a.IsPlayer ? -1 : 1;
+                if (b.Progress != a.Progress) return b.Progress.CompareTo(a.Progress);
+                return (a.Data?.aiid ?? 0).CompareTo(b.Data?.aiid ?? 0);
+            }
+
+            // 未到达者(都无到达序)：先按词量降序，词量仍相同才玩家优先
             if (b.Progress != a.Progress) return b.Progress.CompareTo(a.Progress);
-            // 同进度且都未到达：玩家优先，避免并列时把玩家挤到后面
             if (a.IsPlayer != b.IsPlayer) return a.IsPlayer ? -1 : 1;
             return (a.Data?.aiid ?? 0).CompareTo(b.Data?.aiid ?? 0);
         });
@@ -856,14 +867,19 @@ public class FishInfoController : MonoBehaviour
         int s = save.pendingPassWords > 0 ? save.pendingPassWords : GetFixedRefreshWords();
         float v = GetPlayerSpeed();
 
-        SimulateRobots((float)elapsed, v, s, target);
+        // ★ 同一次刷新 = 同一个到达批次：本批冲线的 AI 与玩家共用同一到达序，
+        //   使"同时到达"在排序里被识别为同序，从而触发「同序玩家优先」；
+        //   不同批次仍按到达序先后排，不会重新引入「刷新瞬间名次跳变」。
+        //   注意：先于 SimulateRobots 取号，避免把本批 AI 各自 +1 发成不同号。
+        int batchFinishOrder = NextFinishOrder(save);
+        SimulateRobots((float)elapsed, v, s, target, batchFinishOrder);
 
         // ★ 玩家到达终点 → 只记"到达序"，不再替机器人补推。
         //   规则：谁真的跑完目标词量，谁才算到达；没跑完的机器人就停在中途，
         //   名次可以按词量排到第 2/3，但结算/飞箱靠 FishRankInfo.Reached 判定，
         //   不会显示晋级（原来把机器人补推到满词量，等于给"没跑完的人"发了晋级）。
         if (playerArrived)
-            RecordPlayerArrival(save);
+            RecordPlayerArrival(save, batchFinishOrder);
 
         save.lastRefreshTime = now.ToString();
         save.pendingPassWords = 0;
@@ -892,13 +908,14 @@ public class FishInfoController : MonoBehaviour
     ///   本次刷新不通关的机器人数量受配置上限约束，满了则后面的机器人必通关；
     ///   通关 → 移动距离 move = A×T2×V×宽容系数Z×(L+1) + 随机数{-2..2}；
     ///          ★ 2026-12-17 口径：move 就是"需要更新的词语数量"，直接作为词数增量加到进度（删除 ×N/M 折算），
-    ///          词数保底 1（保底指词语数量，非距离；待策划确认口径）；L 清零；
+    ///          词数保底 9（保底指词语数量，非距离）；L 清零；
     ///   不通关 → 移动 0，L += 0.5。
     /// 说明：V 为"词/秒"（通关词量÷通关时长，数值越大越快），S 为本次刷新的通关词量，T2 为本次刷新时间间隔（秒）。
     ///   2026-12-17：删除旧的绝对时间线/10段/进度 cap，AI 走纯概率判定（通关才移动）；
     ///   同日按最新口径删除 move × N / M（M=900 水道总长）折算，move 直接是词数。
     /// </summary>
-    private void SimulateRobots(float t, float v, int s, int target)
+    /// <param name="batchFinishOrder">本次刷新批次的到达序：本批所有冲线 AI 共用该值，与玩家同批冲线时视为同时到达</param>
+    private void SimulateRobots(float t, float v, int s, int target, int batchFinishOrder)
     {
         var save = GameDataManager.Instance.FishUserSave;
         if (save.aiSaveDatas == null || save.aiSaveDatas.Count == 0) return;
@@ -963,8 +980,8 @@ public class FishInfoController : MonoBehaviour
             // 当前 V 用「词/秒」口径：当前速度 × 时间 = 本次增长词数：A×T×V×Z×(L+1)
             float move = ability * t * v * z * (ai.laxity + 1f) + luck;
             // 2026-12-17 最新口径：move 就是"需要更新的词语数量"，直接取整作为词数增量（已删 ×N/M 折算）。
-            //   ★ 保底 1 指 1 个"词语数量"（非距离）：词数增量至少 1。
-            int delta = Mathf.Max(1, Mathf.RoundToInt(move));
+            //   ★ 保底 9 指 9 个"词语数量"（非距离）：词数增量至少 9。
+            int delta = Mathf.Max(9, Mathf.RoundToInt(move));
             int oldProgress = ai.Puzzleprogress;
 
             int oldLevel = ai.ailevel;
@@ -974,7 +991,8 @@ public class FishInfoController : MonoBehaviour
             ai.ailevel++;
             if (ai.Puzzleprogress >= target && ai.finishOrder <= 0)
             {
-                ai.finishOrder = NextFinishOrder(save);
+                // 同批次冲线的 AI 共用 batchFinishOrder，与同批玩家形成"同时到达"同序
+                ai.finishOrder = batchFinishOrder;
             }
 
             // ★ [Fish] 2026-12-17 日志改版：拆成「判定 / 移动」两行，带中文名与算式，便于直接看懂：
@@ -986,7 +1004,7 @@ public class FishInfoController : MonoBehaviour
             movedLogs.Add($"[Fish] 机器人[{ai.ainame}] {verdict}");
 
             string luckText = luck >= 0f ? $"+{luck:F0}" : $"{luck:F0}";
-            movedLogs.Add($"[Fish] 机器人[{ai.ainame}] 移动：能力A{ability:F3} × 间隔T2 {t:F2}s × 速度V{v:F3} × 宽容Z{z:F3} × (懈怠L+1){laxityBeforePass + 1f:F2} + 随机数({luckText}) = 移动距离 {move:F2} → 推进 {delta} 词（四舍五入，保底1）｜进度 {oldProgress}→{ai.Puzzleprogress}/{target}｜懈怠L {laxityBeforePass:F2}→0｜等级 {oldLevel}→{ai.ailevel}｜到达序 {(ai.finishOrder > 0 ? ai.finishOrder.ToString() : "未到达")}");
+            movedLogs.Add($"[Fish] 机器人[{ai.ainame}] 移动：能力A{ability:F3} × 间隔T2 {t:F2}s × 速度V{v:F3} × 宽容Z{z:F3} × (懈怠L+1){laxityBeforePass + 1f:F2} + 随机数({luckText}) = 移动距离 {move:F2} → 推进 {delta} 词（四舍五入，保底9）｜进度 {oldProgress}→{ai.Puzzleprogress}/{target}｜懈怠L {laxityBeforePass:F2}→0｜等级 {oldLevel}→{ai.ailevel}｜到达序 {(ai.finishOrder > 0 ? ai.finishOrder.ToString() : "未到达")}");
         }
 
         if (movedLogs.Count > 0)
@@ -1034,11 +1052,11 @@ public class FishInfoController : MonoBehaviour
     ///   名次按词量排在后面没问题，但结算与飞箱会用 FishRankInfo.Reached 拦住晋级标识，
     ///   而不是像原来那样"替它跑完"来凑够三名到达者。
     /// </summary>
-    private void RecordPlayerArrival(FishUserSaveData save)
+    private void RecordPlayerArrival(FishUserSaveData save, int batchFinishOrder)
     {
         if (save == null) return;
         if (save.playerFinishOrder <= 0)
-            save.playerFinishOrder = NextFinishOrder(save);
+            save.playerFinishOrder = batchFinishOrder;
     }
 
     private static bool TryParseTime(string value, out DateTime result)
@@ -1299,7 +1317,9 @@ public class FishInfoController : MonoBehaviour
     ///   前 3 轮 → 名次在晋级人数内；
     ///   第 4 轮 → 夺冠（名次 1）。KoiTurn 把第 4 轮 UpNumber 配成 0（＝无晋级）时也算成功，
     ///   否则冠军会被判成「挑战失败」进 CompetitionFail；
-    ///   第 2 轮起第 3 名（不升不降）→ 同样走成功侧结算，按第 3 名奖励发放，不再走失败页只发安慰莲花分。
+    ///   第 2 轮起第 3 名（不升不降）→ 同样走成功侧结算，按第 3 名奖励发放，不再走失败页只发安慰莲花分；
+    ///   第 3/4 轮第 2 名 → 仅领第 2 名奖励、不晋级（第 3 轮 UpNumber=1 只有冠军晋级；
+    ///   第 4 轮决赛同理），关闭后停留在当前轮次（命中 ShouldKeepRound）。
     /// 其余未晋级名次 → 挑战失败（CompetitionFail，发安慰莲花分）。
     /// </summary>
     public bool IsRoundSuccess(int rank)
@@ -1310,6 +1330,9 @@ public class FishInfoController : MonoBehaviour
         var save = GameDataManager.Instance != null ? GameDataManager.Instance.FishUserSave : null;
         if (save != null && ShouldKeepRound(save.curround, rank)) return true;
 
+        // ★ 第 3/4 轮（淘汰赛/决赛）只有第 1 名晋级：第 2 名走成功侧按第 2 名领奖，但不晋级
+        if (save != null && save.curround >= 3 && rank == 2) return true;
+
         bool isFinalRound = save != null && save.curround >= RoundCount;
         return isFinalRound && rank == 1;
     }
@@ -1317,11 +1340,14 @@ public class FishInfoController : MonoBehaviour
     /// <summary>
     /// 本轮未晋级但「不升不降」：结束后停留在当前轮次，下次继续参与同一轮，并按实际名次领奖。
     /// ★ 策划需求：第 2 轮起第 3 名不升不降（第 2 轮第 3 名不降到第 1 轮；第 3 轮第 3 名同理）。
+    ///   第 3/4 轮第 2 名只领第 2 名奖励、不晋级，同样停留在当前轮次（不回初赛）。
     ///   其余未晋级名次仍按原规则回到第 1 轮。
     /// </summary>
     public bool ShouldKeepRound(int round, int rank)
     {
-        return round >= 2 && rank == 3;
+        if (round >= 2 && rank == 3) return true;
+        // ★ 第 3/4 轮（淘汰赛/决赛）第 2 名：只领奖不晋级，但保留当前轮次
+        return round >= 3 && rank == 2;
     }
 
     /// <summary>
