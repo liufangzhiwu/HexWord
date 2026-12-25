@@ -40,6 +40,9 @@ public class OverallRankItem : MonoBehaviour
     private Sprite _normalBgSprite; // 用于缓存默认的背景图
     private int _playerId; // 缓存当前玩家的ID，用于查询资料
     private bool _isDisplayOnly; // 缓存当前条目是否为"仅展示"(即是否在结算页)
+    private bool _isMonthly;     // 缓存当前是否月榜（只有月榜前三名有宝箱奖励提示）
+    /// <summary>宝箱点击请求奖励提示条：(名次, Box 的 RectTransform)，由 OverallRankingScreen 挂接浮层。</summary>
+    public System.Action<int, RectTransform> OnBoxAwardTipRequest;
     private void Awake()
     {
         _normalBgSprite = GetComponent<Image>().sprite;
@@ -81,6 +84,7 @@ public class OverallRankItem : MonoBehaviour
     {
         _playerId = state.PlayerId; // 记录PlayerId
         _isDisplayOnly = isDisplayOnly; // 存下来，留给点击头像时判断使用
+        _isMonthly = isMonthly;         // 月榜宝箱才显示奖励提示条
         currentRank = state.Rank;
         // ★ PlayerId 未登录时为 null、也可能是非数字串 → 用 GetPlayerIdInt 兜底，避免 int.Parse 抛异常
         UserData myUser = GameDataManager.Instance.UserData;
@@ -180,6 +184,11 @@ public class OverallRankItem : MonoBehaviour
         // 如果点的是其他玩家的金币（前3名是宝箱）
         if (currentRank >= 4) return; 
         if (_isDisplayOnly) return;
+
+        // ★ 月榜宝箱点击 → 请求浮层奖励提示条（浮层在榜单面板根层跨行置顶，见 OverallRankingScreen）
+        if (_isMonthly && OnBoxAwardTipRequest != null)
+            OnBoxAwardTipRequest(currentRank, boxReward.rectTransform);
+
         // ① 检查动画锁
         if (boxLocked) return;
         boxLocked = true;  // 加锁并开始动画

@@ -46,6 +46,11 @@ public class OverallRankingScreen : UIWindow, IBackGestureClosePanel
 
     private RankTabType _currentTab = RankTabType.HallOfFame;
 
+    /// <summary>月榜宝箱奖励提示条（单例浮层，挂在 worldAndMonthlyPanel 根层跨行置顶）</summary>
+    private BoxAwardTip _monthlyAwardTip;
+    private int _monthlyAwardTipRank;
+    private ScrollRect _worldAndMonthlyScrollRect;
+
 
     protected override void Awake()
     {
@@ -74,6 +79,22 @@ public class OverallRankingScreen : UIWindow, IBackGestureClosePanel
         hallOfFameTab.onValueChanged.AddListener((isOn) => { if(isOn) SwitchTab(RankTabType.HallOfFame); });
 
         titleText.text = MultilingualManager.Instance.GetString("ZenBoard", "hudie");
+
+        // 月榜宝箱点击 → 浮层奖励提示条
+        if (mainRankingList != null)
+            mainRankingList.OnBoxAwardTipRequest = ShowMonthlyBoxAwardTip;
+        // 列表滚动时收起浮层（浮层按点击瞬间的 Box 世界坐标定位，滚动后位置会失效）
+        _worldAndMonthlyScrollRect = worldAndMonthlyPanel != null
+            ? worldAndMonthlyPanel.GetComponent<ScrollRect>()
+            : null;
+        if (_worldAndMonthlyScrollRect != null)
+            _worldAndMonthlyScrollRect.onValueChanged.AddListener(_ => HideMonthlyBoxAwardTip());
+    }
+
+    protected override void OnDisable()
+    {
+        base.OnDisable();
+        HideMonthlyBoxAwardTip();
     }
 
     protected override void OnEnable()
@@ -163,6 +184,7 @@ public class OverallRankingScreen : UIWindow, IBackGestureClosePanel
     private Coroutine _currentLoadCoroutine;
     private void SwitchTab(RankTabType tabType)
     {
+        HideMonthlyBoxAwardTip(); // 切换页签时收起月榜宝箱奖励浮层
         _currentTab = tabType;
         int myScore = GameDataManager.Instance.UserData.overallZenScore;
         bool isUnlocked = true;
@@ -247,6 +269,71 @@ public class OverallRankingScreen : UIWindow, IBackGestureClosePanel
         }
     }
     
+    // ==========================================
+    // 🌟 月榜宝箱奖励提示条（浮层，跨行置顶）
+    // ==========================================
+
+    private BoxAwardTip EnsureMonthlyAwardTip()
+    {
+        if (_monthlyAwardTip != null) return _monthlyAwardTip;
+        if (worldAndMonthlyPanel == null) return null;
+
+        GameObject prefab = AdvancedBundleLoader.SharedInstance.LoadGameObject("commonitem", "BoxAwardTip");
+        if (prefab == null)
+        {
+            Debug.LogWarning("[OverallRanking] 加载 commonitem/BoxAwardTip 失败，月榜宝箱奖励提示不可用");
+            return null;
+        }
+
+        // 挂在榜单面板根层（不是循环列表 cell 下）：滚动/复用不会带走它，SetAsLastSibling 压在所有行之上
+        GameObject go = Instantiate(prefab, worldAndMonthlyPanel.transform, false);
+        go.name = "MonthlyBoxAwardTip";
+
+        BoxAwardTip tip = go.GetComponent<BoxAwardTip>();
+        if (tip == null) tip = go.AddComponent<BoxAwardTip>();
+
+        // 点提示条自身收起（与竞速侧一致）
+        Image bg = go.GetComponent<Image>();
+        if (bg != null)
+        {
+            bg.raycastTarget = true;
+            Button closeBtn = go.GetComponent<Button>();
+            if (closeBtn == null) closeBtn = go.AddComponent<Button>();
+            closeBtn.transition = Selectable.Transition.None;
+            closeBtn.onClick.RemoveAllListeners();
+            closeBtn.onClick.AddListener(() => { if (tip != null) tip.Hide(); });
+        }
+
+        go.SetActive(false);
+        _monthlyAwardTip = tip;
+        return tip;
+    }
+
+    private void ShowMonthlyBoxAwardTip(int rank, RectTransform box)
+    {
+        // 点同一个名次 → 收起（与竞速侧 toggle 一致）
+        if (_monthlyAwardTip != null && _monthlyAwardTip.IsShown && _monthlyAwardTipRank == rank)
+        {
+            HideMonthlyBoxAwardTip();
+            return;
+        }
+        HideMonthlyBoxAwardTip(); // 同一时刻只留一条：先收起旧名次
+        BoxAwardTip tip = EnsureMonthlyAwardTip();
+        if (tip == null) return;
+
+        RectTransform bounds = _worldAndMonthlyScrollRect != null
+            ? _worldAndMonthlyScrollRect.viewport
+            : null;
+        tip.BindMonthlyOverlay(rank, box, worldAndMonthlyPanel.transform as RectTransform, bounds);
+        _monthlyAwardTipRank = rank;
+        tip.Show();
+    }
+
+    private void HideMonthlyBoxAwardTip()
+    {
+        if (_monthlyAwardTip != null) _monthlyAwardTip.Hide();
+    }
+
     private void ShowNoneState(bool show, bool isWifiError = false, string text = "")
     {
         emptyStatePanel.SetActive(show);

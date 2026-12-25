@@ -11,6 +11,12 @@ public class CompetitionFail : UIWindow, IBackGestureClosePanel
 {
     // 关闭收尾防重入（按钮连点 / 侧滑与按钮同时到达），复用面板时在 OnEnable 复位
     private bool _finished;        
+    // 入场动画播完前不允许关闭：StartBtn 从面板打开第一帧就可接收点击（入场只是 UIBase 淡入），
+    // 刚出现被点一下就会直接关掉，失败提示与安慰奖励都还没看清（见 CoUnlockCloseBtn）
+    private bool _canClose;
+    private float _unlockDeadline;
+    // 面板打开后至少经过这么久才允许关闭：覆盖 AdsShow.anim（0.267s）淡入 + 短暂停留
+    private const float CloseUnlockDelay = 0.5f;
     [SerializeField] private Button closeBtn; // 关闭按钮
     [SerializeField] private Text wordtips;
     [SerializeField] private Text awardCount;
@@ -32,7 +38,10 @@ public class CompetitionFail : UIWindow, IBackGestureClosePanel
     {
         base.OnEnable();
         _finished = false; // 界面复用时重置防重入标记
+        _canClose = false;
+        _unlockDeadline = Time.unscaledTime + 3f; // 兜底：动画异常时不至于永久锁死关闭
         InitUI();
+        StartCoroutine(CoUnlockCloseBtn());
         // 失败结算同样可能出现在第 4 轮（已完赛但未夺冠等名次，或未跑完）：
         // 跃门计数（第 4 轮完成挑战）在此上报，与 MatchSuccess 共用 achieveCounted 防一局重复计数；
         // 内部已过滤非第 4 轮与未跑完。
@@ -91,7 +100,37 @@ public class CompetitionFail : UIWindow, IBackGestureClosePanel
    
     protected void InitButton()
     {
-        closeBtn.AddVibraClickAction(OnCloseBtn); // 绑定关闭按钮事件
+        // 原 closeBtn.AddVibraClickAction(OnCloseBtn)；改为先校验 _canClose：
+        // 入场动画未播完时吞掉点击，也不播音效/震动（避免"点了有反馈但界面没反应"）。
+        closeBtn.onClick.AddListener(() =>
+        {
+            if (!_canClose || _finished) return;
+
+            AudioManager.Instance.PlaySoundEffect("Button");
+            AudioManager.Instance.TriggerVibration(40, 50);
+            OnCloseBtn();
+
+            if (closeBtn == null || closeBtn.transform == null) return;
+            closeBtn.transform.DOScale(new Vector3(0.9f, 0.9f, 0.9f), 0.11f).OnComplete(() =>
+            {
+                if (closeBtn != null && closeBtn.transform != null)
+                    closeBtn.transform.DOScale(Vector3.one, 0.11f);
+            });
+        });
+    }
+
+    /// <summary>
+    /// 解锁关闭按钮：等面板入场动画（AdsShow.anim 约 0.27s 淡入）与最短展示时间过后，
+    /// 再允许点「领取」/ 侧滑关闭，避免刚出现被点一下就关掉、奖励没看清。
+    /// </summary>
+    private IEnumerator CoUnlockCloseBtn()
+    {
+        float minReady = Time.unscaledTime + CloseUnlockDelay;
+        while (Time.unscaledTime < minReady && Time.unscaledTime < _unlockDeadline)
+            yield return null;
+
+        if (!isActiveAndEnabled) yield break;
+        _canClose = true;
     }
     
     /// <summary>
@@ -108,7 +147,8 @@ public class CompetitionFail : UIWindow, IBackGestureClosePanel
     private void OnCloseBtn()
     {
         // 侧滑与按钮点击（或连点）可能先后到达，防重复收尾（重复扣轮次/重复打点/重复加莲花分）
-        if (_finished) return;
+        // 入场动画未播完前不允许关闭，侧滑同样被拦住
+        if (_finished || !_canClose) return;
         _finished = true;
 
         if (string.IsNullOrEmpty(GameDataManager.Instance.FishUserSave.roundstarttime)) 

@@ -26,6 +26,13 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
 
     // 关闭流程防重入（按钮连点 / 侧滑与按钮同时到达）
     private bool _closing;
+    // 入场动画播完（宝箱飞入/开箱 + 奖励图标出现 + SHow.anim）前不允许关闭：
+    // 按钮在 SHow.anim 里 1.25s 才开始淡入、此前不可见但已可接收点击，
+    // 面板刚出现被点一下就会直接关掉，宝箱与奖励动画都来不及播完（见 CoUnlockCloseBtn）
+    private bool _canClose;
+    private bool _boxAnimDone;
+    private bool _awardAnimDone;
+    private float _unlockDeadline;
     private bool _hasGold;
     // 本局金币奖励总额：金币先入账但不刷顶栏数字，等金币飞入到达后再一次性刷新，
     // 避免「打开结算时数字先滚一次 + 点领取金币再飞一次」被看成两段金币动效
@@ -40,6 +47,8 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
     private const float BoxFlyDuration = 0.45f; // 原 0.5：飞到中间（FlyIn 时长 + 等待同步）
     private const float BoxOpenWait    = 0.32f; // 原 0.5：end 开箱动画
     private const float BoxOpenHold    = 0.30f; // 原 0.5：开箱音效后停留，再切 idle02
+    // 面板打开后至少经过这么久才允许关闭：覆盖 SHow.anim 的 1.4167s（按钮 1.25s 才淡入）与宝箱动画 ≈1.35s
+    private const float CloseUnlockDelay = 1.45f;
 
     protected void Start()
     {
@@ -52,16 +61,26 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
     {
         base.OnEnable();
         _closing = false; // 界面复用时重置防重入标记
+        _canClose = false;
+        _boxAnimDone = false;
+        _awardAnimDone = false;
+        _unlockDeadline = Time.unscaledTime + 3f; // 兜底：动画异常时不至于永久锁死关闭
         _goldReward = 0;
         _hasGold = false;
         InitUI();
         StartCoroutine(PlayBoxSpineAnim());
+        StartCoroutine(CoUnlockCloseBtn());
         DailyTaskManager.Instance.UpdateTaskProgress(TaskEvent.NeedWinMatch, 1);
         AudioManager.Instance.PlaySoundEffect("ShowUI");
         
         AchievementManager.Instance.AddAvatarFrameItems(AvatarUnlockType.FishMatch,GameDataManager.Instance.FishUserSave.rank);
 
         FishInfoController.Instance.ReportKoiAchievements();
+        // ★ 竞速成就（「竞速达人」等）在此上报置 iscomplete；成就横幅+归档默认由
+        //   拼字结算页 ChessFinishView 调 InitFinishAchieveTable 弹出（首次结算在 PlayRewardSequence；
+        //   结算后回到已展示过的结算页由 CoShowPendingAchieveBannerOnReShow 补弹；弹出即 Claim 归档，不再重弹）。
+        //   例外：从拼字界面进入竞速活动、本轮结算晋级且完成的是晋级类竞速成就（Speed 组）时，
+        //   关闭本面板后推送 CompetitionStart 由它在打开时补弹这条横幅（见 OnCloseBtn）。
     }
 
     IEnumerator PlayBoxSpineAnim()
@@ -119,6 +138,23 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
         yield return new WaitForSeconds(BoxOpenHold);
         _boxSpine.GetComponent<SkeletonAnimation>().AnimationState.SetAnimation(0, "idle02", true);
         _boxSpine.GetComponent<SkeletonAnimation>().DOPlay();
+        _boxAnimDone = true;
+    }
+
+    /// <summary>
+    /// 解锁关闭按钮：等宝箱动画（飞入 + 开箱 + 停留，约 1.35s）、奖励图标出现、以及面板入场动画
+    /// （SHow.anim 1.4167s，按钮 1.25s 才开始淡入）全部播完，再允许点「领取」/ 侧滑关闭。
+    /// 否则按钮从首帧就可见可点，面板刚出现点一下就关，宝箱与奖励都显示不完整。
+    /// </summary>
+    private IEnumerator CoUnlockCloseBtn()
+    {
+        float minReady = Time.unscaledTime + CloseUnlockDelay;
+        while ((Time.unscaledTime < minReady || !_boxAnimDone || !_awardAnimDone)
+               && Time.unscaledTime < _unlockDeadline)
+            yield return null;
+
+        if (!isActiveAndEnabled) yield break;
+        _canClose = true;
     }
 
     private void InitUI()
@@ -255,6 +291,7 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
             awarditem.transform.DOScale(Vector3.one, 0.4f);
             _awardobjs.Add(awarditem);
         }
+        _awardAnimDone = true;
     }
 
     /// <summary>
@@ -300,7 +337,23 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
 
     protected void InitButton()
     {
-        closeBtn.AddVibraClickAction(OnCloseBtn); // 绑定关闭按钮事件
+        // 原 closeBtn.AddVibraClickAction(OnCloseBtn)；改为先校验 _canClose：
+        // 入场动画未播完时吞掉点击，也不播音效/震动（避免"点了有反馈但界面没反应"）。
+        closeBtn.onClick.AddListener(() =>
+        {
+            if (!_canClose || _closing) return;
+
+            AudioManager.Instance.PlaySoundEffect("Button");
+            AudioManager.Instance.TriggerVibration(40, 50);
+            OnCloseBtn();
+
+            if (closeBtn == null || closeBtn.transform == null) return;
+            closeBtn.transform.DOScale(new Vector3(0.9f, 0.9f, 0.9f), 0.11f).OnComplete(() =>
+            {
+                if (closeBtn != null && closeBtn.transform != null)
+                    closeBtn.transform.DOScale(Vector3.one, 0.11f);
+            });
+        });
     }
 
     /// <summary>
@@ -319,7 +372,8 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
     private void OnCloseBtn()
     {
         // 侧滑与按钮点击（或连点）可能在同一帧附近先后到达，防重复结算
-        if (_closing) return;
+        // 入场动画（宝箱 + 奖励 + SHow.anim）未播完前不允许关闭，侧滑同样被拦住
+        if (_closing || !_canClose) return;
         _closing = true;
 
         // 显式指定字符串区域性
@@ -391,7 +445,19 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
         //   点关闭 → 正常关闭弹窗。这条链路在 CompetitionStart 内已实现。
         if (hasNextRound || topThreeRewardPop)
         {
-            SystemManager.Instance.ShowPanel(PanelType.CompetitionStart);
+            UIWindow startWindow = SystemManager.Instance.ShowPanel(PanelType.CompetitionStart);
+
+            // ★ 从拼字界面（PanelState == FinishPingPanel）进入竞速活动后完成本轮结算、本轮为晋级、
+            //   且当前待弹出的已完成成就正是晋级类竞速成就（Speed 组 16~18）时：
+            //   先弹出的竞速开始面板会盖住底层拼字结算页，于是直接把这条已完成横幅弹在开始面板上
+            //   （弹出即 Claim 归档，不会重弹）；若还有其它已完成成就（如同时完成的跃门成就），
+            //   MatchSuccess 关闭时底层拼字结算页已重新显示，会由它在开始面板关闭后补弹。
+            if (ShouldShowQualifyAchieveBannerOnStart(qualified) && startWindow != null)
+            {
+                CompetitionStart startPanel = startWindow.GetComponent<CompetitionStart>();
+                if (startPanel != null)
+                    startPanel.ShowFinishedAchieveBanner();
+            }
         }
         else
         {
@@ -404,6 +470,23 @@ public class MatchSuccess : UIWindow, IBackGestureClosePanel
             if (GameCoreManager.Instance.PanelState == PanelState.MainMenuPanel)
                 SystemManager.Instance.ShowPanel(PanelType.PrimaryInterface);
         }
+    }
+
+    /// <summary>
+    /// 竞速开始面板（CompetitionStart）打开时是否需要补弹已完成成就横幅：
+    ///   1) 本轮为晋级（未晋级时不产生新的晋级类成就）；
+    ///   2) 结算发生在「从拼字界面进入竞速活动」这条链路（底层仍是拼字结算页 FinishPingPanel）；
+    ///   3) 当前第一条待弹出（iscomplete && !iscliam）的成就属于竞速晋级成就 Speed 组（16~18）。
+    /// 三档 Speed 与 InitFinishAchieveTable 的取数顺序保持一致，避免误弹成其他组成就。
+    /// </summary>
+    private static bool ShouldShowQualifyAchieveBannerOnStart(bool qualified)
+    {
+        if (!qualified) return false;
+        if (GameDataManager.Instance == null) return false;
+        if (GameCoreManager.Instance.PanelState != PanelState.FinishPingPanel) return false;
+
+        int pendingId = GameDataManager.Instance.AchieveSaveDataList.GetFirstCompletedUnclaimedAchieveId();
+        return pendingId >= (int)AchieveType.Speed1 && pendingId <= (int)AchieveType.Speed3;
     }
 
     private void HideAwardObjs()

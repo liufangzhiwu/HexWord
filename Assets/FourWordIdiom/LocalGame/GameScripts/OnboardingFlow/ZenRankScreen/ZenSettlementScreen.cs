@@ -357,7 +357,12 @@ public class ZenSettlementScreen : UIWindow
             SystemManager.Instance.ShowPanel(PanelType.HeaderSection);
         }
         yield return new WaitForSeconds(0.1f);
-        EventDispatcher.instance.TriggerUpdateLayerCoin(true,false,false);
+        // ★ 处于 ChessFinishView 界面弹出的段位结算，升级(up)时不隐藏 HeaderSection.Gap：
+        //   TriggerUpdateLayerCoin 第 4 参 showgap 传 true，令 HeaderSection.UpdateCoinLayer
+        //   的 isshowGap = !istop || shoGap 恒为 true；其余场景沿用原口径(false)。
+        bool keepGap = currentSettlementType == "up"
+                       && SystemManager.Instance.PanelIsShowing(PanelType.ChessFinishView);
+        EventDispatcher.instance.TriggerUpdateLayerCoin(true, false, false, keepGap);
     }
     private IEnumerator GrantLocalRewardsRoutine()
     {

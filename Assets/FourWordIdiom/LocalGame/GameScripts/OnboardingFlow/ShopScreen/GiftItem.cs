@@ -488,6 +488,16 @@ public class GiftItem : MonoBehaviour
         countText.resizeTextMaxSize = 38;
     }
 
+    /// <summary>
+    /// 奖励预览专用：直接覆盖 shopIcon 的 sizeDelta（不走 _applyStyle / isGiftHengItem 那套商店口径）。
+    /// 供 BoxAwardTip 月榜浮层按版面顺序指定每个奖励图标的大小。
+    /// </summary>
+    public void SetPreviewIconSize(Vector2 size)
+    {
+        if (shopIcon == null) return;
+        shopIcon.rectTransform.sizeDelta = size;
+    }
+
     // ======================= 复购弹窗：奖励图标按资源类型定尺寸 =======================
 
     /// <summary>Prefab 上 shopIcon 的默认尺寸 / 位置（复购图标覆盖前先还原，避免池子复用残留）</summary>

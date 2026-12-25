@@ -388,7 +388,7 @@ public class FishInfoController : MonoBehaviour
         // 条件 1：等级达标（HexWord 双模式：六边形 / 拼字任一达标即可）
         // 进度语义：CurrentXxxStage = 「当前待玩的关卡」，通关 N 关后变为 N+1。
         // 解锁点：通关第 38 关后（进度到 39）解锁（= 39 关开始可玩竞速）；
-        // 露出点：通关第 34 关后（进度到 35）先显示带锁入口，提示「第39关」。
+        // 2026-12-24 起未解锁前不再露出带锁入口，整块隐藏，动态「第X关」提示已停用。
         bool isLevelReached =
             GameDataManager.Instance.UserData.CurrentHexStage >= AppGameSettings.UnlockRequirements.FishOpenLevel
             || GameDataManager.Instance.UserData.CurrentChessStage >= AppGameSettings.UnlockRequirements.FishOpenLevel;
@@ -1355,7 +1355,10 @@ public class FishInfoController : MonoBehaviour
     ///   · Dragon 组（19~21「跃门」）：★ 仅第 4 轮（最终轮）完成挑战（跑到终点完赛）+1，
     ///     不限名次（第 1 名及其他完赛名次都算）；前 3 轮完赛、第 4 轮未跑完均不计；
     ///   · Speed 组（16~18「竞速」）：本局晋级（IsQualified）再 +1。
-    /// 成功结算（MatchSuccess）与失败结算（CompetitionFail）都会调用本方法，靠 achieveCounted 防重。
+    /// 上报时机（靠 achieveCounted 防一局重复计数）：
+    ///   · 拼字结算页上本轮竞速刚好结束（MatchFishTable.CheckFishBtn → RefreshRaceProgress 置 isRoundOver）时先报一次，
+    ///     让本轮完成的竞速成就横幅就在当前拼字结算页弹出；
+    ///   · 竞速成功结算（MatchSuccess）与失败结算（CompetitionFail）再调一次兜底（已报过则跳过）。
     /// 累计值与三档推进由 AchieveSaveDatas.UpdateAchieveItemData 负责，这里只报组首档位。
     /// </summary>
     public void ReportKoiAchievements()

@@ -344,7 +344,114 @@ public class AchieveSaveDatas
        
         achieveSaveDatalist.Remove(curAchieveSaveData);
     }
-    
+
+    /// <summary>
+    /// 取 <see cref="achieveSaveDatalist"/> 中第一条「已完成未领奖（iscomplete && !iscliam）」的成就类型 ID；
+    /// 与 <see cref="AchievementManager.InitFinishAchieveTable"/> 的弹出顺序/口径保持一致，无则返回 -1。
+    /// </summary>
+    public int GetFirstCompletedUnclaimedAchieveId()
+    {
+        if (achieveSaveDatalist == null) return -1;
+        foreach (var e in achieveSaveDatalist)
+        {
+            if (e != null && e.iscomplete && !e.iscliam)
+                return e.achieveTypeId;
+        }
+        return -1;
+    }
+
+    // ==================== GM 调试：整组累计次数直接设为指定值 ====================
+
+    /// <summary>
+    /// GM：读取某组累计型成就（组首 startType，三档 startType..startType+2）当前的累计总次数。
+    /// 取组内未归档档 progressvalue 的最大值；已归档（finishAchieveList）档按配置 needValue 计。
+    /// </summary>
+    public int DebugGetAchieveGroupProgress(AchieveType startType)
+    {
+        int startId = (int)startType;
+        int max = 0;
+
+        if (achieveSaveDatalist != null)
+        {
+            foreach (var e in achieveSaveDatalist)
+            {
+                if (e == null || e.achieveTypeId < startId || e.achieveTypeId > startId + 2) continue;
+                if (e.progressvalue > max) max = e.progressvalue;
+            }
+        }
+
+        if (finishAchieveList != null && AchievementManager.Instance != null)
+        {
+            foreach (var e in finishAchieveList)
+            {
+                if (e == null || e.achieveTypeId < startId || e.achieveTypeId > startId + 2) continue;
+                AchieveDataItem item = AchievementManager.Instance.GetAchieveItemById((AchieveType)e.achieveTypeId);
+                if (item != null && item.needValue > max) max = item.needValue;
+            }
+        }
+        return max;
+    }
+
+    /// <summary>
+    /// GM：把某组累计型成就的「累计总次数」直接设为 totalCount（覆盖原值，不是累加）。
+    /// 语义等价于「从 0 累计 totalCount 次」按配置阈值（needValue）还原三档状态：
+    ///   · 已归档（finishAchieveList）的档位保持不动，不撤销已完成/已领奖记录；
+    ///   · 组内未归档的行先全部清掉，再按档依次重建：
+    ///       达到阈值的档 → iscomplete=true、progressvalue=needValue（待拼字结算页弹横幅后归档）；
+    ///       首个未达标的档 → progressvalue=totalCount、iscomplete=false，更后的档不建档。
+    /// 例（晋级 10/100/1000）：设 9 → 1 档 9/10 进行中；设 10 → 1 档完成、2 档 10/100 进行中；
+    ///   设 250 → 1/2 档完成、3 档 250/1000 进行中；设 1000 → 三档全部完成。
+    /// </summary>
+    public void DebugSetAchieveGroupProgress(AchieveType startType, int totalCount)
+    {
+        if (AchievementManager.Instance == null) return;
+
+        if (totalCount < 0) totalCount = 0;
+        int startId = (int)startType;
+
+        // 清掉该组未归档的行（按新值重建：达标则完成、不达标则回到进行中）
+        if (achieveSaveDatalist != null)
+            achieveSaveDatalist.RemoveAll(e => e != null && e.achieveTypeId >= startId && e.achieveTypeId <= startId + 2);
+
+        for (int t = 0; t < 3; t++)
+        {
+            AchieveType type = (AchieveType)(startId + t);
+
+            // 已归档档位不动，避免重复建档串掉「已完成成就」列表
+            if (finishAchieveList != null && finishAchieveList.Exists(e => e != null && e.achieveTypeId == (int)type))
+                continue;
+
+            AchieveDataItem item = AchievementManager.Instance.GetAchieveItemById(type);
+            if (item == null) continue;
+            int need = Mathf.Max(1, item.needValue);
+
+            if (totalCount >= need)
+            {
+                achieveSaveDatalist.Add(new AchieveSaveData
+                {
+                    startAchieveTypeId = startId,
+                    achieveTypeId = (int)type,
+                    progressvalue = need,
+                    iscomplete = true,
+                    iscliam = false,
+                    finishTime = DateTime.Now.ToString()
+                });
+            }
+            else
+            {
+                achieveSaveDatalist.Add(new AchieveSaveData
+                {
+                    startAchieveTypeId = startId,
+                    achieveTypeId = (int)type,
+                    progressvalue = totalCount,
+                    iscomplete = false,
+                    iscliam = false
+                });
+                break;
+            }
+        }
+    }
+
 }
 
 /// <summary>

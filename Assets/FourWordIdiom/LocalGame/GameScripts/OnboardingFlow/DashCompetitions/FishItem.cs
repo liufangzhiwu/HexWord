@@ -189,7 +189,8 @@ public class FishItem : MonoBehaviour
                 GameDataManager.Instance.UserData.UserName = FishInfoController.Instance.GeneratePlayerName();
                 AnalyticMgr.NameChange(GameDataManager.Instance.UserData.UserName);
             }
-            userName.text = GameDataManager.Instance.UserData.UserName;
+            // ★ 玩家自己的名称恒定显示「你」，不展示账号昵称（AI 分支仍显示 ainame）
+            userName.text = "你";
             userLevel.text= $"{MultilingualManager.Instance.GetString("Level")} {GameDataManager.Instance.UserData.CurrentHexStage}"; 
             targetcount.text = GameDataManager.Instance.FishUserSave.Puzzleprogress.ToString();
         }
@@ -197,8 +198,9 @@ public class FishItem : MonoBehaviour
        
         isclaim = false;
 
-        // ★ 未开局的隐藏态要在每次数据重绑后重新应用（对象池复用、AI 数据二次赋值都会走 LoadPanelUI → InitUI）
-        if (_shadowHidden) HideShadowImmediate();
+        // ★ 进入界面即显示鱼：每次数据重绑（对象池复用、AI 数据二次赋值都会走 LoadPanelUI → InitUI）
+        //   都把 shadow 恢复为原始缩放，避免沿用对象池上一次残留的隐藏态(0)
+        ResetShadowScale();
 
         userLevel.transform.DOMoveZ(0, 0.5f).OnComplete(() =>
         {
@@ -265,8 +267,9 @@ public class FishItem : MonoBehaviour
     }
 
     /// <summary>
-    /// 未点「开始」：鱼本体（prefab 里的 shadow 节点，含鱼身与词量气泡）直接缩到 0，不播动画。
-    /// 只改缩放，不动坐标，玩家点开始后仍从起点游出。
+    /// （已停用）旧流程「未点开始时把鱼本体 shadow 缩到 0」。
+    /// 2026-12-24 起进入竞速界面即显示鱼、开轮在 CompetitionStart 完成，不再调用本方法；
+    /// 保留仅为兼容，勿再用于进入界面的隐藏态。
     /// </summary>
     public void HideShadowImmediate()
     {
@@ -363,7 +366,8 @@ public class FishItem : MonoBehaviour
         }
         else
         {
-            userName.text = GameDataManager.Instance.UserData.UserName;
+            // ★ 玩家自己的名称恒定显示「你」，不展示账号昵称（AI 分支仍显示 ainame）
+            userName.text = "你";
             userLevel.text = $"{MultilingualManager.Instance.GetString("Level")} {GameDataManager.Instance.UserData.CurrentChessStage}";
             targetcount.text = GameDataManager.Instance.FishUserSave.Puzzleprogress.ToString();
             if (GameDataManager.Instance.FishUserSave.Puzzleprogress <= AppGameSettings.FishTargetWordCount)

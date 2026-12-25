@@ -51,6 +51,23 @@ public class CompetitionStart : UIWindow
         RefreshActivityTime();
 
         AudioManager.Instance.PlaySoundEffect("ShowUI");
+
+        // ★ 成就横幅默认只在拼字结算页 ChessFinishView 弹出（InitFinishAchieveTable → ClaimAchieveItemData
+        //   弹出即归档、移出 achieveSaveDatalist，故同一成就不会重复弹）；本面板默认不弹，
+        //   只有 MatchSuccess 认定「从拼字界面进入竞速结算且完成晋级类竞速成就」后显式调
+        //   ShowFinishedAchieveBanner() 才在本面板补弹。
+    }
+
+    /// <summary>
+    /// 在当前打开的开始面板上弹出「已完成未领奖」的成就横幅。
+    /// 复用 AchievementManager.InitFinishAchieveTable（挂到本面板 transform 下，弹出即 Claim 归档、
+    /// 移出 achieveSaveDatalist → 后续拼字结算页不会再重复弹同一条）。
+    /// 调用时机：CompetitionStart 已 ShowPanel 打开之后（见 MatchSuccess.OnCloseBtn）。
+    /// </summary>
+    public void ShowFinishedAchieveBanner()
+    {
+        if (AchievementManager.Instance == null) return;
+        AchievementManager.Instance.InitFinishAchieveTable(transform);
     }
 
     /// <summary>
@@ -104,30 +121,26 @@ public class CompetitionStart : UIWindow
         if (titleText != null)
             SetAutoFitText(titleText, fish.GetMatchText(fish.GetRoundTitleKey(round)));
 
-        // 正文：CarpMatchStartDes 在表里是一整句「率先答对 {0} 个词赢得惊喜奖励！前 {1} 名晋级下一轮！」，
+        // 正文：表里是一整句「率先答对 {0} 个词赢得惊喜奖励！…」，
         // 界面上拆成 targettips（词量行）+ nexttips（晋级行）两个文本节点。
         // ★ 开始界面数字用 #DD4400（字号 70），竞速活动页用 #FFDC74，两套分开；语言表里只放纯数字。
+        // ★ 按轮次选 nexttips 文案 key（2026-12-25 口径）：
+        //   第 1/2 轮 → CarpMatchStartDes（…前 {1} 名晋级下一轮！）
+        //   第 3 轮   → CarpMatchStartDes1（…第 {1} 名晋级下一轮！）
+        //   第 4 轮   → CarpMatchStartDes2（…第 {1} 名完成跃门挑战！）
+        string desKey = round >= 4 ? "CarpMatchStartDes2"
+                      : round == 3 ? "CarpMatchStartDes1"
+                      : "CarpMatchStartDes";
+        string desTemplate = fish.GetMatchText(desKey);
+        // 表里缺该 key（GetMatchText 回落返回 key 本身）时退回 CarpMatchStartDes
+        if ((string.IsNullOrEmpty(desTemplate) || desTemplate == desKey) && desKey != "CarpMatchStartDes")
+            desTemplate = fish.GetMatchText("CarpMatchStartDes");
+
         string full = FishInfoController.FormatMatchText(
-            fish.GetMatchText("CarpMatchStartDes"),
+            desTemplate,
             FishInfoController.FormatStartMatchNumber(targetWordCount),
             FishInfoController.FormatStartMatchNumber(upNumber));
         SplitStartDescription(full, out string wordLine, out string upLine);
-
-        // ★ 当 KoiTurn.UpNumber = 1 时，改读 CarpMatchStartDes1（文案同样是「率先答对{0}个词赢得惊喜奖励!第{1}名晋级下一轮!」整句）。
-        //   与 CarpMatchStartDes 一样支持 {0}/{1} 占位（依次填目标词量、晋级人数），且同样拆成
-        //   targettips（词量行）+ nexttips（晋级行）两段；表里缺该 key 时回落原拆解结果。
-        if (upNumber == 1)
-        {
-            string des1Template = fish.GetMatchText("CarpMatchStartDes1");
-            if (!string.IsNullOrEmpty(des1Template) && des1Template != "CarpMatchStartDes1")
-            {
-                string des1Full = FishInfoController.FormatMatchText(
-                    des1Template,
-                    FishInfoController.FormatStartMatchNumber(targetWordCount),
-                    FishInfoController.FormatStartMatchNumber(upNumber));
-                SplitStartDescription(des1Full, out wordLine, out upLine);
-            }
-        }
 
         SetAutoFitText(targettips, wordLine);
         SetAutoFitText(nexttips, upLine);
@@ -213,22 +226,47 @@ public class CompetitionStart : UIWindow
         // 避免"弹窗还在淡出、匹配页已经盖上来了"的叠层。
         DOVirtual.DelayedCall(pressFeedbackDelay, () =>
         {
+            
+            if (GameCoreManager.Instance.PanelState == PanelState.MainMenuPanel)
+            {
+                SystemManager.Instance.HidePanel(PanelType.PrimaryInterface);
+            }else if (GameCoreManager.Instance.PanelState == PanelState.GamePingPanel)
+            {
+                SystemManager.Instance.HidePanel(PanelType.ChessPlayArea);
+            }else if (GameCoreManager.Instance.PanelState == PanelState.GameXiaoPanel)
+            {
+                SystemManager.Instance.HidePanel(PanelType.GamePlayArea);
+            }else if (GameCoreManager.Instance.PanelState == PanelState.GameHexPanel)
+            {
+                SystemManager.Instance.HidePanel(PanelType.HexGamePlayArea);
+            }
+            else if (GameCoreManager.Instance.PanelState == PanelState.FinishPingPanel)
+            {
+                SystemManager.Instance.HidePanel(PanelType.ChessFinishView);
+            }
+
+            SystemManager.Instance.HidePanel(PanelType.HeaderSection);
+            
             SystemManager.Instance.HidePanel(PanelType.CompetitionStart, true,
                 () => SystemManager.Instance.ShowPanel(PanelType.ZenRankStartScreen));
+
+            
         }, true);
     }
 
     /// <summary>
-    /// 假匹配结束 → 只打开竞速面板。
-    /// ★ 正式开局（OpenRoundTime / 打点 / 禁结算成就表）移到 DashCompetition 的「开始」按钮上：
-    ///   匹配完成只是「找到了对手」，玩家点开始才算比赛正式计时。
+    /// 假匹配结束 → 正式开轮并打开竞速面板（2026-12-24 口径）。
+    /// ★ 点「开始/加入」即开启竞速活动轮次：假匹配一完成就 OpenRoundTime（清进度 / 开计时 / 打点），
+    ///   并进入 DashCompetition；此时 roundstarttime 非空，鱼直接显示、开始按钮常驻，
+    ///   玩家点 DashCompetition 的开始按钮直接进入关卡答题（不再做二次开轮）。
     /// </summary>
     private void EnterCompetition()
     {
-        // ★ 标记「已匹配待开始」：点加入 + 假匹配已完成，但玩家还没在 DashCompetition 点「开始」。
-        //   此后从主页/结算再点入口，走 NeedMatchOnEntry() → 直接进 DashCompetition，不再重复匹配。
-        //   标记在 OpenRoundTime（点开始）或 ResetFishData（结算/失败）时清除。
-        GameDataManager.Instance.FishUserSave.hasMatched = true;
+        var save = GameDataManager.Instance.FishUserSave;
+        // 正式开轮：清玩家进度 / 开计时 / 打点（OpenRoundTime 不清 AI 数据，也不再需要 hasMatched 标记）
+        save.OpenRoundTime();
+        AchievementManager.Instance.DisableFinishAchieveTable();
+        AnalyticMgr.ActivityBegin("竞速活动");
         SystemManager.Instance.ShowPanel(PanelType.DashCompetition);
     }
 

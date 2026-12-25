@@ -61,7 +61,7 @@ public class MatchFishTable : MonoBehaviour
                 StartCoroutine(CoEnterFishAfterSettlement(finishView));
             return;
         }
-
+        
         EnterFish();
     }
 
@@ -92,7 +92,28 @@ public class MatchFishTable : MonoBehaviour
         }
         else
         {
-            SystemManager.Instance.ShowPanel(PanelType.DashCompetition);
+            
+            if (GameCoreManager.Instance.PanelState == PanelState.MainMenuPanel)
+            {
+                SystemManager.Instance.HidePanel(PanelType.PrimaryInterface);
+            }else if (GameCoreManager.Instance.PanelState == PanelState.GamePingPanel)
+            {
+                SystemManager.Instance.HidePanel(PanelType.ChessPlayArea);
+            }else if (GameCoreManager.Instance.PanelState == PanelState.GameXiaoPanel)
+            {
+                SystemManager.Instance.HidePanel(PanelType.GamePlayArea);
+            }else if (GameCoreManager.Instance.PanelState == PanelState.GameHexPanel)
+            {
+                SystemManager.Instance.HidePanel(PanelType.HexGamePlayArea);
+            }else if (GameCoreManager.Instance.PanelState == PanelState.FinishPingPanel)
+            {
+                SystemManager.Instance.HidePanel(PanelType.ChessFinishView);
+            }
+        
+            SystemManager.Instance.HidePanel(PanelType.HeaderSection , true, () =>
+            {
+                SystemManager.Instance.ShowPanel(PanelType.DashCompetition);
+            });
         }
     }
     
@@ -137,6 +158,22 @@ public class MatchFishTable : MonoBehaviour
 
         // ② 通关节点刷新活动进度（玩家通关 / 进入主页 / 进入活动页 三处之一）
         FishInfoController.Instance.RefreshRaceProgress(FishInfoController.RaceRefreshReason.PlayerPass, passedWords);
+
+        // ★ 拼字结算页上本轮竞速刚好结束（如本关通关词量让玩家到达终点）→ 立即上报竞速成就：
+        //   原先只在进竞速活动弹 MatchSuccess / CompetitionFail 时才上报，结算页上永远不会「完成竞速成就」，
+        //   横幅也就弹不出来。这里提前上报，让本页的成就横幅环节（PlayRewardSequence → InitFinishAchieveTable）
+        //   立即弹出竞速成就横幅（弹出即 Claim 归档；之后结算页再调 Report 由 achieveCounted 防重）。
+        var save = GameDataManager.Instance.FishUserSave;
+        if (save != null && save.isRoundOver && !save.achieveCounted)
+        {
+            FishInfoController.Instance.ReportKoiAchievements();
+            if (save.achieveCounted)
+            {
+                // 成就状态与本局计数标记立即落盘，避免玩家在竞速结算前退出导致下次重复计数
+                GameDataManager.Instance.AchieveSaveDataList.SaveData();
+                save.SaveData();
+            }
+        }
     }
 
     /// <summary>上次已采样的关卡标识（关卡号×10+玩法）：RefreshEntryState 会重复调用，避免同一关重复采样</summary>
@@ -264,106 +301,91 @@ public class MatchFishTable : MonoBehaviour
     }
 
     /// <summary>
-    /// 刷新结算页竞速入口三态：隐藏 / 带锁显示（「第X关」）+ 不可点 / 解锁显示。
-    /// 口径：通关第 34 关后（进度变 35）露出带锁入口；通关第 38 关后（进度变 39）解锁；
-    ///      未解锁态不受竞速周时间窗影响，已解锁态沿用活动时间窗。
-    /// 说明：拼字结算页（ChessFinishView）与六边形结算页（StageFinishView）共用这一份逻辑。
+    /// 结算页锦鲤（竞速）入口刷新（2026-12-24 口径）：
+    ///   1) 未解锁前整块隐藏入口，不显示带锁态 / 动态「第X关」文案；
+    ///   2) 解锁条件同前：进度到 39（或老用户豁免）且速度采样≥9；
+    ///   3) 已解锁后沿用活动时间窗（每天 8:00 开、次日 0:00 关）。
+    /// 保留 <see cref="allowLockedEntry"/> 参数仅为兼容既有调用，语义上未解锁一律隐藏。
     /// </summary>
-    /// <param name="allowLockedEntry">
-    /// true  = 未解锁时也露出「带锁入口」（拼字结算页 / 主页的表现）。
-    /// false = 未解锁时整个入口隐藏，不显示锁头（六边形结算页口径，与 UnlockButton
-    ///         「未解锁直接隐藏按钮、不显示锁定态」保持一致）。
-    /// </param>
     public void RefreshEntryState(bool allowLockedEntry = true)
     {
         if (FishBtn == null || GameDataManager.Instance == null || GameDataManager.Instance.UserData == null) return;
 
         // ★ 答词速度采样（活动解锁前 9 关就开始）：结算页一进来就记一条，
-        //   与解锁状态 / 竞速时间窗 / 入口三态都无关。未解锁时入口是锁态、CheckFishBtn 不会执行，
+        //   与解锁状态 / 入口显隐无关。未解锁时入口整块隐藏、CheckFishBtn 不会执行，
         //   所以采样挂在这里，而不是 CheckFishBtn 里。
         TryRecordPassSpeed();
 
-        int progress = Mathf.Max(GameDataManager.Instance.UserData.CurrentHexStage,
-                                 GameDataManager.Instance.UserData.CurrentChessStage);
         bool isUnlocked = FishInfoController.Instance.IsOpen();
-        bool isShow = progress > AppGameSettings.ShowRequirements.FishShowLevel || isUnlocked;
+        Transform parent = FishBtn.transform.parent;
 
-        bool isVisible = isShow;
-        if (isShow && isUnlocked)
+        // 未解锁：整块隐藏入口，收起锁图标与所有活动状态
+        if (!isUnlocked)
         {
-            // 新玩家先补一份竞速时间窗，否则 GetOpenFishFunction() 恒 false → 入口永远不出现
-            FishInfoController.Instance.EnsureFishTimeWindow();
-            isVisible = FishInfoController.Instance.GetOpenFishFunction();
+            HideFishEntry();
+            return;
         }
 
-        Transform parent = FishBtn.transform.parent;
+        // 已解锁：先补一份竞速时间窗，否则 GetOpenFishFunction() 恒 false → 入口永远不出现
+        FishInfoController.Instance.EnsureFishTimeWindow();
+        bool isVisible = FishInfoController.Instance.GetOpenFishFunction();
         if (parent != null) parent.gameObject.SetActive(isVisible);
         if (!isVisible) return;
 
-        bool isLocked = !isUnlocked;
-
-        // 不允许展示锁定态时（六边形结算页），未解锁就整块隐藏，避免右侧莫名多出一把锁
-        if (isLocked && !allowLockedEntry)
-        {
-            FishBtn.interactable = false;
-            if (LockObj != null) LockObj.SetActive(false);
-            if (parent != null) parent.gameObject.SetActive(false);
-            return;
-        }
-        FishBtn.interactable = !isLocked;
-        if (LockObj != null) LockObj.SetActive(isLocked);
+        FishBtn.interactable = true;
+        if (LockObj != null) LockObj.SetActive(false);
 
         Image fishIcon = matchfishImage;
         if (fishIcon != null)
         {
             Color c = fishIcon.color;
-            c.a = isLocked ? 0.5f : 1f;
+            c.a = 1f;
             fishIcon.color = c;
         }
 
-        if (isLocked)
-        {
-            FishBtn.gameObject.SetActive(true);
-            ShowLockedState();
-        }
-        else CheckFishBtn();
+        CheckFishBtn();
     }
 
     /// <summary>
-    /// 未解锁态渲染：锁图标 + 「第X关」提示文案，并收起排名 / 领取 / 网络等状态。
-    /// 说明：fishTime 预制体默认带残留时间文本，锁态必须显式刷新，否则会显示成旧的时间串。
+    /// 未解锁时整块隐藏锦鲤入口：按钮、父节点、锁图标、「第X关」文本与底板、排名/领取/网络状态一并收起。
+    /// 保留 ShowLockedState 方法名仅为兼容既有调用点，语义已改为隐藏（不再展示锁态）。
     /// </summary>
-    /// <param name="showTimeBg">是否显示 fishTime 的底板 Image</param>
     public void ShowLockedState(bool showTimeBg = true)
     {
-        if (FishBtn != null) FishBtn.interactable = false;
+        HideFishEntry();
+    }
 
-        string lockTip = $"第{FishInfoController.Instance.GetExpectedUnlockLevel()}关";
+    private void HideFishEntry()
+    {
+        if (FishBtn != null)
+        {
+            FishBtn.interactable = false;
+            FishBtn.gameObject.SetActive(false);
+            Transform parent = FishBtn.transform.parent;
+            if (parent != null) parent.gameObject.SetActive(false);
+        }
+        if (LockObj != null) LockObj.SetActive(false);
         if (fishTime != null)
         {
-            fishTime.gameObject.SetActive(true);
-            fishTime.text = lockTip;
+            fishTime.gameObject.SetActive(false);
+            if (fishTime.transform.parent != null)
+            {
+                Image bg = fishTime.transform.parent.GetComponent<Image>();
+                if (bg != null) bg.enabled = false;
+            }
         }
-
         if (rankimage != null) rankimage.gameObject.SetActive(false);
         if (claimObj != null) claimObj.gameObject.SetActive(false);
         if (fishwifiimage != null) fishwifiimage.gameObject.SetActive(false);
-
-        if (LockObj != null)
-        {
-            LockObj.SetActive(true);
-            Text lockText = LockObj.GetComponentInChildren<Text>(true);
-            if (lockText != null) lockText.text = lockTip;
-        }
     }
     
 
     public void UpdateFishTime(string time="")
     {
-        //  1. 拦截未解锁状态（锁图标 + 「第X关」文案）
+        //  1. 未解锁：整块隐藏入口（不再显示锁图标 / 「第X关」文案）
         if (!FishInfoController.Instance.IsOpen())
         {
-            ShowLockedState(true);
+            HideFishEntry();
             return; 
         }
         //  断网态由 UpdateFishRank 统一渲染（隐藏文本），这里不要反向点亮文本
@@ -385,10 +407,10 @@ public class MatchFishTable : MonoBehaviour
     /// </summary>
     public void UpdateFishRank()
     {
-        // 1) 未解锁：锁图标 + 「第X关」
+        // 1) 未解锁：整块隐藏入口
         if (!FishInfoController.Instance.IsOpen())
         {
-            ShowLockedState(false);
+            HideFishEntry();
             return;
         }
 

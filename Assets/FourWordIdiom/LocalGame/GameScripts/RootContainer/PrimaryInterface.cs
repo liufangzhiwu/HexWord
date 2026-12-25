@@ -638,7 +638,25 @@ public class PrimaryInterface : UIWindow
             }
             else
             {
-                SystemManager.Instance.ShowPanel(PanelType.DashCompetition);
+                
+                if (GameCoreManager.Instance.PanelState == PanelState.MainMenuPanel)
+                {
+                    SystemManager.Instance.HidePanel(PanelType.PrimaryInterface);
+                }else if (GameCoreManager.Instance.PanelState == PanelState.GamePingPanel)
+                {
+                    SystemManager.Instance.HidePanel(PanelType.ChessPlayArea);
+                }else if (GameCoreManager.Instance.PanelState == PanelState.GameXiaoPanel)
+                {
+                    SystemManager.Instance.HidePanel(PanelType.GamePlayArea);
+                }else if (GameCoreManager.Instance.PanelState == PanelState.GameHexPanel)
+                {
+                    SystemManager.Instance.HidePanel(PanelType.HexGamePlayArea);
+                }
+        
+                SystemManager.Instance.HidePanel(PanelType.HeaderSection , true, () =>
+                {
+                    SystemManager.Instance.ShowPanel(PanelType.DashCompetition);
+                });
             }
         }
         else
@@ -658,8 +676,7 @@ public class PrimaryInterface : UIWindow
     
     private void UpdateFishTime(string time="")
     {
-        // 未解锁态由 CheckFishBtnUI 统一渲染（锁图标 + 「第X关」文案），
-        // 这里不能被活动时间文本覆盖，否则锁态下会显示成时间串。
+        // 未解锁时入口整块隐藏（CheckFishBtnUI 统一控制），这里不能被活动时间文本反向点亮。
         if (!FishBtn.interactable) return;
 
         // 断网态由 UpdateFishRank 统一渲染（wifi 图标 + 隐藏文本），这里不要反向把文本点亮
@@ -678,24 +695,21 @@ public class PrimaryInterface : UIWindow
     
     /// <summary>
     /// 竞速入口角标与状态刷新（需求口径）：
-    ///   1) 未解锁        → 锁态「第X关」，无任何活动状态；
-    ///   2) 断网          → 断网态（wifi 图标 + 图标置灰 + 隐藏文本/角标），点击只提示、不进活动页；
-    ///   3) 本轮已结束未领 → 角标变感叹号，文本「已完成」，提示可进入结算；
-    ///   4) 有排名        → 角标「#N」，与莲心榜同格式；
-    ///   5) 无排名        → 无角标。
+    ///   0) 未解锁        → 入口整块隐藏（CheckFishBtnUI 控制），不显示带锁态；
+    ///   1) 断网          → 断网态（wifi 图标 + 图标置灰 + 隐藏文本/角标），点击只提示、不进活动页；
+    ///   2) 本轮已结束未领 → 角标变感叹号，文本「已完成」，提示可进入结算；
+    ///   3) 有排名        → 角标「#N」，与莲心榜同格式；
+    ///   4) 无排名        → 无角标。
     /// 文本三态（未加入=活动剩余时间 / 进度中=a/X / 完成=已完成）由 GetEntryText() 统一给出。
     /// </summary>
     private void UpdateFishRank()
     {
-        // ---------- 1) 未解锁：锁态 ----------
+        // ---------- 0) 未解锁：入口整块隐藏，不渲染带锁态 ----------
         if (!FishBtn.interactable)
         {
-            fishtimetext.gameObject.SetActive(true);
-            fishtimetext.text = $"第{FishInfoController.Instance.GetExpectedUnlockLevel()}关";
-            SetFishTimeBg(true);
-            HideFishRankBadge();
-            FishClaim.gameObject.SetActive(false);
-            fishwifiimage.gameObject.SetActive(false);
+            FishBtn.gameObject.SetActive(false);
+            if (FishBtn.transform.parent != null)
+                FishBtn.transform.parent.gameObject.SetActive(false);
             return;
         }
 
@@ -952,57 +966,37 @@ public class PrimaryInterface : UIWindow
                   GameDataManager.Instance.UserData.CurrentChessStage);
 
     /// <summary>
-    /// 捕鱼（锦鲤竞速）入口：显隐 + 未解锁态（锁图标 + 动态「第X关」文案 + 图标半透明）
-    /// 口径对齐限时灯笼 / 每日任务：
-    ///   1) 通关第 34 关后（进度变 35）就露出入口，此时是带锁态；
-    ///   2) 解锁需同时满足：进度到 39 且速度采样≥9；锁态文案显示 GetExpectedUnlockLevel() 动态预计解锁关；
-    ///   3) 未解锁态的显示不受竞速周时间窗影响（时间窗只约束已解锁玩家的活动入口）。
+    /// 捕鱼（锦鲤竞速）入口显隐（2026-12-24 口径）：
+    ///   1) 未解锁前整块隐藏入口，不显示带锁态 / 动态「第X关」文案；
+    ///   2) 解锁条件同前：进度到 39（或老用户豁免）且速度采样≥9；
+    ///   3) 已解锁后沿用活动时间窗（每天 8:00 开、次日 0:00 关）。
     /// </summary>
     private void CheckFishBtnUI()
     {
         bool isUnlocked = FishInfoController.Instance.IsOpen();
-        bool isShow = CurrentProgressStage > AppGameSettings.ShowRequirements.FishShowLevel || isUnlocked;
-        if (FishBtn.transform.parent != null)
-            FishBtn.transform.parent.gameObject.SetActive(isShow);
-        if (!isShow) return;
+        Transform parent = FishBtn.transform.parent;
 
-        // 已解锁：沿用活动时间窗；新玩家先进存档补一份时间窗，否则 GetOpenFishFunction() 恒 false
-        bool isVisible = isShow;
-        if (isUnlocked)
+        // 未解锁：整块隐藏入口（含锁图标 / 第X关文案 / 半透明图标一并收起）
+        if (!isUnlocked)
         {
-            FishInfoController.Instance.EnsureFishTimeWindow();
-            isVisible = FishInfoController.Instance.GetOpenFishFunction();
-            if (FishBtn.transform.parent != null)
-                FishBtn.transform.parent.gameObject.SetActive(isVisible);
-        }
-
-        bool isLocked = !isUnlocked;
-        FishBtn.interactable = !isLocked;
-        if (fishLock != null) fishLock.SetActive(isLocked);
-
-        Image fish = FishBtn.transform.childCount > 0 ? FishBtn.transform.GetChild(0).GetComponent<Image>() : null;
-        if (isLocked)
-        {
-            FishBtn.gameObject.SetActive(true);
-            if (fishtimetext != null)
-            {
-                fishtimetext.gameObject.SetActive(true);
-                fishtimetext.text = $"第{FishInfoController.Instance.GetExpectedUnlockLevel()}关";
-                if (fishtimetext.transform.parent != null)
-                {
-                    Image bg = fishtimetext.transform.parent.GetComponent<Image>();
-                    if (bg != null) bg.enabled = true;
-                }
-            }
-            if (fish != null) fish.color = new Color(1, 1, 1, 0.5f);
-            // 隐藏其他活动状态相关的图标
-            if (fishrankimage != null) fishrankimage.gameObject.SetActive(false);
-            if (FishClaim != null) FishClaim.gameObject.SetActive(false);
-            if (fishwifiimage != null) fishwifiimage.gameObject.SetActive(false);
+            FishBtn.interactable = false;
+            FishBtn.gameObject.SetActive(false);
+            if (fishLock != null) fishLock.SetActive(false);
+            if (parent != null) parent.gameObject.SetActive(false);
             return;
         }
 
+        // 已解锁：先补一份竞速时间窗（否则 GetOpenFishFunction() 恒 false），再按活动时间窗显隐
+        FishInfoController.Instance.EnsureFishTimeWindow();
+        bool isVisible = FishInfoController.Instance.GetOpenFishFunction();
+        if (parent != null) parent.gameObject.SetActive(isVisible);
+
+        FishBtn.interactable = true;
+        if (fishLock != null) fishLock.SetActive(false);
+
+        Image fish = FishBtn.transform.childCount > 0 ? FishBtn.transform.GetChild(0).GetComponent<Image>() : null;
         if (fish != null) fish.color = Color.white;
+
         // 活动未开（入口已隐藏）时不再跑排名刷新协程，避免空转
         if (!isVisible) return;
 
@@ -2000,6 +1994,22 @@ public class PrimaryInterface : UIWindow
     /// </summary>
     public void OnPlayClick()
     {
+        PlayStage(false);
+    }
+
+    /// <summary>
+    /// 竞速活动「开始」按钮落点：强制进入拼字玩法（ChessPlayArea）。
+    /// 体力检查与主页「开始」完全复用同一套逻辑（体力不足仍弹 EnergyScreen），
+    /// 差别仅在：固定走拼字玩法、并先收起可能残留的结算页 / 模式选择页
+    /// （从结算页点竞速入口进来时这些界面一直开着，不收起会盖在拼字关卡上）。
+    /// </summary>
+    public void OnPlayChessStage()
+    {
+        PlayStage(true);
+    }
+
+    private void PlayStage(bool forceChess)
+    {
         bool hasUnfinishedSave = (GameDataManager.Instance.UserData.levelMode == 2 && ChessStageController.Instance.HasUnfinishedSave());
         bool hasUnlimitedEnergy = GameDataManager.Instance.UserData.HasUnlimitedEnergy();
         if (!hasUnfinishedSave&& !hasUnlimitedEnergy)
@@ -2019,10 +2029,23 @@ public class PrimaryInterface : UIWindow
             // 顺手保存一下扣完体力后的最新数据
             GameDataManager.Instance.CommitGameData();
         }
+
+        // 强制拼字玩法时先收起残留的结算页 / 模式选择页：
+        // 从结算页点竞速入口进来时它们一直开着，不收起会表现为「点开始回到结算页」。
+        if (forceChess)
+        {
+            if (SystemManager.Instance.PanelIsShowing(PanelType.ChessFinishView))
+                SystemManager.Instance.HidePanel(PanelType.ChessFinishView, false);
+            if (SystemManager.Instance.PanelIsShowing(PanelType.StageFinishView))
+                SystemManager.Instance.HidePanel(PanelType.StageFinishView, false);
+            if (SystemManager.Instance.PanelIsShowing(PanelType.SelectMode))
+                SystemManager.Instance.HidePanel(PanelType.SelectMode, false);
+        }
         
         try
         {
-            switch (GameDataManager.Instance.UserData.levelMode)
+            int mode = forceChess ? 2 : GameDataManager.Instance.UserData.levelMode;
+            switch (mode)
             {
                 case 1:
                     StageHexController.Instance.SetStageData(StageHexController.Instance.CurrentStage);
@@ -2043,22 +2066,30 @@ public class PrimaryInterface : UIWindow
         
         if (SystemManager.Instance.PanelIsShowing(PanelType.HeaderSection))
         {
-            SystemManager.Instance.HidePanel(PanelType.HeaderSection,true, OnEnterStageClick);
+            SystemManager.Instance.HidePanel(PanelType.HeaderSection,true, () => OnEnterStage(forceChess));
             SystemManager.Instance.HidePanel(PanelType.PrimaryInterface);
         }
         else
         {
             if (SystemManager.Instance.PanelIsShowing(PanelType.PrimaryInterface))
             {
-                SystemManager.Instance.HidePanel(PanelType.PrimaryInterface, true, OnEnterStageClick);
+                SystemManager.Instance.HidePanel(PanelType.PrimaryInterface, true, () => OnEnterStage(forceChess));
             }
             else
             {
-                OnEnterStageClick();
+                OnEnterStage(forceChess);
             }
         }
 
         Game.self.Ads.OnEnterGameScene();
+    }
+
+    private static void OnEnterStage(bool forceChess)
+    {
+        if (forceChess)
+            SystemManager.Instance.ShowPanel(PanelType.ChessPlayArea);
+        else
+            OnEnterStageClick();
     }
     
     private Sprite LoadheadIcon(string showIcon)

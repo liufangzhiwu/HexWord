@@ -86,6 +86,8 @@ public class ChessFinishView : UIWindow
     private bool _hasPlayedRewardSequence = false;
     // 本页「插屏 + 成就横幅」环节是否已走完（竞速入口据此等待后再跳转，见 IsSettlementEffectsDone）
     private bool _settlementEffectsStageDone = true;
+    // 再次回到本页时补弹成就横幅的协程（防止重复启动）
+    private Coroutine _pendingAchieveBannerRoutine = null;
 
     /// <summary>
     /// 结算页的「插屏已关闭 + 成就横幅已挂到结算页」是否完成。
@@ -955,6 +957,16 @@ public class ChessFinishView : UIWindow
             nextStageBtn.gameObject.SetActive(true);
             nextStageBtn.gameObject.GetComponent<CanvasGroup>().alpha = 1;
 
+            // ★ 本局竞速结算（MatchSuccess / CompetitionFail）完成竞速成就后回到本页：
+            //   本页奖励序列不再重播 → 原来不会再走 PlayRewardSequence 里的 InitFinishAchieveTable，
+            //   完成的竞速成就横幅就弹不出来。这里补一次：等上层竞速结算 / 竞速开始 / 竞速活动页
+            //   全部关闭、真正回到结算页后，把「已完成未领奖」的成就横幅直接弹在本页
+            //   （弹出即 Claim 归档；已在竞速开始界面弹过的不会再弹）。
+            if (_pendingAchieveBannerRoutine != null)
+                StopCoroutine(_pendingAchieveBannerRoutine);
+            _settlementEffectsStageDone = false;
+            _pendingAchieveBannerRoutine = StartCoroutine(CoShowPendingAchieveBannerOnReShow());
+
             // 维持限时活动图标的状态
             if (_limitBtnTable._limitTimeEventButton.gameObject.activeSelf && IsLimitTimeReached())
             {
@@ -979,6 +991,54 @@ public class ChessFinishView : UIWindow
         }
         DailyTaskManager.Instance.UpdateMaxButterflyTime();
     }
+    /// <summary>
+    /// 再次回到结算页时补弹「已完成未领奖」的成就横幅（竞速结算完成竞速成就后回到本页走这里）。
+    /// 先等上层竞速结算页 / 竞速开始页 / 假匹配页 / 竞速活动页全部关闭，避免横幅盖在它们上面：
+    ///   · 从拼字结算页进入竞速、本轮结算未晋级 → 结算页关闭后直接在本页弹；
+    ///   · 本轮晋级 → MatchSuccess 关掉后先弹竞速开始页 CompetitionStart，晋级成就横幅已在
+    ///     CompetitionStart 上弹过并归档，这里只处理仍未弹过的（如同时完成的跃门成就）。
+    /// </summary>
+    private IEnumerator CoShowPendingAchieveBannerOnReShow()
+    {
+        while (SystemManager.Instance != null &&
+               (SystemManager.Instance.PanelIsShowing(PanelType.MatchSuccess)
+                || SystemManager.Instance.PanelIsShowing(PanelType.CompetitionFail)
+                || SystemManager.Instance.PanelIsShowing(PanelType.CompetitionStart)
+                || SystemManager.Instance.PanelIsShowing(PanelType.ZenRankStartScreen)
+                || SystemManager.Instance.PanelIsShowing(PanelType.ZenRankScreen)
+                || SystemManager.Instance.PanelIsShowing(PanelType.DashCompetition)))
+        {
+            yield return null;
+        }
+
+        // 等待期间本页已被关闭 / 切走 → 不再补弹
+        if (!isActiveAndEnabled || !SystemManager.Instance.PanelIsShowing(PanelType.ChessFinishView))
+        {
+            _settlementEffectsStageDone = true;
+            _pendingAchieveBannerRoutine = null;
+            yield break;
+        }
+
+        // 取数顺序与 InitFinishAchieveTable 一致：有已完成未领奖的就弹（弹出即 Claim 归档，不再重弹）
+        TryPopPendingAchieveBanner();
+
+        // 横幅已挂好 → 本环节完成（竞速入口若要等它，见 IsSettlementEffectsDone）
+        _settlementEffectsStageDone = true;
+        _pendingAchieveBannerRoutine = null;
+    }
+
+    /// <summary>
+    /// 结算页上把「已完成未领奖」的成就横幅弹出来（每次只弹一条，弹出即 Claim 归档，不再重弹）。
+    /// 取数顺序与 AchievementManager.InitFinishAchieveTable 一致；没有待弹成就时为空操作。
+    /// </summary>
+    private void TryPopPendingAchieveBanner()
+    {
+        if (AchievementManager.Instance == null || GameDataManager.Instance == null) return;
+        int pendingId = GameDataManager.Instance.AchieveSaveDataList.GetFirstCompletedUnclaimedAchieveId();
+        if (pendingId >= 0)
+            AchievementManager.Instance.InitFinishAchieveTable(transform);
+    }
+
     private IEnumerator AutoClickNextDelay()
     {
         yield return new WaitForSeconds(1.5f);
@@ -1295,7 +1355,9 @@ public class ChessFinishView : UIWindow
         int leafCollected = ChessStageController.Instance.CurrStageData.CollectedLeaves;
         if (leafCollected > 0)
         {
-            EventDispatcher.instance.TriggerUpdateLayerCoin(true, false, false);
+            // ★ 与结算链路其它弹窗一致传 showgap:true，保持 HeaderSection.Gap 常显，
+            //   避免 Gap 先隐藏、后续弹窗又恢复导致金币栏布局跳动一下。
+            EventDispatcher.instance.TriggerUpdateLayerCoin(true, false, false, true);
         }
 
         // =========================================
@@ -1667,13 +1729,17 @@ public class ChessFinishView : UIWindow
         }
 
         // 5. 捕鱼对战入口
-        // 口径与首页 CheckFishBtnUI 一致：通关第 34 关后露出带锁入口（提示「第39关」），
-        // 通关第 38 关后解锁；未解锁态不受竞速周时间窗影响。三态逻辑统一收在 MatchFishTable.RefreshEntryState。
+        // 口径与首页 CheckFishBtnUI 一致：未解锁前整块隐藏入口，解锁（进度到 39 或老用户豁免且采样≥9）后
+        // 沿用活动时间窗显示。显隐逻辑统一收在 MatchFishTable.RefreshEntryState。
         if (_matchFishtable != null && _matchFishtable.FishBtn != null)
         {
             // 先钉住「上一次更新前」的竞速进度，等飞入竞速动效落点后再刷成现在进度
             _matchFishtable.CapturePreviousEntryText();
             _matchFishtable.RefreshEntryState();
+            // ★ 本页竞速刷新刚完成本轮并上报了竞速成就：若本页奖励序列已走完（无等待的同步路径），
+            //   立即补弹一次成就横幅，保证本轮完成的竞速成就横幅就在当前拼字结算页弹出。
+            if (_settlementEffectsStageDone && _pendingAchieveBannerRoutine == null)
+                TryPopPendingAchieveBanner();
             if (_matchFishtable.FishBtn.interactable &&
                 _matchFishtable.FishBtn.transform.parent.gameObject.activeSelf)
             {

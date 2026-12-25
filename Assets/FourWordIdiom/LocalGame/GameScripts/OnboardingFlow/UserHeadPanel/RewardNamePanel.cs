@@ -41,7 +41,8 @@ public class RewardNamePanel : UIWindow
     {
         SystemManager.Instance.ShowPanel(PanelType.HeaderSection);
         yield return new WaitUntil(()=>SystemManager.Instance.PanelIsShowing(PanelType.HeaderSection));
-        EventDispatcher.instance.TriggerUpdateLayerCoin(true, false, false);
+        // ★ 传 showgap:true，保持 HeaderSection.Gap 常显，避免起名窗弹出时金币栏布局跳动。
+        EventDispatcher.instance.TriggerUpdateLayerCoin(true, false, false, true);
     }
 
     private void OnClaimReward()

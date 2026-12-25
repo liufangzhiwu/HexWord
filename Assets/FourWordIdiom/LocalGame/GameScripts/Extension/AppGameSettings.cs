@@ -70,7 +70,7 @@ public static class AppGameSettings
         public static int TimeLimitShow { get; } = 10;
         public static int SignInRewards { get; } = 11;
         public static int DailyMissionsShow { get; } = 24;
-        // 鲤鱼跃龙门活动显示门槛（39 关解锁，34 关起露出锁定态）
+        // 鲤鱼跃龙门活动显示门槛（39 关解锁；2026-12-24 起未解锁前整块隐藏入口，此露出门槛已停用，保留兼容）
         public static int FishShowLevel { get; } = 34;
         public static int HeadOpenLevel { get; } = 1;
         public static int ZenShowLevel { get; } = 21; // 21关卡显示禅模式

@@ -151,9 +151,9 @@ public class FishUserSaveData
     public bool advanced;
 
     /// <summary>
-    /// 已完成「加入 + 假匹配」、但还没在 DashCompetition 点「开始」。
-    /// 用于入口路由：此时 roundstarttime 仍为空，但不应再走 CompetitionStart 重新匹配，
-    /// 直接进 DashCompetition 让玩家点开始。点开始(OpenRoundTime)/结算(ResetFishData)时清掉。
+    /// 已完成「加入 + 假匹配」、但还没正式开轮的中间态标记（2026-12-24 起已停用置位）。
+    /// 现在假匹配完成即 OpenRoundTime（roundstarttime 非空），不再有「已匹配待开始」中间态；
+    /// 字段保留仅为兼容旧存档反序列化，OpenRoundTime / ResetFishData 仍会清为 false。
     /// </summary>
     public bool hasMatched;
 
@@ -167,7 +167,7 @@ public class FishUserSaveData
 
     /// <summary>
     /// 从主页/结算点竞速入口时是否需要先走「开始弹窗 + 假匹配」。
-    /// 只有「既没开局、也没匹配过」才需要匹配；已匹配待开始或已开局都直接进 DashCompetition。
+    /// 只有「既没开局、也没匹配过」才需要匹配；已开局（roundstarttime 非空）直接进 DashCompetition。
     /// </summary>
     public bool NeedMatchOnEntry()
     {

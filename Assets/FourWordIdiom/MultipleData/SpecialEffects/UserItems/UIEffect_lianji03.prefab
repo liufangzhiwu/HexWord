@@ -6,11 +6,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2167668881941161929}
   - component: {fileID: 7061175758962464355}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: UIEffect_lianji03
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -66,7 +67,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8874219431448132228}
   - component: {fileID: 3600664265570452208}
@@ -75,6 +76,7 @@ GameObject:
   - component: {fileID: 1641178196364201262}
   - component: {fileID: 7241068381423586211}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Text01
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -190,11 +192,12 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1921629442221869007}
   - component: {fileID: 1631383624417715424}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: amin
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -224,7 +227,7 @@ RectTransform:
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!95 &1631383624417715424
 Animator:
-  serializedVersion: 5
+  serializedVersion: 6
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
@@ -235,6 +238,8 @@ Animator:
   m_Controller: {fileID: 9100000, guid: 5a259555a48ed014a9a974729900665f, type: 2}
   m_CullingMode: 0
   m_UpdateMode: 0
+  m_UpdateFrequencyMode: 0
+  m_UpdateFrequency: 0
   m_ApplyRootMotion: 0
   m_LinearVelocityBlending: 0
   m_StabilizeFeet: 0
@@ -249,12 +254,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2514888286016649150}
   - component: {fileID: 2090608652849316539}
   - component: {fileID: 5975359414496468382}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon_hengfu2
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -5075,6 +5081,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -5137,12 +5146,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 7307057435708448068}
   - component: {fileID: 1904281534082479126}
   - component: {fileID: 2125629977680450213}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon_hengfu
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -5166,9 +5176,9 @@ RectTransform:
   - {fileID: 9018120635750240707}
   m_Father: {fileID: 1921629442221869007}
   m_LocalEulerAnglesHint: {x: -90, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0, y: 0}
+  m_AnchorMin: {x: 0, y: 0.5}
+  m_AnchorMax: {x: 0, y: 0.5}
+  m_AnchoredPosition: {x: -3, y: 0}
   m_SizeDelta: {x: 100, y: 100}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!198 &1904281534082479126
@@ -9966,6 +9976,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -10028,12 +10041,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 9018120635750240707}
   - component: {fileID: 8648351485407988718}
   - component: {fileID: 3457949621601524649}
   m_Layer: 0
+  m_HasEditorInfo: 1
   m_Name: SubEmitter1
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -14814,6 +14828,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
@@ -14876,12 +14893,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 2112207779011108548}
   - component: {fileID: 831282362399325444}
   - component: {fileID: 7176623747496898511}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: icon_hengfu3
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -19639,6 +19657,9 @@ ParticleSystemRenderer:
   m_ReflectionProbeUsage: 0
   m_RayTracingMode: 0
   m_RayTraceProcedural: 0
+  m_virtualGeometry: 0
+  m_virtualGeometryShadow: 0
+  m_ShadingRate: 0
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:

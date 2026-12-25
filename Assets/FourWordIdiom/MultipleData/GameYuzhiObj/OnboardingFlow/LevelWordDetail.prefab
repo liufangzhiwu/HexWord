@@ -6,13 +6,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 741172528368619865}
   - component: {fileID: 6536747759871636437}
   - component: {fileID: 1626749214903709208}
   - component: {fileID: 2856578909535760472}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: rightBtn
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -127,13 +128,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1422222330162739809}
   - component: {fileID: 8871442928757730263}
   - component: {fileID: 5437799804652531809}
   - component: {fileID: 187224550942997483}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: WordBookBtn
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -247,10 +249,11 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4738573849604297750}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Content
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -282,13 +285,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 6421702071420216872}
   - component: {fileID: 3220626464904428832}
   - component: {fileID: 4960753503660123649}
   - component: {fileID: 1021306823634292776}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: CloseBtn
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -402,10 +406,11 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8094801352629942377}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Sliding Area
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -438,12 +443,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 9070293190174838668}
   - component: {fileID: 808924825851593838}
   - component: {fileID: 2504332090720403327}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Image
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -513,13 +519,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8266894487557356313}
   - component: {fileID: 2382018437887875238}
   - component: {fileID: 3133712340583448000}
   - component: {fileID: 7766798627181238556}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: UIBase
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -608,12 +615,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 619227977229544225}
   - component: {fileID: 6465150369394634532}
   - component: {fileID: 7234142937372520482}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Image
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -683,12 +691,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 7827835004931255099}
   - component: {fileID: 7651370161221273291}
   - component: {fileID: 302697822172547038}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Handle
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -758,13 +767,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 3249986876352179099}
   - component: {fileID: 2461327024549614158}
   - component: {fileID: 2419251967770096770}
   - component: {fileID: 3481179403282570588}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Viewport
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -848,13 +858,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1906769749912857424}
   - component: {fileID: 32598789327336303}
   - component: {fileID: 3642485733150643923}
   - component: {fileID: 2155139063247074030}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: PageCount
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -943,7 +954,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1939585977216027433}
   - component: {fileID: 2516175401581475297}
@@ -951,6 +962,7 @@ GameObject:
   - component: {fileID: 7677797533134507726}
   - component: {fileID: 1469818898177987660}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: HeaderText
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -991,7 +1003,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 4088327325144300907}
-  m_Enabled: 0
+  m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 5f7201a12d95ffc409449d95f23cf332, type: 3}
   m_Name: 
@@ -1052,7 +1064,7 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 8732677782925178857}
   - component: {fileID: 6706679526455584508}
@@ -1061,6 +1073,7 @@ GameObject:
   - component: {fileID: 380863744629994255}
   - component: {fileID: 1969248918020362605}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: LevelWordDetail
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1179,12 +1192,13 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 1016615078941943733}
   - component: {fileID: 419323266092797896}
   - component: {fileID: 2467124294938802628}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Background
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1254,13 +1268,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 7850852405515107616}
   - component: {fileID: 7003927778787676489}
   - component: {fileID: 6970881821098320466}
   - component: {fileID: 3778359787410333492}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: MeanView
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1353,13 +1368,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 4370112725397005192}
   - component: {fileID: 1649874128287623467}
   - component: {fileID: 3356707644815733288}
   - component: {fileID: 4248308772779809174}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: leftBtn
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1474,13 +1490,14 @@ GameObject:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
+  serializedVersion: 7
   m_Component:
   - component: {fileID: 7726339465859401233}
   - component: {fileID: 3765813276893092560}
   - component: {fileID: 285531501977134594}
   - component: {fileID: 4737331991067631525}
   m_Layer: 5
+  m_HasEditorInfo: 1
   m_Name: Scrollbar
   m_TagString: Untagged
   m_Icon: {fileID: 0}

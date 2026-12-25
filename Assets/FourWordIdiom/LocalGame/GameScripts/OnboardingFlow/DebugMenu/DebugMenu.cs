@@ -51,6 +51,8 @@ public class DebugMenu : UIWindow
     [SerializeField] private Button SetStageTimeBtn; // 设置当前关卡倒计时剩余时间（秒）
     [SerializeField] private Button SetFishVBtn; // GM：直接设置竞速公式里的 V（词/秒）
     [SerializeField] private Button OpenIapBtn; // 直接弹出「复购礼包」弹窗（AdsDiscountScreen）
+    [SerializeField] private Button SetKoiQualifyBtn;   // GM：设置竞速比赛晋级次数（Speed 组累计总次数，覆盖）
+    [SerializeField] private Button SetKoiChallengeBtn; // GM：设置竞速比赛完成挑战次数（Dragon 组累计总次数，覆盖）
 
     public InputField EmailText; 
     public Text FPSText; 
@@ -123,6 +125,11 @@ public class DebugMenu : UIWindow
         // 直接弹出「复购礼包」弹窗（AdsDiscountScreen），不校验任何业务条件
         if (OpenIapBtn != null)
             OpenIapBtn.AddClickAction(OnOpenIapClick);
+        // GM：把竞速比赛「晋级次数」/「完成挑战次数」覆盖为输入框里的总次数
+        if (SetKoiQualifyBtn != null)
+            SetKoiQualifyBtn.AddClickAction(OnSetKoiQualifyClick);
+        if (SetKoiChallengeBtn != null)
+            SetKoiChallengeBtn.AddClickAction(OnSetKoiChallengeClick);
     }
 
     /// <summary>
@@ -170,6 +177,7 @@ public class DebugMenu : UIWindow
         InitInsertAdsBtnData();
         InitStageTimeBtnData();
         InitFishVBtnData();
+        InitKoiCountBtnData();
         ChessEBtn.GetComponentInChildren<InputField>().text = GameDataManager.Instance.ChessDynamicHardSave.EnergyValue.ToString("0.00");
         ChessStageBtn.GetComponentInChildren<InputField>().text = GameDataManager.Instance.UserData.CurrentChessStage.ToString();
         
@@ -390,6 +398,65 @@ public class DebugMenu : UIWindow
         numText.text = v.ToString("0.###");
         float curV = FishInfoController.Instance.GetPlayerSpeed();
         MessageSystem.Instance.ShowTip($"竞速公式 V 已设为 {v:0.###} 词/秒（当前生效 {curV:0.###}）");
+    }
+
+    /// <summary>「竞速比赛晋级次数 / 完成挑战次数」输入框初始化：显示当前累计总次数。</summary>
+    private void InitKoiCountBtnData()
+    {
+        InitKoiCountBtn(SetKoiQualifyBtn, AchieveType.Speed1);
+        InitKoiCountBtn(SetKoiChallengeBtn, AchieveType.Dragon1);
+    }
+
+    private static void InitKoiCountBtn(Button btn, AchieveType groupStart)
+    {
+        if (btn == null) return;
+        InputField numText = btn.GetComponentInChildren<InputField>();
+        if (numText == null || GameDataManager.Instance == null) return;
+        numText.text = GameDataManager.Instance.AchieveSaveDataList
+            .DebugGetAchieveGroupProgress(groupStart).ToString();
+    }
+
+    /// <summary>GM：设置竞速比赛晋级次数（Speed 组 16~18：10 / 100 / 1000 三档）</summary>
+    private void OnSetKoiQualifyClick()
+    {
+        SetKoiCount(SetKoiQualifyBtn, AchieveType.Speed1, "竞速比赛晋级次数");
+    }
+
+    /// <summary>GM：设置竞速比赛完成挑战次数（Dragon 组 19~21：10 / 50 / 200 三档）</summary>
+    private void OnSetKoiChallengeClick()
+    {
+        SetKoiCount(SetKoiChallengeBtn, AchieveType.Dragon1, "竞速比赛完成挑战次数");
+    }
+
+    /// <summary>
+    /// GM：把一组锦鲤成就的「累计总次数」覆盖为输入值（不是累加）。
+    /// 按档位阈值（needValue）重排三档：达标档置完成（待拼字结算页弹横幅后归档）、
+    /// 首个未达标档记进行中；已归档（finishAchieveList）的档位不回退。改完立即存档。
+    /// </summary>
+    private void SetKoiCount(Button btn, AchieveType groupStart, string label)
+    {
+        InputField numText = btn != null ? btn.GetComponentInChildren<InputField>() : null;
+        if (numText == null || !int.TryParse(numText.text, out int value) || value < 0)
+        {
+            MessageSystem.Instance.ShowTip($"请输入有效{label}（≥0 的整数）");
+            return;
+        }
+
+        if (AchievementManager.Instance == null)
+        {
+            MessageSystem.Instance.ShowTip("成就系统未初始化，无法设置");
+            return;
+        }
+
+        var achieveData = GameDataManager.Instance.AchieveSaveDataList;
+        achieveData.DebugSetAchieveGroupProgress(groupStart, value);
+        GameDataManager.Instance.CommitGameData();
+
+        int current = achieveData.DebugGetAchieveGroupProgress(groupStart);
+        numText.text = current.ToString();
+        MessageSystem.Instance.ShowTip(current == value
+            ? $"{label}已设为 {value}"
+            : $"{label}已设为 {value}（已领取的档位不回退，当前生效 {current}）");
     }
 
     private void OnAddZenCount()

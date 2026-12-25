@@ -466,15 +466,10 @@ public class StageFinishView : UIWindow
     {
         if (FishInfoController.Instance != null)
         {
-            // 未解锁（带锁显示）时只需刷新锁态文案，不必每秒跑排名结算
+            // 未解锁时入口已整块隐藏，不跑排名结算；兜底再收一次，避免残留被点亮
             if (!_matchFishtable.FishBtn.interactable)
             {
-                // 六边形结算页不展示锁定态：入口已经被整块隐藏，这里不要再把锁头点亮
-                if (_matchFishtable.FishBtn.transform.parent != null &&
-                    _matchFishtable.FishBtn.transform.parent.gameObject.activeSelf)
-                {
-                    _matchFishtable.ShowLockedState();
-                }
+                _matchFishtable.ShowLockedState();
                 yield break;
             }
 

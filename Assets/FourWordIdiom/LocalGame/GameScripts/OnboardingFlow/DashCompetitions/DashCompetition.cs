@@ -21,6 +21,7 @@ public class DashCompetition : UIWindow
     [SerializeField] private Text timeText;        
     [SerializeField] private Text tipsText; 
     [SerializeField] private GameObject FishLists;   
+    private Coroutine _showStartBtnRoutine; // 开始按钮延迟显示的协程（OnDisable 时停止，避免面板关闭后回调）
     private FishItem _fishItemPrefab;
     private List<FishItem> fishItems=new List<FishItem>();
     private ObjectPool objectPool; // 对象池实例
@@ -61,15 +62,22 @@ public class DashCompetition : UIWindow
         FishInfoController.Instance.OnFishTimeUpdated += UpdateFishTime;
         FishInfoController.Instance.OnFishMatchOver += OnClosePanel;
 
-        // ★ 开始按钮只在「本轮尚未开局」时显示：
-        //   匹配完成进面板后等玩家点开始；比赛中从主页/结算页回来看进度时不再显示。
+        // ★ 开始按钮延迟显示（2026-12-25 口径）：点它直接进入关卡答题，不再随开轮状态隐藏；
+        //   严格保证「结算页一定先于按钮」：按钮先隐藏，约 1.5s 后仅在「本轮未结束
+        //   （save.isRoundOver == false，不会弹结算页）」时才显示；本轮已结束则按钮始终不显示，
+        //   由结算流程（ShowFishAnim → UpdateFishItemUI → PlayerBoxFlyAnim）弹出的
+        //   MatchSuccess / CompetitionFail 接管。延迟到点动态复核，覆盖延迟期内刚结束的边界。
         EnsureStartButton();
-        bool roundStarted = IsRoundStarted();
         if (StartBtn != null)
-            StartBtn.gameObject.SetActive(!roundStarted);
+        {
+            StartBtn.gameObject.SetActive(false);
+            if (_showStartBtnRoutine != null) StopCoroutine(_showStartBtnRoutine);
+            _showStartBtnRoutine = StartCoroutine(ShowStartBtnDelayed());
+        }
 
-        // ★ 未点开始时所有鱼（shadow）缩放为 0，点了开始才放大出现（0.2s）
-        ApplyFishShadowState(roundStarted);
+        // ★ 进入界面后鱼直接显示：shadow 缩放统一恢复为原始尺寸（1 / iPad 1.1），
+        //   不再按开轮状态压成 0（开轮已在 CompetitionStart「加入」时完成）
+        ApplyFishShadowState();
 
         // ★ 三个宝箱可点：弹出 BoxAwardTip 预览该名次能拿到的奖励
         InitAwardBoxButtons();
@@ -122,47 +130,72 @@ public class DashCompetition : UIWindow
             i++;
         }
 
-        // ★ 面板首次打开时 OnEnable 早于本函数（此时还没有 fishItem），这里补一次显隐状态
-        ApplyFishShadowState(IsRoundStarted());
+        // ★ 面板首次打开时 OnEnable 早于本函数（此时还没有 fishItem），这里补一次 shadow 恢复
+        ApplyFishShadowState();
 
         StartCoroutine(ShowFishAnim(2.1f ));
     }
 
-    /// <summary>本轮是否已点过「开始」（roundstarttime 非空即已开局）</summary>
-    private bool IsRoundStarted()
+    /// <summary>
+    /// 进入界面后把所有鱼（FishItem 里名为 shadow 的节点）缩放恢复为原始尺寸（1 / iPad 1.1）。
+    /// 不再有「未开局缩放到 0」的隐藏态：开轮已在 CompetitionStart「加入」时完成，
+    /// 进入本面板鱼即直接显示。
+    /// </summary>
+    private void ApplyFishShadowState()
     {
-        var manager = GameDataManager.Instance;
-        var save = (manager != null) ? manager.FishUserSave : null;
-        return save != null && !string.IsNullOrEmpty(save.roundstarttime);
+        ApplyFishShadowState(userfishItem);
+        if (fishItems == null) return;
+        foreach (var fishItem in fishItems)
+            ApplyFishShadowState(fishItem);
+    }
+
+    private void ApplyFishShadowState(FishItem fishItem)
+    {
+        if (fishItem == null) return;
+        fishItem.ResetShadowScale();
+    }
+
+    /// <summary>开始按钮延迟显示秒数：留出时间让「本轮已结束」的结算界面先弹出</summary>
+    private const float StartBtnShowDelay = 1.5f;
+
+    /// <summary>延迟约 1.5s 后、且确认本轮未结束时才显示开始按钮（详见 OnEnable 注释）</summary>
+    private IEnumerator ShowStartBtnDelayed()
+    {
+        yield return new WaitForSeconds(StartBtnShowDelay);
+        // ★ 严格保证结算页先于按钮：到点动态复核，本轮已结束（结算页将弹/已弹）则保持隐藏
+        var save = GameDataManager.Instance?.FishUserSave;
+        bool roundOver = save != null && save.isRoundOver;
+        if (StartBtn != null && !roundOver)
+            StartBtn.gameObject.SetActive(true);
+        _showStartBtnRoutine = null;
     }
 
     /// <summary>
-    /// 开局显隐：未开局 → 所有鱼（FishItem 里名为 shadow 的节点）缩放到 0；
-    /// 已开局（中途进面板 / 冷启动回来）→ 直接恢复原尺寸，不播放大动画。
+    /// 点「开始」直接进入拼字玩法关卡（2026-12-24 口径）：
+    /// 开轮（OpenRoundTime / 打点 / 成就横幅收起）已在 CompetitionStart「加入」+ 假匹配完成时执行，
+    /// 进本面板鱼也已直接显示，所以这里不再二次开轮 / 播鱼放大，只关闭竞速面板并强制进拼字玩法。
+    /// 走 PrimaryInterface.OnPlayChessStage（体力检查与主页「开始」一致，并收起残留结算页，
+    /// 避免从结算页入口进来时「点开始回到结算页 / 主页」）。
     /// </summary>
-    private void ApplyFishShadowState(bool roundStarted)
+    private void OnStartBtn()
     {
-        ApplyFishShadowState(userfishItem, roundStarted);
-        if (fishItems == null) return;
-        foreach (var fishItem in fishItems)
-            ApplyFishShadowState(fishItem, roundStarted);
+        HideFishItems();
+
+        SystemManager.Instance.HidePanel(PanelType.DashCompetition, true, () =>
+        {
+            UIWindow uiWindow = SystemManager.Instance.GetPanel(PanelType.PrimaryInterface);
+            uiWindow?.GetComponent<PrimaryInterface>().OnPlayChessStage();
+        });
     }
 
-    private void ApplyFishShadowState(FishItem fishItem, bool roundStarted)
+    /// <summary>关闭面板前收起所有鱼（与 OnClosePanel 一致，避免鱼状态残留）</summary>
+    private void HideFishItems()
     {
-        if (fishItem == null) return;
-        if (roundStarted) fishItem.ResetShadowScale();
-        else fishItem.HideShadowImmediate();
-    }
-
-    /// <summary>点「开始」：所有鱼在 duration 秒内从 0 放大到原尺寸（需求 0.2s）</summary>
-    private void PlayFishShadowGrow(float duration = 0.2f)
-    {
-        if (userfishItem != null) userfishItem.PlayShadowGrow(duration);
+        if (userfishItem != null) userfishItem.OnHide();
         if (fishItems == null) return;
         foreach (var fishItem in fishItems)
         {
-            if (fishItem != null) fishItem.PlayShadowGrow(duration);
+            if (fishItem != null) fishItem.OnHide();
         }
     }
 
@@ -460,36 +493,6 @@ public class DashCompetition : UIWindow
     }
 
     /// <summary>
-    /// 玩家点「开始」→ 本轮竞速才正式计时，并留在面板内看鱼跑（不关闭面板）。
-    /// 这段逻辑原先放在 CompetitionStart「加入」时执行，导致匹配一完成就开始跑、玩家还没点开始。
-    /// </summary>
-    private void OnStartBtn()
-    {
-        var save = GameDataManager.Instance.FishUserSave;
-        // 防连点：已开局（roundstarttime 非空）直接忽略
-        if (save == null || !string.IsNullOrEmpty(save.roundstarttime)) return;
-        if (StartBtn != null) StartBtn.gameObject.SetActive(false);
-
-        // 正式开局：清玩家进度 / 开计时 / 打点（OpenRoundTime 现在不再清 AI 数据）
-        save.OpenRoundTime();
-        AchievementManager.Instance.DisableFinishAchieveTable();
-        AnalyticMgr.ActivityBegin("竞速活动");
-
-        // ★ 不再重建 AI 数据：
-        //   4 个对手在「加入 + 假匹配」进入本面板时已由 CrateFishAIItem() 匹配好，
-        //   写入 save.aiSaveDatas 并绑定到 fishItems；OpenRoundTime 也不再清空它们。
-        //   原先这里再调一次 InitializeAIData，等于把已匹配好的机器人又刷新了一遍
-        //   （昵称 / 能力 / 关卡全变，SetAiFishData 还会重绑），现移除。
-        //   驻留的 UpdateFishItemUI 协程在新计时下继续推进，鱼随进度往终点游。
-
-        // 玩家鱼归位到起点（进度已由 OpenRoundTime 清零）
-        if (userfishItem != null) userfishItem.UpdateUI(false);
-
-        // ★ 开局：4 条鱼（玩家 + 3 个机器人）从 0 在 0.2s 内放大到原尺寸
-        PlayFishShadowGrow(0.2f);
-    }
- 
-    /// <summary>
     /// 三个宝箱（左中右 = 第 1/2/3 名）点击 → 在该宝箱上方弹出奖励提示条 BoxAwardTip。
     /// prefab 上这三个只是 Image，没有 Button，这里运行时补一个（transition=None，避免点了变色）。
     /// </summary>
@@ -590,20 +593,29 @@ public class DashCompetition : UIWindow
 
     private void OnClosePanel()
     {
-        userfishItem.OnHide();
-
-        // 更新AI UI
-        foreach (var fishItem in fishItems)
-        {
-            fishItem.OnHide();
-        }
+        HideFishItems();
+        
         
         if (GameCoreManager.Instance.PanelState == PanelState.MainMenuPanel)
         {
             SystemManager.Instance.ShowPanel(PanelType.PrimaryInterface);
-        }else if (GameCoreManager.Instance.PanelState == PanelState.FinishHexPanel)
+        }
+        else if (GameCoreManager.Instance.PanelState == PanelState.GameHexPanel)
         {
-            //SystemManager.Instance.ShowPanel(PanelType.StageFinishView);
+            SystemManager.Instance.ShowPanel(PanelType.HexGamePlayArea);
+        }
+        else if (GameCoreManager.Instance.PanelState == PanelState.GamePingPanel)
+        {
+            ChessPlayArea.Instance?.RestoreFromSubPanel();
+        } 
+        if (SystemManager.Instance.PanelIsShowing(PanelType.ZenRankScreen))
+        {
+            Debug.Log("是否存在？" + PanelType.ZenRankScreen);
+            SystemManager.Instance.HidePanel(PanelType.ZenRankScreen);
+        }
+        else if (GameCoreManager.Instance.PanelState == PanelState.FinishPingPanel)
+        {
+            SystemManager.Instance.ShowPanel(PanelType.ChessFinishView);
         }
 
         SystemManager.Instance.ShowPanel(PanelType.HeaderSection);
@@ -620,6 +632,11 @@ public class DashCompetition : UIWindow
     protected override void OnDisable()
     {
         base.OnDisable();
+        if (_showStartBtnRoutine != null)
+        {
+            StopCoroutine(_showStartBtnRoutine);
+            _showStartBtnRoutine = null;
+        }
         FishInfoController.Instance.OnFishTimeUpdated -= UpdateFishTime;
         FishInfoController.Instance.OnFishMatchOver -= OnClosePanel;
 
