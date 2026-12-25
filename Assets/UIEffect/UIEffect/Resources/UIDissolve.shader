@@ -18,6 +18,13 @@ Shader "Hidden/UI/Default (UIDissolve)"
 		[Header(Dissolve)]
 		_TransitionTex ("Transition Texture (A)", 2D) = "white" {}
 		_ParamTex ("Parameter Texture", 2D) = "white" {}
+
+		[Header(Voronoi Dissolve)]
+		_VoronoiCellScale ("Cell Scale (cells on short side)", Range(1, 40)) = 5
+		_VoronoiOrder ("Minkowski Order (2 = round dots)", Range(0.2, 8)) = 2
+		_VoronoiEdgeStrength ("Edge Glow Strength", Range(0, 3)) = 1.2
+		_VoronoiJitterSpeed ("Seed Jitter Speed", Range(0, 3)) = 0.35
+		_VoronoiDirNoise ("Directional Edge Noise (left to right)", Range(0, 4)) = 1.5
 	}
 
 	SubShader
@@ -57,6 +64,7 @@ Shader "Hidden/UI/Default (UIDissolve)"
 			#pragma target 2.0
 
 			#define DISSOLVE 1
+			#define VORONOI_DISSOLVE 1
 			#pragma multi_compile __ UNITY_UI_ALPHACLIP
 			#pragma multi_compile __ ADD SUBTRACT FILL
 

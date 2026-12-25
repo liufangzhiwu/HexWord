@@ -217,6 +217,50 @@ fixed4 ApplyColorEffect(half4 color, half4 factor)
 	return color;
 }
 
+// ================= Voronoi (cellular) dissolve =================
+// 按知乎文章《溶解消散效果Shader》的晶格/元胞距离场方案实现：
+// 随机种子（9 邻域搜索 + 闵可夫斯基距离）生成圆点/光点消散，不依赖外部过渡贴图。
+#if VORONOI_DISSOLVE
+float _VoronoiCellScale;
+float _VoronoiOrder;
+float _VoronoiEdgeStrength;
+float _VoronoiJitterSpeed;
+float _VoronoiDirNoise;
+
+float VoronoiRand(float2 p)
+{
+	return frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453);
+}
+
+// 返回像素到最近种子点的距离（以晶格为单位）
+float VoronoiDistance(float2 uv)
+{
+	float2 baseCoord = floor(uv);
+	float minDist = 1.0e9;
+	float p = max(_VoronoiOrder, 0.1);
+	float invP = 1.0 / p;
+	float t = _Time.y * _VoronoiJitterSpeed;
+
+	for (int y = -1; y <= 1; y++)
+	{
+		for (int x = -1; x <= 1; x++)
+		{
+			float2 neighborCoord = baseCoord + float2((float)x, (float)y);
+			float rnd1 = VoronoiRand(neighborCoord);
+			float rnd2 = VoronoiRand(neighborCoord + 0.1);
+			float si, co;
+			sincos(rnd1 * 6.2831853 + t, si, co);
+			float2 neighborUV = neighborCoord + 0.5 + float2(si, co) * 0.5 * sqrt(rnd2);
+			float2 vec = neighborUV - uv;
+			float dist = pow(pow(abs(vec.x), p) + pow(abs(vec.y), p), invP);
+			if (dist < minDist) minDist = dist;
+		}
+	}
+
+	return minDist;
+}
+#endif
+
 // Apply transition effect.
 fixed4 ApplyTransitionEffect(half4 color, half3 transParam)
 {
@@ -229,7 +273,41 @@ fixed4 ApplyTransitionEffect(half4 color, half3 transParam)
     fixed effectFactor = param.x;
 	#endif
 
-	#if FADE
+	#if VORONOI_DISSOLVE
+	// progress: 0 = 完整，1 = 完全消散
+	fixed progress = saturate(effectFactor);
+	// 保持晶格为圆形：按 Rect 宽高比拉伸 x（aspect 由 UIDissolve 写入 param.w，已除以 4）
+	float aspect = max(param.w * 4.0, 0.05);
+	float cellScale = max(_VoronoiCellScale, 0.5);
+	float2 cellUV = float2(transParam.x * aspect, transParam.y) * cellScale;
+	float cellDist = VoronoiDistance(cellUV);
+
+	// 方向溶解（从左到右）：把晶格距离换算到横向 u 空间后叠加到斜面高度场 dir + noise 上，
+	// 阈值随 progress 从左侧外推进到右侧外 —— 左侧先出现圆点孔洞，边缘呈 Voronoi 圆点状扫过
+	float cellSizeU = 1.0 / (cellScale * aspect);
+	float noiseScale = max(_VoronoiDirNoise, 0.0);
+	float noiseH = cellDist * cellSizeU * noiseScale;
+	float field = saturate(transParam.x) + noiseH;
+	float maxNoise = 1.05 * cellSizeU * noiseScale;
+
+	float soft = 0.003 + saturate(param.z) * 0.02;
+	float margin = maxNoise + soft * 3.0;
+	float threshold = lerp(-margin, 1.0 + margin, progress);
+	float diff = field - threshold;
+
+	// 保留区域（未溶解）
+	float keep = smoothstep(-soft, soft, diff);
+
+	// 溶解边缘亮带：紧贴截断线、位于未溶解一侧的一圈光晕
+	float edgeWidth = 0.008 + saturate(param.y) * 0.05;
+	fixed3 dissolveColor = tex2D(_ParamTex, float2(0.75, transParam.z)).rgb;
+	float rim = (1.0 - smoothstep(0.0, edgeWidth, diff)) * keep;
+	rim = saturate(rim) * max(_VoronoiEdgeStrength, 0.0);
+
+	color = ApplyColorEffect(color, fixed4(dissolveColor, rim));
+	color.a *= keep;
+
+	#elif FADE
 	color.a *= saturate(alpha + (1 - effectFactor * 2));
 	#elif CUTOFF
 	color.a *= step(0.001, color.a * alpha - effectFactor);
